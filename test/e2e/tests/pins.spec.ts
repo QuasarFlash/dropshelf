@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { login } from '../lib/auth'
 import { baseURL } from '../lib/urls'
 import { fixtureDir, runId, zipDir } from '../lib/zip'
@@ -12,10 +12,14 @@ const page = (body: string) => `<!doctype html><html><head><meta charset="utf-8"
 const v1 = page('<p id="march" style="padding:8px">March</p><p id="churn" style="padding:8px">Churn</p>')
 const v2 = page('<p id="march" style="padding:8px">March</p><p id="active" style="padding:8px">Active users</p>')
 
-/** clickInFrame clicks an element of the drop where the pin script's catcher takes the click while picking. */
-async function clickInFrame(p: Page, selector: string) {
-  const box = (await p.frameLocator(`iframe[title="${slug} website"]`).locator(selector).boundingBox())!
-  await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+/** The catcher and pins are in a closed shadow root. Press the element's centre to pick,
+ * or just down and right from that point to press the marker whose tip is there. */
+async function pressInFrame(p: Page, selector: string, name = slug, touch = false, offset = 0) {
+  const box = (await p.frameLocator(`iframe[title="${name} website"]`).locator(selector).boundingBox())!
+  const x = box.x + box.width / 2 + offset
+  const y = box.y + box.height / 2 + offset
+  if (touch) await p.touchscreen.tap(x, y)
+  else await p.mouse.click(x, y)
 }
 
 /**
@@ -24,16 +28,16 @@ async function clickInFrame(p: Page, selector: string) {
  * (harmless on this fixture, and too quick for a person). The click is repeated until the spot is
  * attached.
  */
-async function pickInFrame(p: Page, selector: string) {
+async function pickInFrame(p: Page, selector: string, name = slug, touch = false) {
   const chip = p.getByRole('button', { name: 'Remove the spot' })
   await expect(async () => {
-    await clickInFrame(p, selector)
+    await pressInFrame(p, selector, name, touch)
     await expect(chip).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 15_000 })
 }
 
-async function liveVersion(req: APIRequestContext) {
-  return (await (await req.get(`${baseURL}/api/v1/drops/${slug}`)).json()).currentDeploy
+async function liveVersion(req: APIRequestContext, name = slug) {
+  return (await (await req.get(`${baseURL}/api/v1/drops/${name}`)).json()).currentDeploy
 }
 
 /**
@@ -120,6 +124,239 @@ test('a pinned comment, a deploy, and the spot that went', async ({ browser }) =
     await ownerContext.close()
     await colleagueContext.close()
     expect(gone && [204, 404].includes(gone.status()), `cleanup of ${slug} answered ${gone?.status() ?? 'no response'}`).toBeTruthy()
+  }
+})
+
+// March's pin hangs below the short line, in the gap before Churn. Keeping the spots on
+// opposite sides of the page makes the same card open to the right and then to the left.
+const grouped = page('<p id="march" style="line-height:16px;margin-bottom:32px;margin-right:50%">March</p><p id="churn" style="padding:8px;margin-left:50%">Churn</p>')
+
+for (const input of ['mouse', 'touch']) {
+  test(`a grouped pin keeps one draft and opens one thread at both spots by ${input}`, async ({ browser }) => {
+    const name = `e2e-${runId}-pins-${input}`
+    const touch = input === 'touch'
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: touch })
+    const p = await context.newPage()
+    const viewer = p.getByRole('dialog', { name: new RegExp(name) })
+    const press = (control: Locator) => touch ? control.tap() : control.click()
+    const pressSpot = (selector: string, offset = 0) => pressInFrame(p, selector, name, touch, offset)
+    try {
+      // The account menu login waits for is hidden on narrow screens.
+      await login(p, 'user@example.com')
+      if (touch) await p.setViewportSize({ width: 390, height: 740 })
+      const created = await write(p.request, 'POST', `/api/v1/drops?type=site&slug=${name}`, zipDir(fixtureDir, { 'index.html': grouped }), 'application/zip')
+      expect(created.status()).toBe(202)
+      await expect.poll(async () => (await liveVersion(p.request, name))?.status, { timeout: 60_000 }).toBe('live')
+      await p.goto(`/drops/${name}`)
+
+      const composer = touch ? viewer.getByRole('complementary', { name: 'Details' }) : viewer.getByRole('dialog', { name: 'Comment on the page' })
+      const box = composer.getByRole('textbox', { name: touch ? 'Add a comment' : 'Your comment' })
+      const change = composer.getByRole('button', { name: 'Change request' })
+      const tools = viewer.getByRole('toolbar', { name: 'Drop tools' })
+      await press(tools.getByRole('button', { name: 'Pin a comment' }))
+      await pickInFrame(p, '#march', name, touch)
+      await box.fill('Match the labels')
+      const figure = p.frameLocator(`iframe[title="${name} website"]`).locator('#march')
+      if (!touch) {
+        // Refreshing the chip in the open panel must not take focus from the floating box.
+        await figure.evaluate((el) => { el.textContent = 'March revised' })
+        await expect(viewer.getByText('"March revised"')).toBeVisible()
+        await expect(box).toBeFocused()
+        await figure.evaluate((el) => { el.textContent = 'March' })
+      }
+      await press(change)
+      const add = composer.getByRole('button', { name: 'Add another spot' })
+      await expect(add).toBeVisible()
+      await press(add)
+      await expect(tools.getByText('1 spot')).toBeVisible()
+      await pressSpot('#churn')
+      await expect(tools.getByText('2 spots')).toBeVisible()
+      await press(tools.getByRole('button', { name: 'Undo selection' }))
+      await expect(tools.getByText('1 spot')).toBeVisible()
+      await pressSpot('#churn')
+      await expect(tools.getByText('2 spots')).toBeVisible()
+      await press(tools.getByRole('button', { name: 'Done selecting' }))
+      await expect(box).toHaveValue('Match the labels')
+      if (touch) {
+        // With the composer at the bottom of the sheet, new controls must come into view.
+        await expect(box).toBeFocused()
+        await box.evaluate((el) => el.closest('form')!.scrollIntoView({ block: 'end', behavior: 'instant' }))
+        await figure.evaluate((el) => { el.style.visibility = 'hidden' })
+        const warning = composer.getByRole('status').filter({ hasText: 'no longer on the page' })
+        await expect(warning).toBeInViewport({ ratio: 1 })
+        await expect(composer.getByRole('button', { name: 'Post' })).toBeDisabled()
+        await figure.evaluate((el) => { el.style.visibility = '' })
+        await expect(warning).toHaveCount(0)
+      }
+
+      // Remove March through its × outside the element. Only Churn should remain, so
+      // pressing the Churn element away from its pin empties the selection.
+      const words = 'Match the labels on both figures'
+      await box.fill(words)
+      await press(composer.getByRole('button', { name: 'Edit spots' }))
+      await expect(tools.getByText('2 spots')).toBeVisible()
+      await pressSpot('#march', 13)
+      await expect(tools.getByText('1 spot')).toBeVisible()
+      await pressSpot('#churn', -12)
+      await expect(tools.getByText('0 spots')).toBeVisible()
+
+      // Cancelling restores both spots and the latest draft.
+      await press(tools.getByRole('button', { name: 'Cancel selection' }))
+      await expect(box).toHaveValue(words)
+      await expect(change).toHaveAttribute('aria-pressed', 'true')
+      await expect(composer.getByText('2 spots')).toBeVisible()
+      await press(composer.getByRole('button', { name: touch ? 'Post' : 'Send' }))
+
+      const thread = viewer.locator('li[data-comment-id]')
+      await expect(thread.getByText(words)).toBeVisible()
+      await p.reload()
+      await expect(thread).toHaveCount(1)
+      await expect(thread.getByText('2 spots')).toBeVisible()
+      await expect(thread.getByRole('button', { name: 'Show #1 on the page' })).toBeVisible()
+      for (const selector of ['#march', '#churn']) {
+        // A tap must bring the sheet back to Comments each time. A click also opens the card.
+        if (touch) await viewer.getByRole('tab', { name: /^Versions/ }).tap()
+        await expect(async () => {
+          await pressSpot(selector, 9)
+          await expect(thread).toHaveAttribute('data-highlight', 'true', { timeout: 1_000 })
+        }).toPass({ timeout: 15_000 })
+        await expect(thread.getByText(words)).toBeVisible()
+        if (!touch) {
+          const card = viewer.getByRole('dialog', { name: /^Comment 1 from / })
+          await expect(card.getByText(words)).toBeVisible()
+          // Measure after the opening animation. The 26px pin starts at the picked centre.
+          await expect(card.getByRole('button', { name: 'Send' })).not.toHaveAttribute('aria-disabled', 'true')
+          const spot = (await p.frameLocator(`iframe[title="${name} website"]`).locator(selector).boundingBox())!
+          const pinX = spot.x + spot.width / 2
+          const panel = (await card.boundingBox())!
+          const gap = selector === '#march' ? panel.x - (pinX + 26) : pinX - (panel.x + panel.width)
+          expect(Math.abs(gap - 8)).toBeLessThanOrEqual(1)
+          await p.keyboard.press('Escape')
+          await expect(card).toHaveCount(0)
+        }
+      }
+    } finally {
+      const gone = await write(p.request, 'DELETE', `/api/v1/drops/${name}`).catch(() => null)
+      await context.close()
+      expect(gone && [204, 404].includes(gone.status()), `cleanup of ${name} answered ${gone?.status() ?? 'no response'}`).toBeTruthy()
+    }
+  })
+}
+
+test('two grouped comments keep their own spots as live figures change or disappear', async ({ browser }) => {
+  test.setTimeout(180_000)
+  const name = `e2e-${runId}-pins-live`
+  // The centre of a pin is below its line, so only the red × can remove the spot there.
+  const figures = page(`
+    <style>p { line-height: 16px; margin: 0 0 32px }</style>
+    <p id="total">Total 12,650</p><p id="goal">Goal</p>
+    <p id="estimate">Estimate</p><p id="cost">Cost</p>
+    <p id="margin">Margin</p><p id="profit">Profit</p>
+  `)
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const p = await context.newPage()
+  const frame = p.frameLocator(`iframe[title="${name} website"]`)
+  const viewer = p.getByRole('dialog', { name: new RegExp(name) })
+  const tools = viewer.getByRole('toolbar', { name: 'Drop tools' })
+  const composer = viewer.getByRole('dialog', { name: 'Comment on the page' })
+  const box = composer.getByRole('textbox', { name: 'Your comment' })
+  const press = (selector: string, offset = 0) => pressInFrame(p, selector, name, false, offset)
+  const total = (value: string) => frame.locator('#total').evaluate((el, text) => { el.textContent = text }, value)
+  const pick = async (selector: string) => {
+    await expect(async () => {
+      await press(selector)
+      await expect(box).toBeVisible({ timeout: 1_000 })
+    }).toPass({ timeout: 15_000 })
+  }
+  const add = async (selector: string) => {
+    await composer.getByRole('button', { name: 'Add another spot' }).click()
+    await expect(tools.getByText('1 spot')).toBeVisible()
+    // The toolbar appears before the frame receives the message to start picking.
+    // Wait for its overlay to cover this spot before issuing the single click.
+    await expect.poll(() => frame.locator(selector).evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.localName
+    })).toBe('dropshelf-pins')
+    await press(selector)
+    await expect(tools.getByText('2 spots')).toBeVisible()
+    await tools.getByRole('button', { name: 'Done selecting' }).click()
+    await expect(composer.getByText('2 spots')).toBeVisible()
+  }
+  const send = async () => {
+    const submit = composer.getByRole('button', { name: 'Send' })
+    await expect(submit).not.toHaveAttribute('aria-disabled', 'true')
+    await submit.click()
+    await expect(composer).toHaveCount(0)
+  }
+  try {
+    await login(p, 'user@example.com')
+    const created = await write(p.request, 'POST', `/api/v1/drops?type=site&slug=${name}`, zipDir(fixtureDir, { 'index.html': figures }), 'application/zip')
+    expect(created.status()).toBe(202)
+    await expect.poll(async () => (await liveVersion(p.request, name))?.status, { timeout: 60_000 }).toBe('live')
+    await p.goto(`/drops/${name}`)
+    await viewer.getByRole('button', { name: 'Hide panel' }).click()
+    await expect(viewer.getByRole('textbox', { name: 'Add a comment' })).toHaveCount(0)
+
+    // The figure updates twice on the same node. Only the last value will match on reload.
+    const first = 'Compare the total with the goal'
+    await total('Total 12,400')
+    await tools.getByRole('button', { name: 'Pin a comment' }).click()
+    await pick('#total')
+    await box.fill(first)
+    await total('Total 12,500')
+    await composer.getByRole('button', { name: 'Add another spot' }).click()
+    await expect(tools.getByText('1 spot')).toBeVisible()
+    await press('#total', 13)
+    await expect(tools.getByText('0 spots')).toBeVisible()
+    await tools.getByRole('button', { name: 'Undo selection' }).click()
+    await expect(tools.getByText('1 spot')).toBeVisible()
+    await tools.getByRole('button', { name: 'Cancel selection' }).click()
+    await expect(box).toHaveValue(first)
+    await add('#goal')
+    await total('Total 12,650')
+    await send()
+
+    // Even with no surviving pin and the sidebar closed the draft can be recovered.
+    const second = 'Show these as percentages'
+    const missing = composer.getByRole('status').filter({ hasText: 'no longer on the page' })
+    await tools.getByRole('button', { name: 'Pin a comment' }).click()
+    await pick('#estimate')
+    await box.fill(second)
+    await frame.locator('#estimate').evaluate((el) => el.remove())
+    await expect(missing).toBeVisible()
+    await expect(box).toHaveValue(second)
+    await composer.getByRole('button', { name: 'Replace missing spot' }).click()
+    await pick('#margin')
+    await expect(missing).toHaveCount(0)
+    await add('#cost')
+    await frame.locator('#cost').evaluate((el) => el.remove())
+    await expect(missing).toBeVisible()
+    await composer.getByRole('button', { name: 'Remove missing spot' }).click()
+    await expect(missing).toHaveCount(0)
+    await expect(box).toHaveValue(second)
+    await add('#profit')
+    await send()
+
+    await p.reload()
+    const { items } = await (await p.request.get(`${baseURL}/api/v1/drops/${name}/comments`)).json()
+    expect(items).toHaveLength(2)
+    expect(items).toContainEqual(expect.objectContaining({ body: first, anchor: expect.objectContaining({ selector: '#total', text: 'Total 12,650' }) }))
+    for (const [number, body, spots] of [[1, first, ['#total', '#goal']], [2, second, ['#margin', '#profit']]] as const) {
+      const card = viewer.getByRole('dialog', { name: new RegExp(`^Comment ${number} from `) })
+      for (const selector of spots) {
+        await expect(async () => {
+          await press(selector, 13)
+          await expect(card.getByText(body)).toBeVisible({ timeout: 1_000 })
+        }).toPass({ timeout: 15_000 })
+        await expect(card.getByText('2 spots')).toBeVisible()
+        await p.keyboard.press('Escape')
+        await expect(card).toHaveCount(0)
+      }
+    }
+  } finally {
+    const gone = await write(p.request, 'DELETE', `/api/v1/drops/${name}`).catch(() => null)
+    await context.close()
+    expect(gone && [204, 404].includes(gone.status()), `cleanup of ${name} answered ${gone?.status() ?? 'no response'}`).toBeTruthy()
   }
 })
 

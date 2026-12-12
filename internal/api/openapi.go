@@ -767,6 +767,30 @@ func sessionCookieName(serverURL string) string {
 	return auth.CookieName(auth.CookieSession, err != nil || u.Scheme != "http")
 }
 
+// Keep both schemas flat and closed. Only the top-level anchor can name more spots.
+func anchorSchema(group bool) object {
+	props := object{
+		"path":     str("The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!."),
+		"selector": str("A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts."),
+		"tag":      object{"type": "string", "pattern": anchorTag.String(), "description": "The element's tag name, lowercase."},
+		"text":     str("The element's visible text, whitespace collapsed, at most 200 characters. May be empty, as for an image."),
+		"box": object{"type": "object", "additionalProperties": false, "required": []string{"x", "y", "w", "h"},
+			"description": "Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.",
+			"properties":  object{"x": object{"type": "number"}, "y": object{"type": "number"}, "w": object{"type": "number"}, "h": object{"type": "number"}}},
+		"width": object{"type": "integer", "minimum": 1, "maximum": anchorMaxWidth, "description": "Optional, and given together with box. The frame's width in pixels when a viewer placed the pin."},
+		"point": object{"type": "object", "additionalProperties": false, "required": []string{"x", "y"},
+			"description": "Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.",
+			"properties":  object{"x": object{"type": "number"}, "y": object{"type": "number"}}},
+	}
+	description := "One spot on the same page as the other spots in the comment."
+	if group {
+		description = "Where a comment is pinned. The server stores selectors without interpreting them. The viewer shows each pin when the selected element's tag matches and its visible text starts with text."
+		props["additional"] = object{"type": "array", "items": ref("AnchorSpot"), "minItems": 1, "maxItems": anchorMaxSpots - 1,
+			"description": "One to seven more spots for the same comment. All spots must have the same path and distinct selectors. Omit this field for a single spot."}
+	}
+	return object{"type": "object", "additionalProperties": false, "required": []string{"path", "selector", "tag", "text"}, "properties": props, "description": description}
+}
+
 func components(sessionCookie string) object {
 	deploy := schema([]string{"id", "status", "fileCount", "totalBytes", "source", "version", "createdAt"}, object{
 		"id":         str("ULID."),
@@ -885,7 +909,7 @@ func components(sessionCookie string) object {
 				"version":       nullable(object{"type": "integer", "description": "The drop's live version when the comment was written; null when nothing was live."}),
 				"resolved":      object{"oneOf": []object{ref("CommentResolved"), {"type": "null"}}, "description": "Who resolved a top-level comment and when; null while it is open, and always null on a reply."},
 				"via":           nullable(str("The agent client the comment was written through, such as Claude Code, or MCP when the client is not known. Null for a comment written any other way.")),
-				"anchor":        object{"oneOf": []object{ref("Anchor"), {"type": "null"}}, "description": "The spot on the page a top-level comment is pinned to; null on a comment without a pin, and always null on a reply."},
+				"anchor":        object{"oneOf": []object{ref("Anchor"), {"type": "null"}}, "description": "Where the comment is pinned on the page. Null on comments without a pin and on replies."},
 				"number":        nullable(object{"type": "integer", "description": "The comment's number on this drop: the nth top-level comment is n, never reused. Null on a reply. A pin shows this number, and the comment routes and parentId accept it in place of the id."}),
 				"changeRequest": object{"type": "boolean", "description": "A change request asks for a fix; anything else is conversation. Only a change request is resolved, and only open change requests count as unresolved. Set when the comment is written, and its author may switch it by editing; always false on a reply."},
 				"mentions":      described(arrayOf(ref("Owner")), "The people the comment tags, in the order written; each was able to open the drop when it was written. The body holds their names as plain text, written @Name."),
@@ -898,21 +922,8 @@ func components(sessionCookie string) object {
 				"mine":  object{"type": "boolean", "description": "Whether the caller gave it."},
 				"by":    described(arrayOf(ref("Owner")), "The first ten who gave it, oldest first."),
 			}),
-			"Anchor": object{"type": "object", "additionalProperties": false, "required": []string{"path", "selector", "tag", "text"},
-				"description": "Where a comment is pinned: as the pin script in the viewer wrote it, or as a client that names the element wrote it. Stored as given; the selector is never interpreted. A pin is shown on the element the selector finds when its tag matches and its visible text starts with text.",
-				"properties": object{
-					"path":     str("The page key: the pathname without a trailing index.html, a trailing slash only for /, plus the hash when it starts with #/ or #!. Starts with /, at most 1024 bytes."),
-					"selector": str("A CSS selector for the element. The viewer builds it from ids and nth-of-type, never class names; a client that names the element may write any selector a browser takes. At most 512 bytes."),
-					"tag":      object{"type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$", "description": "The element's tag name, lowercase."},
-					"text":     str("The element's visible text, whitespace collapsed, at most 200 characters. May be empty, as for an image."),
-					"box": object{"type": "object", "additionalProperties": false, "required": []string{"x", "y", "w", "h"},
-						"description": "Optional, and given together with width. Where the element was when a viewer placed the pin: x and w are shares of the document's width, from 0 to 1; y and h are pixels from the document's top, from 0 to 10000000. Absent on a pin placed without a viewer.",
-						"properties":  object{"x": object{"type": "number"}, "y": object{"type": "number"}, "w": object{"type": "number"}, "h": object{"type": "number"}}},
-					"width": object{"type": "integer", "minimum": 1, "maximum": 10000, "description": "Optional, and given together with box. The frame's width in pixels when a viewer placed the pin."},
-					"point": object{"type": "object", "additionalProperties": false, "required": []string{"x", "y"},
-						"description": "Optional. Where in the element the click landed, as shares of its width (x) and height (y), from 0 to 1; the pin's tip sits there. Without it the pin sits in the element's top right corner.",
-						"properties":  object{"x": object{"type": "number"}, "y": object{"type": "number"}}},
-				}},
+			"Anchor":     anchorSchema(true),
+			"AnchorSpot": anchorSchema(false),
 			"CommentResolved": schema([]string{"by", "at", "version"}, object{
 				"by": ref("Owner"), "at": timestamp("When it was resolved."),
 				"version": nullable(object{"type": "integer", "description": "The drop's live version when it was resolved; null when nothing was live."}),
@@ -923,7 +934,7 @@ func components(sessionCookie string) object {
 			"CommentCreate": schema([]string{"body"}, object{
 				"body":          str("Text, trimmed, at most social.maxCommentBytes bytes. The cap counts the bytes of the text itself, not of the JSON that carries it, so escaping non-ASCII does not bring a body closer to it."),
 				"parentId":      str("Optional. The top-level comment this one answers, by id or by its number on the drop. A reply to a reply, or to a comment on another drop, is refused."),
-				"anchor":        object{"allOf": []object{ref("Anchor")}, "description": "Optional. Pins the comment to a spot on the page; refused on a reply. The server assigns the pin's number."},
+				"anchor":        object{"allOf": []object{ref("Anchor")}, "description": "Optional. Pins a top-level comment to one to eight spots on the same page. All spots share the number the server assigns to the comment."},
 				"changeRequest": object{"type": "boolean", "description": "Optional. true makes the comment a change request: something to fix, which can be resolved. Refused on a reply."},
 				"mentions":      described(object{"type": "array", "maxItems": 10, "items": object{"type": "string"}}, "Optional. The ids of the people the comment tags, from GET /api/v1/drops/{slug}/mentionable, at most 10. Each is told they were mentioned. Repeats and anyone who cannot open the drop are left out without an error."),
 			}),

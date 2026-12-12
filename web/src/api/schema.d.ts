@@ -1605,23 +1605,50 @@ export interface components {
         AdminUserPage: {
             items: components["schemas"]["AdminUser"][];
         };
-        /** @description Where a comment is pinned: as the pin script in the viewer wrote it, or as a client that names the element wrote it. Stored as given; the selector is never interpreted. A pin is shown on the element the selector finds when its tag matches and its visible text starts with text. */
+        /** @description Where a comment is pinned. The server stores selectors without interpreting them. The viewer shows each pin when the selected element's tag matches and its visible text starts with text. */
         Anchor: {
-            /** @description Optional, and given together with width. Where the element was when a viewer placed the pin: x and w are shares of the document's width, from 0 to 1; y and h are pixels from the document's top, from 0 to 10000000. Absent on a pin placed without a viewer. */
+            /** @description One to seven more spots for the same comment. All spots must have the same path and distinct selectors. Omit this field for a single spot. */
+            additional?: components["schemas"]["AnchorSpot"][];
+            /** @description Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document. */
             box?: {
                 h: number;
                 w: number;
                 x: number;
                 y: number;
             };
-            /** @description The page key: the pathname without a trailing index.html, a trailing slash only for /, plus the hash when it starts with #/ or #!. Starts with /, at most 1024 bytes. */
+            /** @description The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!. */
             path: string;
-            /** @description Optional. Where in the element the click landed, as shares of its width (x) and height (y), from 0 to 1; the pin's tip sits there. Without it the pin sits in the element's top right corner. */
+            /** @description Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner. */
             point?: {
                 x: number;
                 y: number;
             };
-            /** @description A CSS selector for the element. The viewer builds it from ids and nth-of-type, never class names; a client that names the element may write any selector a browser takes. At most 512 bytes. */
+            /** @description A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts. */
+            selector: string;
+            /** @description The element's tag name, lowercase. */
+            tag: string;
+            /** @description The element's visible text, whitespace collapsed, at most 200 characters. May be empty, as for an image. */
+            text: string;
+            /** @description Optional, and given together with box. The frame's width in pixels when a viewer placed the pin. */
+            width?: number;
+        };
+        /** @description One spot on the same page as the other spots in the comment. */
+        AnchorSpot: {
+            /** @description Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document. */
+            box?: {
+                h: number;
+                w: number;
+                x: number;
+                y: number;
+            };
+            /** @description The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!. */
+            path: string;
+            /** @description Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner. */
+            point?: {
+                x: number;
+                y: number;
+            };
+            /** @description A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts. */
             selector: string;
             /** @description The element's tag name, lowercase. */
             tag: string;
@@ -1678,7 +1705,7 @@ export interface components {
             shared: boolean;
         };
         Comment: {
-            /** @description The spot on the page a top-level comment is pinned to; null on a comment without a pin, and always null on a reply. */
+            /** @description Where the comment is pinned on the page. Null on comments without a pin and on replies. */
             anchor: components["schemas"]["Anchor"] | null;
             author: components["schemas"]["Owner"];
             /** @description Plain text. */
@@ -1712,7 +1739,7 @@ export interface components {
             via: string | null;
         };
         CommentCreate: {
-            /** @description Optional. Pins the comment to a spot on the page; refused on a reply. The server assigns the pin's number. */
+            /** @description Optional. Pins a top-level comment to one to eight spots on the same page. All spots share the number the server assigns to the comment. */
             anchor?: components["schemas"]["Anchor"];
             /** @description Text, trimmed, at most social.maxCommentBytes bytes. The cap counts the bytes of the text itself, not of the JSON that carries it, so escaping non-ASCII does not bring a body closer to it. */
             body: string;

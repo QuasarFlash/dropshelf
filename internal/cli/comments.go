@@ -83,7 +83,7 @@ func (a *app) writeThread(w io.Writer, x client.Comment) {
 	}
 	_, _ = fmt.Fprintln(w, head)
 	if where := pinWhere(x.Anchor); where != "" {
-		_, _ = fmt.Fprintln(w, "    "+where)
+		_, _ = fmt.Fprintln(w, indent(where, "    "))
 	}
 	_, _ = fmt.Fprintln(w, indent(x.Body, "    "))
 	for _, r := range x.Replies {
@@ -123,16 +123,27 @@ func pinWhere(p *client.Anchor) string {
 	if p == nil {
 		return ""
 	}
-	if p.Tag == "html" || p.Tag == "body" {
+	first := pinElement(p.Tag, p.Text, p.Selector)
+	if len(p.Additional) == 0 {
+		return "on " + p.Path + ", " + first
+	}
+	spots := []string{first}
+	for _, spot := range p.Additional {
+		spots = append(spots, pinElement(spot.Tag, spot.Text, spot.Selector))
+	}
+	return fmt.Sprintf("on %s, %d spots\n  %s", p.Path, len(spots), strings.Join(spots, "\n  "))
+}
+
+func pinElement(tag, text, selector string) string {
+	if tag == "html" || tag == "body" {
 		// A pin on the page itself: its text is the whole page's.
-		return "on " + p.Path + ", the page"
+		return "the page"
 	}
-	what, ok := pinWords[p.Tag]
+	s, ok := pinWords[tag]
 	if !ok {
-		what = "the " + p.Tag
+		s = "the " + tag
 	}
-	s := "on " + p.Path + ", " + what
-	if t := strings.TrimSpace(p.Text); t != "" {
+	if t := strings.TrimSpace(text); t != "" {
 		if utf8.RuneCountInString(t) > pinMaxText {
 			t = string([]rune(t)[:pinMaxText]) + "..."
 		}
@@ -140,8 +151,8 @@ func pinWhere(p *client.Anchor) string {
 	}
 	// A selector that names an id or a class is something to search the page's source for; a path
 	// of nth-of-type steps is not.
-	if strings.ContainsAny(p.Selector, "#.") && len(p.Selector) <= pinMaxSelector {
-		s += " (" + p.Selector + ")"
+	if strings.ContainsAny(selector, "#.") && len(selector) <= pinMaxSelector {
+		s += " (" + selector + ")"
 	}
 	return s
 }

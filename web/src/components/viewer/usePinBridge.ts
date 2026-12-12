@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Anchor } from '../../api/types'
+import { MAX_SPOTS, placement, type Placement, type Spot } from './pinSpots'
 
 export type { Anchor }
 
 /** PinSpec is all the frame is told about a pinned comment: never its text or author (design 2026-10-24 section 6.4). */
-export type PinSpec = { id: string; number: number; resolved: boolean; selector: string; tag: string; text: string; point?: { x: number; y: number } }
-export type Picked = { anchor: Anchor; at: { left: number; top: number } }
+export type PinSpec = Placement & { id: string; number: number; resolved: boolean; additional?: Placement[] }
+export type Picked = { anchor: Spot; at: { left: number; top: number }; shift?: boolean }
 export type Located = { found: boolean; visible: boolean }
 export type PinKey = 'm' | 'Escape'
 export type Rect = { left: number; top: number; width: number; height: number }
@@ -15,14 +16,18 @@ export type Tracked = { id: string; rect: Rect | null; inView: boolean }
 export type PinBridge = {
   /** null while the handshake runs, false when the frame never answered or the bridge is disabled. */
   available: boolean | null
+  /** An older script can answer the handshake but only place a single spot. */
+  groups: boolean
   /** The frame's page key, from od:ready and od:navigated. */
   path: string | null
   located: Map<string, Located>
+  /** Current text of a picked element. Null means the element has disappeared. */
+  draftTexts: Map<string, string | null>
   /** The pin the pointer or the keyboard's focus is on in the frame, one the viewer sent, or null. */
   hovered: string | null
   /** Where the tracked marker is, once the frame has said; null before, and after a reload or a page change. */
   tracked: Tracked | null
-  setMode: (on: boolean) => void
+  setMode: (on: boolean, spots?: Spot[]) => void
   setPins: (pins: PinSpec[]) => void
   focus: (id: string) => void
   onPicked: (fn: ((p: Picked) => void) | null) => void
@@ -67,12 +72,16 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
   // What the handshake settled, and for which drop: a new origin, or the bridge turned off and on,
   // is unknown again until its frame answers.
   const settledFor = enabled && origin ? origin : ''
-  const [settled, setSettled] = useState<{ for: string; value: boolean | null }>({ for: '', value: null })
-  const setAvailable = useCallback((value: boolean | null) => setSettled({ for: settledFor, value }), [settledFor])
+  const [settled, setSettled] = useState<{ for: string; value: boolean | null; groups: boolean }>({ for: settledFor, value: null, groups: false })
+  const setAvailable = useCallback((value: boolean | null, groups = false) => setSettled({ for: settledFor, value, groups }), [settledFor])
+  if (settled.for !== settledFor) setAvailable(null)
   const [path, setPath] = useState<string | null>(null)
+  const currentPath = useRef<string | null>(null)
+  const [draftTexts, setDraftTexts] = useState(new Map<string, string | null>())
   const [located, setLocated] = useState<Map<string, Located>>(() => new Map())
   const mode = useRef(false)
   const pins = useRef<PinSpec[]>([])
+  const pinPage = useRef({ origin, path })
   const [hovered, setHovered] = useState<string | null>(null)
   const [tracked, setTracked] = useState<Tracked | null>(null)
   const trackId = useRef<string | null>(null)
@@ -108,6 +117,7 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
     raf.current = 0
   }
   const forget = () => {
+    setDraftTexts(new Map())
     trackId.current = null
     highlighted.current = null
     dropWaiting()
@@ -129,7 +139,7 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
         setAvailable(false)
         return
       }
-      send({ type: 'od:hello' })
+      send({ type: 'od:hello', groups: true })
       timer.current = setTimeout(hello, Math.min(HELLO_EVERY, GIVE_UP_AFTER - (Date.now() - t0)))
     }
     hello()
@@ -144,15 +154,23 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
       const d = m as Record<string, unknown>
       switch (d.type) {
         case 'od:ready':
+          // Only a load or an explicit navigation can change the page under a draft.
+          if (ready.current) break
           ready.current = true
           stop()
-          setAvailable(true)
-          setPath(typeof d.path === 'string' ? d.path : null)
+          setAvailable(true, d.groups === true)
+          currentPath.current = typeof d.path === 'string' ? d.path : null
+          setPath(currentPath.current)
+          // The same viewer can switch drops. Only replay selectors and element text on
+          // the page they came from, before the new thread has supplied its pins.
+          if (pinPage.current.origin !== origin || pinPage.current.path !== d.path) pins.current = []
           if (mode.current) send({ type: 'od:mode', on: true })
           if (pins.current.length) send({ type: 'od:pins', pins: pins.current })
           break
         case 'od:navigated':
           if (typeof d.path === 'string') {
+            if (pinPage.current.path !== d.path) pins.current = []
+            currentPath.current = d.path
             setPath(d.path)
             forget()
             handlers.current.navigated?.()
@@ -187,11 +205,25 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
             setLocated(new Map(results.map((r) => [String(r.id), { found: !!r.found, visible: !!r.visible }])))
           }
           break
-        case 'od:picked':
-          // The drop's own JavaScript passes the checks above, so the shape is checked too: the anchor
-          // goes to the server, which validates it, and the place is used to draw the box.
-          if (isPlace(d.at) && typeof d.anchor === 'object' && d.anchor !== null) handlers.current.picked?.({ anchor: d.anchor as Anchor, at: { left: d.at.left, top: d.at.top } })
+        case 'od:draft': {
+          if (!ready.current || typeof d.path !== 'string' || d.path !== currentPath.current) break
+          // Only refresh text for existing picks. This message cannot add or move a spot.
+          if (!Array.isArray(d.spots) || d.spots.length > MAX_SPOTS) break
+          const labels = new Map<string, string | null>()
+          for (const spot of d.spots) {
+            if (typeof spot?.selector !== 'string' || !spot.selector || spot.selector.length > 512) return
+            const text = spot.text
+            if (text !== null && (typeof text !== 'string' || text.length > 400 || Array.from(text).length > 200)) return
+            labels.set(spot.selector, text)
+          }
+          setDraftTexts(labels)
           break
+        }
+        case 'od:picked': {
+          const anchor = readSpot(d.anchor)
+          if (anchor && isPlace(d.at)) handlers.current.picked?.({ anchor, at: { left: d.at.left, top: d.at.top }, ...(d.shift === true ? { shift: true } : {}) })
+          break
+        }
         case 'od:clicked':
           // From the keyboard only while the frame has the keyboard: the page's script can say what it
           // likes, and a keyboard click moves the focus into the card.
@@ -213,20 +245,26 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
   }, [enabled, origin, frame, send, setAvailable])
 
   const setMode = useCallback(
-    (on: boolean) => {
-      mode.current = on
-      send({ type: 'od:mode', on })
+    (on: boolean, spots?: Spot[]) => {
+      // A group belongs to this page only and is never replayed across loads.
+      mode.current = on && !spots
+      if (!spots) setDraftTexts((was) => was.size ? new Map() : was)
+      send({ type: 'od:mode', on, ...(spots ? { group: true, spots: spots.map(placement) } : {}) })
     },
     [send],
   )
   const setPins = useCallback(
     (list: PinSpec[]) => {
+      pinPage.current = { origin, path }
       // Field by field, so nothing a caller adds to a spec ever reaches the frame.
-      pins.current = list.map(({ id, number, resolved, selector, tag, text, point }) => ({ id, number, resolved, selector, tag, text, ...(point ? { point: { x: point.x, y: point.y } } : {}) }))
+      pins.current = list.map((p) => ({
+        id: p.id, number: p.number, resolved: p.resolved, ...placement(p),
+        ...(p.additional ? { additional: p.additional.map(placement) } : {}),
+      }))
       send({ type: 'od:pins', pins: pins.current })
       setHovered((was) => (was !== null && !pins.current.some((p) => p.id === was) ? null : was))
     },
-    [send],
+    [send, origin, path],
   )
   const highlight = useCallback(
     (id: string | null) => {
@@ -263,8 +301,28 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
   const onNavigated = useCallback((fn: (() => void) | null) => void (handlers.current.navigated = fn), [])
   const onKey = useCallback((fn: ((k: PinKey) => void) | null) => void (handlers.current.key = fn), [])
 
-  const available = settledFor === '' ? false : settled.for === settledFor ? settled.value : null
-  return { available, path, located, hovered, tracked, setMode, setPins, focus, highlight, track, refocus, onPicked, onClicked, onPress, onNavigated, onKey, onFrameLoad }
+  const available = settledFor === '' ? false : settled.value
+  const groups = available === true && settled.groups
+  return { available, groups, path, located, draftTexts, hovered, tracked, setMode, setPins, focus, highlight, track, refocus, onPicked, onClicked, onPress, onNavigated, onKey, onFrameLoad }
+}
+
+/** A page can supply one pick at a time. Only the viewer builds a group. The API checks the limits too. */
+function readSpot(input: unknown): Spot | null {
+  if (!input || typeof input !== 'object' || 'additional' in input) return null
+  const { path, selector, tag, text, point, box, width } = input as Partial<Spot>
+  if (typeof path !== 'string' || typeof selector !== 'string' || typeof tag !== 'string' || typeof text !== 'string') return null
+  if (path.length > 1024 || !selector || selector.length > 512 || tag.length > 32 || text.length > 400) return null
+  const spot: Spot = { path, selector, tag, text }
+  if (point !== undefined) {
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null
+    spot.point = { x: point.x, y: point.y }
+  }
+  if (box !== undefined || width !== undefined) {
+    if (!box || ![box.x, box.y, box.w, box.h, width].every(Number.isFinite)) return null
+    spot.box = { x: box.x, y: box.y, w: box.w, h: box.h }
+    spot.width = width
+  }
+  return spot
 }
 
 function isPlace(v: unknown): v is { left: number; top: number } {

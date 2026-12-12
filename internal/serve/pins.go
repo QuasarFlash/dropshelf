@@ -104,7 +104,8 @@ func utf16(page []byte) bool {
 // one named in a comment, a script or a style. Without one it goes after a leading byte-order mark and
 // doctype, or at the start. Every other byte is left as it was.
 func injectPins(page []byte, dashboard string) []byte {
-	tag := `<script src="` + PinsPath + `" data-dashboard="` + html.EscapeString(dashboard) + `" defer></script>`
+	// Fetch the matching picker even if the previous script is still fresh in the browser.
+	tag := `<script src="` + PinsPath + `?v=` + pinsVersion + `" data-dashboard="` + html.EscapeString(dashboard) + `" defer></script>`
 	at := 0
 	// The window is searched with comments, scripts and styles blanked out, byte for byte, so an index
 	// found in it is an index in the page.

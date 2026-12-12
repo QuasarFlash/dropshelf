@@ -21,9 +21,10 @@ const (
 	anchorMaxTextRunes     = 200
 	anchorMaxPixels        = 10_000_000
 	anchorMaxWidth         = 10000
-	// anchorMaxBytes bounds the canonical anchor, with every string at its limit and escaped. It sizes
-	// addComment's reader beside the comment's own cap.
-	anchorMaxBytes = 4096
+	anchorMaxSpots         = 8
+	// Allow each spot its full path, selector, text and geometry. addComment's reader
+	// allows for JSON escaping on top of this.
+	anchorMaxBytes = anchorMaxSpots * 4096
 )
 
 var anchorTag = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
@@ -43,11 +44,17 @@ type anchorPoint struct {
 	Y *float64 `json:"y"`
 }
 
+// The first spot stays at the top level so a client that reads one pin can still find it.
 type anchorShape struct {
+	anchorSpot
+	Additional additionalSpots `json:"additional,omitempty"`
+}
+
+type anchorSpot struct {
 	Path     *string      `json:"path"`
 	Selector *string      `json:"selector"`
 	Tag      *string      `json:"tag"`
-	Text     string       `json:"text"`
+	Text     *string      `json:"text"`
 	Box      *anchorBox   `json:"box,omitempty"`
 	Width    *int         `json:"width,omitempty"`
 	Point    *anchorPoint `json:"point,omitempty"`
@@ -55,47 +62,85 @@ type anchorShape struct {
 
 var errAnchor = errors.New("invalid anchor")
 
+type additionalSpots []anchorSpot
+
+// If present, additional must be a non-empty array. Stop at the limit before
+// allocating a spot for every entry in a malformed request.
+func (s *additionalSpots) UnmarshalJSON(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') || !dec.More() || len(*s) != 0 {
+		return errAnchor
+	}
+	for dec.More() {
+		var spot anchorSpot
+		if len(*s) >= anchorMaxSpots-1 || dec.Decode(&spot) != nil {
+			return errAnchor
+		}
+		*s = append(*s, spot)
+	}
+	return nil
+}
+
 // hasControl reports any character below U+0020, or U+007F. An anchor's strings are a path, a
 // selector, a tag and collapsed text, so none of them has a reason to carry a newline either.
 func hasControl(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
-// validateAnchor checks raw against section 5.2's limits and answers it as canonical JSON.
-func validateAnchor(raw json.RawMessage) (json.RawMessage, error) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var a *anchorShape
-	if err := dec.Decode(&a); err != nil || a == nil || dec.More() {
-		return nil, errAnchor
-	}
-	if a.Path == nil || a.Selector == nil || a.Tag == nil {
-		return nil, errAnchor
+func (a anchorSpot) valid() bool {
+	if a.Path == nil || a.Selector == nil || a.Tag == nil || a.Text == nil {
+		return false
 	}
 	// Where the element was and how wide the frame was come from a viewer, together. A pin placed
 	// without one, by naming the element, has neither. Nothing places a pin from them.
 	if (a.Box == nil) != (a.Width == nil) {
-		return nil, errAnchor
+		return false
 	}
 	b := a.Box
 	if b != nil && (b.X == nil || b.Y == nil || b.W == nil || b.H == nil) {
-		return nil, errAnchor
+		return false
 	}
 	share := func(v float64) bool { return !math.IsNaN(v) && v >= 0 && v <= 1 }
 	pixels := func(v float64) bool { return !math.IsNaN(v) && v >= 0 && v <= anchorMaxPixels }
 	if pt := a.Point; pt != nil && (pt.X == nil || pt.Y == nil || !share(*pt.X) || !share(*pt.Y)) {
-		return nil, errAnchor
+		return false
 	}
 	switch {
 	// The page key is a pathname, so it starts at the root.
 	case !strings.HasPrefix(*a.Path, "/") || len(*a.Path) > anchorMaxPathBytes,
 		*a.Selector == "" || len(*a.Selector) > anchorMaxSelectorBytes,
 		!anchorTag.MatchString(*a.Tag),
-		utf8.RuneCountInString(a.Text) > anchorMaxTextRunes,
-		hasControl(*a.Path) || hasControl(*a.Selector) || hasControl(a.Text),
+		utf8.RuneCountInString(*a.Text) > anchorMaxTextRunes,
+		hasControl(*a.Path) || hasControl(*a.Selector) || hasControl(*a.Text),
 		b != nil && (!share(*b.X) || !share(*b.W) || !pixels(*b.Y) || !pixels(*b.H)),
 		a.Width != nil && (*a.Width < 1 || *a.Width > anchorMaxWidth):
+		return false
+	}
+	return true
+}
+
+// validateAnchor checks each spot and returns the group as canonical JSON.
+func validateAnchor(raw json.RawMessage) (json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var a anchorShape
+	if err := dec.Decode(&a); err != nil || dec.More() {
 		return nil, errAnchor
+	}
+	// A single pin has always accepted missing text as an empty string.
+	if len(a.Additional) == 0 && a.Text == nil {
+		a.Text = new(string)
+	}
+	if !a.valid() {
+		return nil, errAnchor
+	}
+	seen := map[string]bool{*a.Selector: true}
+	for _, spot := range a.Additional {
+		if !spot.valid() || *spot.Path != *a.Path || seen[*spot.Selector] {
+			return nil, errAnchor
+		}
+		seen[*spot.Selector] = true
 	}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)

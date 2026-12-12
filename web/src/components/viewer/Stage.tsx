@@ -81,7 +81,7 @@ export default function Stage({ drop, width, onWidth, preview, onBackToLive, rel
             through to the page; only the toolbar itself takes them. It is above the layer drawn
             beside a pin, so nothing there covers it. */}
         {frame && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-7 z-20 flex justify-center px-3">
+          <div className={cn('pointer-events-none absolute inset-x-0 bottom-7 z-20 flex justify-center px-3', pin.picking && '@container')}>
             <Toolbar width={width} onWidth={onWidth} pin={pin} data={dataOn ? <DataSources slug={drop.slug} toolClass={tool} onChanged={onDataChanged} /> : undefined} />
           </div>
         )}

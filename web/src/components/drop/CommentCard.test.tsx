@@ -41,6 +41,16 @@ function server() {
 
 const noop = () => {}
 
+test('a resolved group keeps its spot count when folded and when opened', async () => {
+  server()
+  const spot = { path: '/', tag: 'p', selector: '#a', text: '' }
+  const anchor = { ...spot, additional: [{ ...spot, selector: '#b' }] }
+  renderApp(<CommentCard comment={{ ...resolved, anchor }} drop={drop('owner')} me={arman} highlight={false} onReply={noop} pin={{ number: 4, gone: false, onShow: noop }} />)
+  expect(screen.getByText('2 spots')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: /Open resolved comment/ }))
+  expect(screen.getByRole('button', { name: 'Show #4 on the page, 2 spots' })).toBeVisible()
+})
+
 test("a top-level comment shows its number beside the author, and a reply none", () => {
   server()
   renderApp(<CommentCard comment={open} drop={drop(null)} me={kari} highlight={false} onReply={noop} />)
@@ -331,24 +341,20 @@ test('ringed scrolls and marks the card and does not take the focus', () => {
   expect(li).toHaveAttribute('data-highlight', 'false')
 })
 
-test('the chip names the page of a pin that is elsewhere: "3 · /pricing", with the whole key in its tooltip', async () => {
+test('the pin and its tooltip omit the target path and selector, even when the page goes away', async () => {
   server()
-  const long = '/docs/guides/getting-started#x'
   const onShow = vi.fn()
-  const r = renderApp(<ul><CommentCard comment={{ ...open, number: 3 }} drop={drop('owner')} me={arman} highlight={false} onReply={noop} pin={{ number: 3, gone: false, page: '/pricing', onShow }} /></ul>)
-  const chip = screen.getByRole('button', { name: 'Show #3 on /pricing' })
-  expect(chip).toHaveTextContent(/^#3\s*· \/pricing$/)
+  const comment = { ...open, number: 3, anchor: { path: '/pricing', selector: '#price', tag: 'p', text: 'Price' } }
+  const r = renderApp(<ul><CommentCard comment={comment} drop={drop('owner')} me={arman} highlight={false} onReply={noop} pin={{ number: 3, gone: false, onShow }} /></ul>)
+  const chip = screen.getByRole('button', { name: 'Show #3 on the page' })
+  expect(chip).toHaveTextContent(/^#3$/)
   await userEvent.hover(chip)
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('Show on /pricing')
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(/^Show on the page$/)
   await userEvent.click(chip)
   expect(onShow).toHaveBeenCalledTimes(1)
-  // A long page is cut in the middle on the chip, and whole in its name and tooltip.
-  r.rerender(<ul><CommentCard comment={{ ...open, number: 3 }} drop={drop('owner')} me={arman} highlight={false} onReply={noop} pin={{ number: 3, gone: false, page: long, onShow }} /></ul>)
-  expect(screen.getByRole('button', { name: `Show #3 on ${long}` })).toHaveTextContent(/^#3\s*· \/docs\/guides…g-started#x$/)
-  // A pin whose page is gone is a mark, not a button, and still says where it was.
-  r.rerender(<ul><CommentCard comment={{ ...open, number: 3 }} drop={drop('owner')} me={arman} highlight={false} onReply={noop} pin={{ number: 3, gone: true, page: '/pricing' }} /></ul>)
+  r.rerender(<ul><CommentCard comment={comment} drop={drop('owner')} me={arman} highlight={false} onReply={noop} pin={{ number: 3, gone: true }} /></ul>)
   expect(screen.queryByRole('button', { name: /^Show #3/ })).toBeNull()
-  expect(screen.getByText('· /pricing')).toBeInTheDocument()
+  expect(r.container.innerHTML).not.toMatch(/\/pricing|#price/)
 })
 
 test('a pin on this page has no page name', () => {

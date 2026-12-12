@@ -168,6 +168,7 @@ func TestDocsErrorsAreProblemJSON(t *testing.T) {
 func TestSkillFileMatchesAgentsGuide(t *testing.T) {
 	served, err := os.ReadFile("docs/agents.md")
 	require.NoError(t, err)
+	require.Contains(t, string(served), "anchor.additional")
 	skill, err := os.ReadFile("../../skills/dropshelf/SKILL.md")
 	require.NoError(t, err)
 	body := string(skill)

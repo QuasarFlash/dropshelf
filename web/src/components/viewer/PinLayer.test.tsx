@@ -10,6 +10,12 @@ const rect = (b: { left: number; top: number; width: number; height: number }) =
 
 beforeEach(() => {
   frameBox = { left: 16, top: 16, width: 968, height: 668 }
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.dataset.side !== undefined ? 360 : 0
+  })
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.dataset.side !== undefined ? 200 : 0
+  })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.tagName === 'IFRAME') return rect(frameBox)
     if (this.dataset.pinLayer !== undefined) return rect({ left: 0, top: 0, width: 1000, height: 700 })
@@ -223,6 +229,17 @@ test('a child on the left of its pin grows from its top right', () => {
   render(<Harness tracked={at(900, 100)} />)
   expect(where().side).toBe('below-left')
   expect(screen.getByTestId('child').parentElement!.style.transformOrigin).toBe('right top')
+})
+
+test('measuring during the opening animation keeps the full card clear of the pin', () => {
+  withAnimate()
+  const r = render(<Harness tracked={at(900, 480)} card reach={{ onPointerEnter: vi.fn(), onPointerLeave: vi.fn() }} />)
+  const box = screen.getByTestId('child').parentElement!
+  // A scroll or resize can measure the card while it is still drawn at 96% of its size.
+  box.getBoundingClientRect = () => rect({ left: 0, top: 0, width: 345.6, height: 192 })
+  fireEvent.scroll(screen.getByTestId('scroller'))
+  expect(where()).toEqual({ side: 'above-left', left: '548px', top: '322px' })
+  expect(strip(bridge(r.container)!)).toEqual({ left: '908px', top: '496px', width: '8px', height: '26px' })
 })
 
 test('as it goes, a copy of the child shrinks back and is then removed; the copy takes no press, focus or name', () => {

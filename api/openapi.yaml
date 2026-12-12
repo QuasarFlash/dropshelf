@@ -46,11 +46,18 @@ components:
             type: object
         Anchor:
             additionalProperties: false
-            description: 'Where a comment is pinned: as the pin script in the viewer wrote it, or as a client that names the element wrote it. Stored as given; the selector is never interpreted. A pin is shown on the element the selector finds when its tag matches and its visible text starts with text.'
+            description: Where a comment is pinned. The server stores selectors without interpreting them. The viewer shows each pin when the selected element's tag matches and its visible text starts with text.
             properties:
+                additional:
+                    description: One to seven more spots for the same comment. All spots must have the same path and distinct selectors. Omit this field for a single spot.
+                    items:
+                        $ref: '#/components/schemas/AnchorSpot'
+                    maxItems: 7
+                    minItems: 1
+                    type: array
                 box:
                     additionalProperties: false
-                    description: 'Optional, and given together with width. Where the element was when a viewer placed the pin: x and w are shares of the document''s width, from 0 to 1; y and h are pixels from the document''s top, from 0 to 10000000. Absent on a pin placed without a viewer.'
+                    description: Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.
                     properties:
                         h:
                             type: number
@@ -67,11 +74,11 @@ components:
                         - h
                     type: object
                 path:
-                    description: 'The page key: the pathname without a trailing index.html, a trailing slash only for /, plus the hash when it starts with #/ or #!. Starts with /, at most 1024 bytes.'
+                    description: 'The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!.'
                     type: string
                 point:
                     additionalProperties: false
-                    description: Optional. Where in the element the click landed, as shares of its width (x) and height (y), from 0 to 1; the pin's tip sits there. Without it the pin sits in the element's top right corner.
+                    description: Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.
                     properties:
                         x:
                             type: number
@@ -82,7 +89,65 @@ components:
                         - "y"
                     type: object
                 selector:
-                    description: A CSS selector for the element. The viewer builds it from ids and nth-of-type, never class names; a client that names the element may write any selector a browser takes. At most 512 bytes.
+                    description: A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts.
+                    type: string
+                tag:
+                    description: The element's tag name, lowercase.
+                    pattern: ^[a-z][a-z0-9-]{0,31}$
+                    type: string
+                text:
+                    description: The element's visible text, whitespace collapsed, at most 200 characters. May be empty, as for an image.
+                    type: string
+                width:
+                    description: Optional, and given together with box. The frame's width in pixels when a viewer placed the pin.
+                    maximum: 10000
+                    minimum: 1
+                    type: integer
+            required:
+                - path
+                - selector
+                - tag
+                - text
+            type: object
+        AnchorSpot:
+            additionalProperties: false
+            description: One spot on the same page as the other spots in the comment.
+            properties:
+                box:
+                    additionalProperties: false
+                    description: Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.
+                    properties:
+                        h:
+                            type: number
+                        w:
+                            type: number
+                        x:
+                            type: number
+                        "y":
+                            type: number
+                    required:
+                        - x
+                        - "y"
+                        - w
+                        - h
+                    type: object
+                path:
+                    description: 'The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!.'
+                    type: string
+                point:
+                    additionalProperties: false
+                    description: Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.
+                    properties:
+                        x:
+                            type: number
+                        "y":
+                            type: number
+                    required:
+                        - x
+                        - "y"
+                    type: object
+                selector:
+                    description: A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts.
                     type: string
                 tag:
                     description: The element's tag name, lowercase.
@@ -194,7 +259,7 @@ components:
         Comment:
             properties:
                 anchor:
-                    description: The spot on the page a top-level comment is pinned to; null on a comment without a pin, and always null on a reply.
+                    description: Where the comment is pinned on the page. Null on comments without a pin and on replies.
                     oneOf:
                         - $ref: '#/components/schemas/Anchor'
                         - type: "null"
@@ -280,7 +345,7 @@ components:
                 anchor:
                     allOf:
                         - $ref: '#/components/schemas/Anchor'
-                    description: Optional. Pins the comment to a spot on the page; refused on a reply. The server assigns the pin's number.
+                    description: Optional. Pins a top-level comment to one to eight spots on the same page. All spots share the number the server assigns to the comment.
                 body:
                     description: Text, trimmed, at most social.maxCommentBytes bytes. The cap counts the bytes of the text itself, not of the JSON that carries it, so escaping non-ASCII does not bring a body closer to it.
                     type: string

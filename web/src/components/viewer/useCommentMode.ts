@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Anchor, Drop, Version } from '../../api/types'
 import type { BoxPin } from '../drop/Comments'
+import type { MissingSpot } from '../drop/MissingSpotNotice'
 import type { ThreadPins } from '../drop/useThread'
-import { usePinBridge, type Picked, type PinBridge, type Tracked } from './usePinBridge'
+import { usePinBridge, type PinBridge, type Tracked } from './usePinBridge'
+import { anchorOf, spotsOf, toggleSpot, type Selection } from './pinSpots'
+import type { GroupTools } from './Toolbar'
+
+type PinDraft =
+  | { mode: 'off' }
+  | { mode: 'pick'; replace?: { before: Anchor; selector: string } }
+  | { mode: 'attached'; anchor: Anchor; restore?: boolean }
+  | { mode: 'group'; before: Anchor | null; selection: Selection }
+
+const off: PinDraft = { mode: 'off' }
 
 export type CommentMode = {
   /** Picking a spot on the website: the crosshair and the hint are on. */
   picking: boolean
+  group?: GroupTools
+  editSpots?: () => void
+  missing?: MissingSpot
   /** A spot can be picked now: the live version shows and the pin script has answered. */
   canPin: boolean
   /** Why a spot cannot be picked, once that is known; null while it can be, or the answer is still out. */
@@ -53,7 +67,7 @@ const isWide = () => typeof window === 'undefined' || typeof window.matchMedia !
  * useCommentMode is how a pinned comment is placed (design 2026-10-24 section 16): the pin icon in the
  * comment box picks a spot on the website, a pick ends picking and attaches the spot, and the comment
  * is written in a box beside the spot, or in the panel's comment box, which hold the same draft. It owns the bridge to the pin script, the
- * two states (picking, a spot attached), and the pages a pin chip moves the frame to.
+ * draft selection and the pages a pin chip moves the frame to.
  *
  * Picking exists while the live version shows and the pin script has answered. Moving to another
  * drop or another page of it, a route change inside the page, previewing a version, a frame that
@@ -68,27 +82,25 @@ const isWide = () => typeof window === 'undefined' || typeof window.matchMedia !
  * sheet and the viewer opens it, so its comment box is there to write in. onSpotLost hears a spot
  * that went because its page did, a load or a route change, so text written for it can be shown kept.
  */
-export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClicked, onAttach, onSpotLost }: {
+export function useCommentMode({ frame, drop, slug, preview, sending, onClose, onPinClicked, onAttach, onSpotLost }: {
   frame: RefObject<HTMLIFrameElement | null>
   drop: Drop | undefined
   slug: string
   preview: Version | null
+  sending: boolean
   onClose: () => void
   onPinClicked: (id: string, key: boolean, wide: boolean) => void
   onAttach: (wide: boolean) => void
   onSpotLost?: () => void
 }): CommentMode {
-  const [picking, setPicking] = useState(false)
-  // The spot a pick attached, posted with the next comment.
-  const [attached, setAttached] = useState<Picked | null>(null)
+  const [draft, setDraft] = useState<PinDraft>(off)
+  const picking = draft.mode === 'pick' || draft.mode === 'group'
+  const attached = draft.mode === 'attached' ? draft.anchor : null
   // A page of the drop a pin chip moved the frame to.
   const [frameAt, setFrameAt] = useState<{ path: string; n: number } | null>(null)
   // Pages a chip moved the frame to that never answered: their pins' spots are gone.
   const [unreachable, setUnreachable] = useState<ReadonlySet<string>>(() => new Set())
-  const dropSpot = () => {
-    setPicking(false)
-    setAttached(null)
-  }
+  const dropSpot = useCallback(() => setDraft(off), [])
 
   // Another drop starts with nothing picked, on its front page.
   const [slugSeen, setSlugSeen] = useState(slug)
@@ -112,6 +124,8 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
   const framed = drop !== undefined && drop.currentDeploy !== null
   const bridge = usePinBridge(frame, drop?.url ?? '', framed && !preview)
   const canPin = bridge.available === true && !preview
+  const { groups, draftTexts } = bridge
+  const replacing = draft.mode === 'pick' && draft.replace
   // A frame that stops answering (it went to another site, or a reload failed) drops picking and the
   // spot, so neither comes back by itself when the frame answers again.
   if (bridge.available === false && (picking || attached)) dropSpot()
@@ -162,51 +176,75 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
   useEffect(() => {
     track(hasSpot && wide ? 'draft' : wide ? card : null)
   }, [hasSpot, wide, card, track])
-  // Whether picking is on as of the last render, for a pick that crosses an M or Esc on its way here.
-  const pickingNow = useRef(false)
-  useLayoutEffect(() => {
-    pickingNow.current = picking && canPin
-  }, [picking, canPin])
-
-  // What the pin script is told: pick while picking, and drop the selection when nothing is picked or
-  // attached. Once a spot is attached the script has stopped picking by itself and keeps it selected,
-  // so nothing is sent.
-  const tell = picking ? 'pick' : attached ? 'keep' : 'off'
+  // A plain pick already left the pin in place. After a group edit the page needs the
+  // whole selection, including when cancelling back to a single spot.
   useEffect(() => {
-    if (tell !== 'keep') setMode(tell === 'pick')
-  }, [tell, setMode])
+    if (draft.mode === 'group') setMode(true, draft.selection.spots)
+    else if (draft.mode === 'attached') {
+      if (draft.restore) setMode(false, spotsOf(draft.anchor))
+    } else setMode(draft.mode === 'pick')
+  }, [draft, setMode])
+
+  const editSpots = useCallback(() => {
+    if (attached) setDraft({ mode: 'group', before: attached, selection: { spots: spotsOf(attached), undo: [] } })
+  }, [attached])
+
+  const restore = useCallback((anchor: Anchor | null) => {
+    if (!anchor) return dropSpot()
+    setDraft({ mode: 'attached', anchor, restore: true })
+    onAttach(isWide())
+  }, [dropSpot, onAttach])
+
+  const escape = useCallback(() => {
+    if (draft.mode === 'off') return false
+    if (draft.mode === 'group') restore(draft.before)
+    else if (replacing) restore(replacing.before)
+    else dropSpot()
+    return true
+  }, [draft, dropSpot, restore, replacing])
 
   const toggle = useCallback(() => {
     if (!canPin) return
-    if (picking) setPicking(false)
-    else {
-      setAttached(null)
-      setPicking(true)
-    }
-  }, [canPin, picking])
-  const escape = useCallback(() => {
-    if (picking) {
-      setPicking(false)
-      return true
-    }
-    if (attached) {
-      setAttached(null)
-      return true
-    }
-    return false
-  }, [picking, attached])
-  useEffect(() => {
+    if (picking) escape()
+    else setDraft({ mode: 'pick' })
+  }, [canPin, picking, escape])
+
+  // Install the listener before the next frame message can cross an Escape or a page change.
+  useLayoutEffect(() => {
     onPicked((p) => {
-      // A pick sent before M or Esc stopped picking arrives after it: the page has already dropped its
-      // selection, so it is not attached, and the page is told again that nothing is picked.
-      if (!pickingNow.current) {
+      if (!canPin || draft.mode === 'off') {
         setMode(false)
         return
       }
-      setAttached(p)
-      setPicking(false)
+      const shift = groups && p.shift
+      if (attached && sending && shift) {
+        setMode(false, spotsOf(attached))
+        return
+      }
+      if (p.anchor.path !== path || (attached && !shift)) return
+      if (replacing) {
+        const spots = spotsOf(replacing.before)
+        // Picking a surviving member keeps just one copy of that member.
+        const next = spots.filter((s) => s.selector === replacing.selector || s.selector !== p.anchor.selector)
+        restore(anchorOf(next.map((s) => s.selector === replacing.selector ? p.anchor : s)))
+        return
+      }
+      if (draft.mode === 'group' || shift) {
+        setDraft((current) => {
+          const before = current.mode === 'attached' ? current.anchor : null
+          const group = current.mode === 'group' ? current : {
+            mode: 'group' as const, before, selection: { spots: before ? spotsOf(before) : [], undo: [] },
+          }
+          return { ...group, selection: toggleSpot(group.selection, p.anchor) }
+        })
+        return
+      }
+      setDraft({ mode: 'attached', anchor: p.anchor })
       onAttach(isWide())
     })
+    return () => onPicked(null)
+  }, [onPicked, draft, canPin, attached, sending, path, onAttach, setMode, groups, replacing, restore])
+  useEffect(() => {
     onKey((k) => {
       if (k === 'm') toggle()
       else if (!escape()) onClose()
@@ -220,30 +258,36 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
     // spot belonged to the page that was showing, so it goes, as it does on a load.
     onNavigated(() => {
       setPage((n) => n + 1)
-      if (spotNow.current) onSpotLost?.()
-      setPicking(false)
-      setAttached(null)
+      if (spotNow.current || draft.mode === 'group' || replacing) onSpotLost?.()
+      dropSpot()
     })
     return () => {
-      onPicked(null)
       onKey(null)
       onClicked(null)
       onNavigated(null)
     }
-  }, [onPicked, onKey, onClicked, onNavigated, toggle, escape, onClose, onPinClicked, onAttach, onSpotLost, setMode])
+  }, [onKey, onClicked, onNavigated, toggle, escape, onClose, onPinClicked, onSpotLost, draft.mode, dropSpot, replacing])
 
   // A reload or a move to another page starts over: whatever was selected is gone with the old page.
   const onFrameLoad = useCallback(() => {
     setPage((n) => n + 1)
-    if (spotNow.current) onSpotLost?.()
-    setPicking(false)
-    setAttached(null)
+    if (spotNow.current || draft.mode === 'group' || replacing) onSpotLost?.()
+    dropSpot()
     bridgeLoad()
-  }, [bridgeLoad, onSpotLost])
-  const clearSpot = useCallback(() => setAttached(null), [])
-  // Only the spot that was posted: one picked while the post was sending stays attached.
-  const posted = useCallback((sent: Anchor) => setAttached((a) => (a && a.anchor === sent ? null : a)), [])
-  const spot = useMemo(() => (attached ? { anchor: attached.anchor, label: spotLabel(attached.anchor) } : null), [attached])
+  }, [bridgeLoad, onSpotLost, draft.mode, dropSpot, replacing])
+  // Keep picks and undo history stable as live figures change. Only the label and
+  // the outgoing anchor use the latest text, in both composers.
+  const spot = useMemo(() => {
+    if (!attached) return null
+    const anchor = groups && draftTexts.size ? anchorOf(spotsOf(attached).map((s) => ({
+      ...s, text: draftTexts.get(s.selector) ?? s.text,
+    }))) : attached
+    return { anchor, label: spotLabel(anchor) }
+  }, [attached, groups, draftTexts])
+  // Clear the selection this box sent even if its label changed during the request.
+  const posted = useCallback((sent: Anchor) => {
+    if (sent === spot?.anchor) setDraft((d) => d.mode === 'attached' && d.anchor === attached ? off : d)
+  }, [attached, spot])
 
   const pins = useMemo<ThreadPins | undefined>(
     () =>
@@ -255,20 +299,51 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
             focus,
             unreachable,
             moveTo: (to) => {
-              setAttached(null)
-              setPicking(false)
+              dropSpot()
               setFrameAt((at) => ({ path: to, n: (at?.n ?? 0) + 1 }))
             },
           }
         : undefined,
-    [canPin, path, located, setPins, focus, unreachable],
+    [canPin, path, located, setPins, focus, unreachable, dropSpot],
   )
 
   const why = canPin ? null : preview ? 'Pinning is available once published' : bridge.available === false ? "This drop can't take comments on the page" : null
   // The comment box's icon keeps its own name as its tooltip while the answer is still out.
   const unavailable = canPin ? null : (why ?? 'Pin to page')
+  const selection = draft.mode === 'group' ? draft.selection : null
+  const members = selection?.spots ?? (attached ? spotsOf(attached) : [])
+  const lost = groups && members.find((s) => draftTexts.get(s.selector) === null)
+  const missing: MissingSpot | undefined = lost ? {
+    label: spotLabel(lost),
+    replace: attached ? () => setDraft({ mode: 'pick', replace: { before: attached, selector: lost.selector } }) : undefined,
+    remove: () => {
+      if (draft.mode === 'group') {
+        setDraft({ ...draft, selection: toggleSpot(draft.selection, lost) })
+      } else if (members.length > 1) {
+        restore(anchorOf(members.filter((s) => s !== lost)))
+      } else {
+        dropSpot()
+        onAttach(false)
+      }
+    },
+  } : undefined
   return {
     picking: picking && canPin,
+    editSpots: groups && !replacing ? editSpots : undefined,
+    missing,
+    group: selection && canPin ? {
+      missing,
+      count: selection.spots.length,
+      canUndo: selection.undo.length > 0,
+      undo: () => {
+        const previous = selection.undo.at(-1)
+        if (draft.mode === 'group' && previous) setDraft({ ...draft, selection: { spots: previous, undo: selection.undo.slice(0, -1) } })
+      },
+      cancel: escape,
+      done: () => {
+        if (selection.spots.length) restore(anchorOf(selection.spots))
+      },
+    } : undefined,
     canPin,
     why,
     pins,
@@ -277,8 +352,11 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
           state: picking && canPin ? 'picking' : attached ? 'attached' : 'off',
           unavailable,
           attachment: spot,
+          grouping: !!selection || !!replacing,
+          missing,
+          editSpots: groups ? editSpots : undefined,
           onClick: toggle,
-          onClear: clearSpot,
+          onClear: dropSpot,
           onPosted: posted,
         }
       : undefined,
@@ -287,7 +365,7 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
     toggle,
     escape,
     spot: canPin ? spot : null,
-    clearSpot,
+    clearSpot: dropSpot,
     posted,
     wide,
     tracked: bridge.tracked,
@@ -302,7 +380,8 @@ export function useCommentMode({ frame, drop, slug, preview, onClose, onPinClick
 }
 
 /** spotLabel names an attached spot for the chip: its text in quotes, or its tag when it has none. */
-export function spotLabel(anchor: Picked['anchor']): string {
+export function spotLabel(anchor: Anchor): string {
+  if (anchor.additional?.length) return `${anchor.additional.length + 1} spots`
   const text = anchor.text.trim()
   if (!text) return anchor.tag
   // By characters, not UTF-16 units, so an emoji is never cut in half.

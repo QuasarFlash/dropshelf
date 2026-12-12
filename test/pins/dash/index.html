@@ -29,7 +29,7 @@ f.addEventListener('load', () => {
   dash.loadedAt = t0
   const tick = () => {
     if (dash.ready || performance.now() - t0 > 2000) return
-    dash.send({ type: 'od:hello' })
+    dash.send({ type: 'od:hello', groups: true })
     setTimeout(tick, 50)
   }
   tick()

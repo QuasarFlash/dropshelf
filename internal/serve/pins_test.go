@@ -13,7 +13,7 @@ import (
 
 var framed = map[string]string{"Sec-Fetch-Dest": "iframe"}
 
-const pinsTag = `<script src="/_dropshelf/pins.js" data-dashboard="https://drop.example.com" defer></script>`
+var pinsTag = `<script src="/_dropshelf/pins.js?v=` + pinsVersion + `" data-dashboard="https://drop.example.com" defer></script>`
 
 const page = "<!doctype html><html><head><title>t</title></head><body><p id=\"march\">March</p></body></html>"
 

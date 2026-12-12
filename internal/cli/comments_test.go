@@ -40,6 +40,19 @@ func TestPinWhere(t *testing.T) {
 	require.Equal(t, `on /, the button`, pinWhere(&client.Anchor{Path: "/", Tag: "button", Selector: "#" + strings.Repeat("a", 60)}), "a long one is left out")
 }
 
+func TestPinWhereGroup(t *testing.T) {
+	const raw = `{"path":"/","selector":"body","tag":"body","text":"Team lunch","additional":[
+		{"path":"/","selector":"#t","tag":"h1","text":"Team lunch"},
+		{"path":"/","selector":"#menu","tag":"a","text":"Menu"}
+	]}`
+	var anchor client.Anchor
+	require.NoError(t, json.Unmarshal([]byte(raw), &anchor))
+	require.Equal(t, `on /, 3 spots
+  the page
+  the heading "Team lunch" (#t)
+  the link "Menu" (#menu)`, pinWhere(&anchor))
+}
+
 const pinOnHeading = `{"path":"/","selector":"#t","tag":"h1","text":"Team lunch","box":{"x":0.1,"y":20,"w":0.5,"h":18},"width":1280}`
 
 // feedback is a drop with two open change requests (#1 pinned on the heading, #2 with a reply),

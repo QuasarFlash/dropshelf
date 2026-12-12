@@ -126,13 +126,18 @@ The rules:
 - A comment is plain text, at most `social.maxCommentBytes` bytes, which `GET /api/v1/instance` reports.
 - Post `"changeRequest": true` yourself only for something that needs fixing.
 
-A comment can be pinned to a spot on the page. Its `anchor` says where:
+A comment can cover up to eight spots on one page. The first spot is in `anchor`.
+Each spot uses the same fields.
 
 - `path`: the page, without a trailing `index.html`.
 - `selector`: a CSS selector built from ids and `nth-of-type` steps.
 - `tag` and `text`: the element's tag and the start of its visible text.
 
-The text and the ids in the selector are usually enough to find the spot in your source. A new comment may carry an `anchor` of its own. Likes, bookmarks and the rest of the comment routes are in `/openapi.json`.
+Read every spot in `anchor.additional` as well. Each has the same path and a different selector.
+Use the text and selector to find each element in your source. Check all the spots before resolving the change request.
+One reply or resolution applies to the whole comment.
+
+A new comment may carry an `anchor` of its own. Likes, bookmarks and the rest of the comment routes are in `/openapi.json`.
 
 ## Change retention, delete, look around
 

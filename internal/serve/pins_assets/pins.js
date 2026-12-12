@@ -75,7 +75,7 @@
     return parts.join(' > ')
   }
 
-  function find(p) {
+  function directMatch(p) {
     let el = null
     try {
       el = document.querySelector(p.selector)
@@ -83,9 +83,17 @@
       el = null
     }
     if (el && el !== host && tagOf(el) === p.tag && (!p.text || textOf(el).startsWith(p.text))) return el
+    return null
+  }
+
+  function find(p, group) {
+    const direct = directMatch(p)
+    if (direct) return direct
     if (p.text) {
       const same = Array.from(document.getElementsByTagName(p.tag)).filter((c) => c !== host && visible(c) && textOf(c) === p.text)
-      if (same.length === 1) return same[0]
+      // A repeated label can become unique when a spot disappears. Its surviving
+      // sibling already owns that element, so the missing spot cannot borrow it.
+      if (same.length === 1 && !group?.some((s) => s !== p && directMatch(s) === same[0])) return same[0]
     }
     return null
   }
@@ -119,7 +127,7 @@
   }
   const root = host.attachShadow({ mode: TEST ? 'open' : 'closed' })
   root.innerHTML = `<style>
-    .catch{position:fixed;inset:0;cursor:crosshair;pointer-events:auto;display:none;background:transparent}
+    .catch{position:fixed;inset:0;z-index:1;cursor:crosshair;pointer-events:auto;display:none;background:transparent}
     .outline{position:absolute;border:2px solid #0D9488;border-radius:6px;pointer-events:none;display:none;box-sizing:border-box;
       transition:left .12s ease-out,top .12s ease-out,width .12s ease-out,height .12s ease-out}
     .outline.jump{transition:none}
@@ -141,29 +149,48 @@
     .g{display:block;width:26px;height:26px;border-radius:inherit;background:#115E59;
       box-shadow:inset 0 0 0 1.5px #fff,0 1px 2px rgba(15,23,42,.25),0 4px 10px rgba(15,23,42,.18);box-sizing:border-box}
     .pin.done .g{background:#94A3B8}
+    .pin.remove{z-index:2}
+    .pin.remove .g{display:grid;place-items:center;background:#C2261E}
     .pin.act .g{box-shadow:inset 0 0 0 1.5px #fff,0 0 0 3px #5EEAD4,0 4px 10px rgba(15,23,42,.18)}
     .pin.emph{box-shadow:0 0 0 3px #5EEAD4}
-  </style><div class="catch"></div><div class="outline"></div><div class="caret"></div><div class="pins"></div><div class="draft"></div>`
+  </style><div class="catch"></div><div class="outline"></div><div class="caret"></div><div class="pins"></div><div class="draft"></div><div class="selection"></div>`
   const catcher = root.querySelector('.catch')
   const outline = root.querySelector('.outline')
   const caret = root.querySelector('.caret')
   const layer = root.querySelector('.pins')
   const draft = root.querySelector('.draft')
+  const extras = root.querySelector('.selection')
   const attach = () => {
     if (host.parentNode !== document.documentElement || host.nextSibling) document.documentElement.appendChild(host)
   }
   attach()
 
-  // The element a pick landed on: a pick ends picking (design 2026-10-24 section 16), and the element
-  // stays selected, outlined in light teal with a draft pin, until the next od:mode. The draft pin is
-  // the posted pin's own teardrop in the lighter teal, #2DD4BF, with one soft pulse as it lands; green
-  // is kept for done.
-  let picked = null
-  let pickedAt = null // where in it the click landed
+  // An ordinary pick leaves a draft pin and ends picking. While editing a group the dashboard
+  // sends the current selection after each toggle, and the page keeps catching picks.
+  let grouping = false
+  let acceptsGroups = false
+  let selection = []
+  let draftTarget = null
+  // An edit round trip carries placement data, not DOM nodes. Keep the actual picks
+  // for this draft, including spots that Undo or Cancel can bring back.
+  const draftNodes = new Map()
+  let draftRect = null
+  let lastLabels = ''
+  function remember(selector, el) {
+    draftNodes.delete(selector)
+    draftNodes.set(selector, el)
+    // Eight current spots, eight before editing and up to 32 toggles of history.
+    if (draftNodes.size > 48) draftNodes.delete(draftNodes.keys().next().value)
+  }
   let hovered = null
   let pins = []
   let active = null
-  const divs = new Map() // pin id -> its marker
+  // All spots share the comment id. Keep the marker that opened the card through updates to the
+  // thread. If it disappears, another visible spot takes its place.
+  const divs = new Map() // spot key -> button
+  let preferred = new Map() // comment id -> spot key
+  let held = null // a click holds the card at that spot until the dashboard stops tracking it
+  const buttonFor = (id) => divs.get(preferred.get(id))
   // A marker is emphasised, with a ring in light teal and no motion, while it is pointed at: the pointer is on
   // it, the keyboard's focus is on it, the dashboard highlights it (its comment is pointed at in the
   // panel), or it was just tapped. The dashboard hears which one the pointer or the focus is on, one
@@ -176,18 +203,18 @@
   let refocusing = false // the dashboard is handing the focus back to a marker
   let told // the id last sent as od:hover
   let telling = false
-  const emphasised = (id) => id === over || id === focused || id === highlighted || id === tapped
+  const emphasised = (id) => id === over?.dataset.id || id === focused?.dataset.id || id === highlighted || id === tapped
   // The focus leaves one marker before it reaches the next, and the pointer likewise, so the
   // dashboard is told once both have happened: it never hears "none" between two markers.
   const tell = () => {
     telling = false
-    const now = over ?? focused
+    const now = (over ?? focused)?.dataset.id ?? null
     if (now === told || (told === undefined && now === null)) return
     told = now
     post({ type: 'od:hover', id: now })
   }
   const mark = () => {
-    for (const [id, d] of divs) d.classList.toggle('emph', emphasised(id))
+    for (const d of divs.values()) d.classList.toggle('emph', emphasised(d.dataset.id))
     if (telling) return
     telling = true
     setTimeout(tell, 0)
@@ -202,7 +229,8 @@
   let tracked = null
   let lastRect = ''
   let trackedMoves = false // the tracked marker is on a fixed or sticky element, measured every frame
-  const trackedEl = () => (tracked === null ? null : tracked === 'draft' ? (draft.style.display === 'block' ? draft : null) : divs.get(tracked) || null)
+  const trackedEl = () => tracked === 'draft' ? draftTarget : buttonFor(tracked)
+  const inViewport = (r) => r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight
   const round = (v) => Math.round(v * 100) / 100
   const report = () => {
     if (tracked === null) return
@@ -212,7 +240,11 @@
     if (d) {
       const r = d.getBoundingClientRect()
       rect = { left: round(r.left), top: round(r.top), width: round(r.width), height: round(r.height) }
-      inView = r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight
+      inView = inViewport(r)
+      if (tracked === 'draft') draftRect = rect
+    } else if (tracked === 'draft' && !grouping && selection.length) {
+      // Keep the composer reachable if even the last element went away.
+      rect = draftRect ?? { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 }
     }
     const s = JSON.stringify([tracked, rect, inView])
     if (s === lastRect) return
@@ -220,6 +252,7 @@
     post({ type: 'od:rect', id: tracked, rect, inView })
   }
   const track = (id) => {
+    if (held !== id) held = null
     tracked = id
     lastRect = ''
     const d = trackedEl()
@@ -265,11 +298,140 @@
     div.style.height = r.height + 'px'
   }
 
+  function placePin(d, el, point, origin) {
+    const fixed = stuck(el)
+    const dx = pinX(point, fixed)
+    const dy = pinY(point, fixed)
+    if (place(d, el, dx, dy, origin, fixed)) moving.push([d, el, dx, dy])
+  }
+
+  function placeOutline(o, el, selected, origin) {
+    if (!el) {
+      o.style.display = 'none'
+      o.classList.remove('sel')
+      return
+    }
+    const fixed = stuck(el)
+    // Glide between hovered elements, but jump to selections and follow sticky elements at once.
+    o.classList.toggle('jump', selected || o.style.display !== 'block' || o.classList.contains('sel') || fixed || o.classList.contains('fixed'))
+    o.style.display = 'block'
+    o.classList.toggle('sel', selected)
+    box(o, el)
+    const at0 = () => 0
+    if (place(o, el, at0, at0, origin, fixed)) moving.push([o, el, at0, at0])
+  }
+
+  function removeButton({ selector, tag, text }) {
+    const d = document.createElement('button')
+    d.type = 'button'
+    d.className = 'pin remove'
+    d.setAttribute('aria-label', 'Remove spot')
+    d.setAttribute('aria-description', text || tag)
+    d.innerHTML = '<span class="g"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 5L19 19M19 5L5 19"/></svg></span>'
+    d.addEventListener('click', (e) => {
+      e.stopPropagation()
+      // The pin may overlap a neighbour. Toggle the original spot without picking what lies beneath.
+      const anchor = { path: pageKey(), selector, tag, text }
+      post({ type: 'od:picked', anchor, at: { left: e.clientX, top: e.clientY } })
+    }, { once: true })
+    return d
+  }
+
+  function drawSelection(origin, full) {
+    if (grouping || !selection.length) placeOutline(outline, hovered?.isConnected ? hovered : null, false, origin)
+    if (!selection.length) return
+    const spots = []
+    for (const s of selection) {
+      // A selector can start pointing at a sibling when a list shrinks. Once picked,
+      // only the original node can bring this draft spot back without another pick.
+      if (!s.el && full) {
+        s.el = directMatch(s)
+        if (s.el) remember(s.selector, s.el)
+      }
+      const el = s.el?.isConnected && visible(s.el) ? s.el : null
+      if (acceptsGroups) {
+        if (!el) s.label = null
+        else if (full || s.label == null) s.label = textOf(el)
+        spots.push({ selector: s.selector, text: s.label })
+      }
+      placeOutline(s.outline, el, true, origin)
+      s.draft.style.display = el ? 'block' : 'none'
+      if (el) placePin(s.draft, el, s.point, origin)
+    }
+    if (acceptsGroups) {
+      const labels = JSON.stringify(spots)
+      if (labels !== lastLabels) {
+        lastLabels = labels
+        post({ type: 'od:draft', path: pageKey(), spots })
+      }
+    }
+    if (grouping) return
+    // Anchor the composer to the most recent spot in view. Keep that spot as the reader scrolls.
+    if (!draftTarget || draftTarget.style.display === 'none') {
+      const drawn = selection.map((s) => s.draft).filter((d) => d.style.display === 'block')
+      draftTarget = drawn.findLast((d) => inViewport(d.getBoundingClientRect())) ?? drawn.at(-1)
+    }
+  }
+
+  function marker(id, key) {
+    if (divs.has(key)) return divs.get(key)
+    const d = document.createElement('button')
+    d.type = 'button'
+    d.dataset.id = id
+    d.appendChild(document.createElement('span')).className = 'g'
+    const prefer = () => {
+      if (preferred.get(id) === key) return
+      preferred.set(id, key)
+      // Switching spots of the same comment needs no new od:track from the dashboard.
+      if (tracked === id) track(id)
+    }
+    d.addEventListener('click', (e) => {
+      e.stopPropagation()
+      held = id
+      prefer()
+      // A tap has no pointer resting on the marker. Emphasise its comment briefly.
+      if (e.detail > 0 && over !== d) {
+        tapped = id
+        clearTimeout(tapTimer)
+        tapTimer = setTimeout(() => {
+          tapped = null
+          mark()
+        }, 400)
+        mark()
+      }
+      post({ type: 'od:clicked', id, key: e.detail === 0 })
+    })
+    d.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'touch') return
+      over = d
+      if (held !== id) prefer()
+      mark()
+    })
+    d.addEventListener('pointerleave', () => {
+      if (over === d) over = null
+      mark()
+    })
+    d.addEventListener('focus', () => {
+      // Only the keyboard's focus counts, which the browser tells apart from a press's.
+      if (!refocusing && !d.matches(':focus-visible')) return
+      focused = d
+      if (held !== id) prefer()
+      mark()
+    })
+    d.addEventListener('blur', () => {
+      if (focused === d) focused = null
+      mark()
+    })
+    divs.set(key, d)
+    layer.appendChild(d)
+    return d
+  }
+
   // A full pass matches every pin again (section 6.3), which reads text and so forces layout per pin.
   // It runs when the document's content changes, when pins arrive and on navigation. Anything else (a
   // style attribute animating, a resize, an image arriving) only moves elements, so a light pass
   // reuses each pin's element and only measures it and its fixedness again.
-  const matched = new Map() // pin id -> { el, fixed }, for the current pins only
+  const matched = new Map() // spot key -> element, for the current pins only
   let lastLocated = ''
   function recompute(full = true) {
     attach()
@@ -277,108 +439,44 @@
     moving.length = 0
     const results = []
     const keep = new Set()
+    const previous = preferred
+    preferred = new Map()
     for (const p of pins) {
-      let m = full ? null : matched.get(p.id)
-      if (!m || (m.el && !m.el.isConnected)) {
-        m = { el: find(p) }
-        matched.set(p.id, m)
+      const result = { id: p.id, found: false, visible: false }
+      const drawn = p.spots.length > 1 ? new Set() : null
+      for (const spot of p.spots) {
+        const key = spot.key
+        let el = matched.get(key)
+        if (full || el === undefined || (el && !el.isConnected)) {
+          el = find(spot, p.spots)
+          matched.set(key, el)
+        }
+        if (!el || drawn?.has(el)) continue
+        drawn?.add(el)
+        result.found = true
+        if (!visible(el)) continue
+        result.visible = true
+        keep.add(key)
+        if (!preferred.has(p.id) || previous.get(p.id) === key) preferred.set(p.id, key)
+        const d = marker(p.id, key)
+        d.className = 'pin' + (p.resolved ? ' done' : '') + (active === p.id ? ' act' : '') + (emphasised(p.id) ? ' emph' : '')
+        d.firstChild.textContent = String(p.number)
+        d.setAttribute('aria-label', 'Comment ' + p.number)
+        placePin(d, el, spot.point, origin)
       }
-      // Fixedness is read again on every pass: a class change alone can make a header fixed.
-      m.fixed = !!m.el && stuck(m.el)
-      const el = m.el
-      const shown = !!el && visible(el)
-      results.push({ id: p.id, found: !!el, visible: shown })
-      if (!shown) continue
-      keep.add(p.id)
-      let d = divs.get(p.id)
-      if (!d) {
-        d = document.createElement('button')
-        d.type = 'button'
-        d.appendChild(document.createElement('span')).className = 'g'
-        d.addEventListener('click', (e) => {
-          e.stopPropagation()
-          // A tap has no pointer resting on the marker, so it gets the emphasis once, for as long
-          // as the marker takes to grow. A click from the keyboard has no detail, and its marker
-          // has the focus.
-          if (e.detail > 0 && over !== p.id) {
-            tapped = p.id
-            clearTimeout(tapTimer)
-            tapTimer = setTimeout(() => {
-              tapped = null
-              mark()
-            }, 400)
-            mark()
-          }
-          post({ type: 'od:clicked', id: p.id, key: e.detail === 0 })
-        })
-        d.addEventListener('pointerenter', (e) => {
-          if (e.pointerType === 'touch') return
-          over = p.id
-          mark()
-        })
-        d.addEventListener('pointerleave', () => {
-          if (over === p.id) over = null
-          mark()
-        })
-        d.addEventListener('focus', () => {
-          // Only the keyboard's focus counts, which the browser tells apart from a press's.
-          if (!refocusing && !d.matches(':focus-visible')) return
-          focused = p.id
-          mark()
-        })
-        d.addEventListener('blur', () => {
-          if (focused === p.id) focused = null
-          mark()
-        })
-        divs.set(p.id, d)
-        layer.appendChild(d)
-      }
-      d.dataset.id = p.id
-      // Posted is dark teal with its number, the one in the thread; selected adds a light teal ring;
-      // resolved is grey and keeps its number.
-      d.className = 'pin' + (p.resolved ? ' done' : '') + (active === p.id ? ' act' : '') + (emphasised(p.id) ? ' emph' : '')
-      d.firstChild.textContent = String(p.number)
-      d.setAttribute('aria-label', 'Comment ' + p.number)
-      const dx = pinX(p.point, m.fixed)
-      const dy = pinY(p.point, m.fixed)
-      if (place(d, el, dx, dy, origin, m.fixed)) moving.push([d, el, dx, dy])
+      results.push(result)
     }
-    for (const [id, d] of divs) {
-      if (!keep.has(id)) {
+    for (const [key, d] of divs) {
+      if (!keep.has(key)) {
         d.remove()
-        divs.delete(id)
+        divs.delete(key)
         // A marker that goes takes the pointer's and the focus's claim on it along.
-        if (over === id) over = null
-        if (focused === id) focused = null
+        if (over === d) over = null
+        if (focused === d) focused = null
       }
     }
     mark()
-    const target = picked || hovered
-    if (target && target.isConnected) {
-      const fixed = stuck(target)
-      // The outline glides from one hovered element to the next, and jumps when it first shows, when
-      // a pick selects it, and on a fixed or sticky element, which it follows every frame and
-      // would trail behind if it glided.
-      const jump = outline.style.display !== 'block' || outline.classList.contains('sel') !== (target === picked) || fixed || outline.classList.contains('fixed')
-      outline.classList.toggle('jump', jump)
-      outline.style.display = 'block'
-      outline.classList.toggle('sel', target === picked)
-      box(outline, target)
-      const at0 = () => 0
-      if (place(outline, target, at0, at0, origin, fixed)) moving.push([outline, target, at0, at0])
-    } else {
-      outline.style.display = 'none'
-      outline.classList.remove('sel')
-    }
-    if (picked && picked.isConnected) {
-      draft.style.display = 'block'
-      const fixed = stuck(picked)
-      const dx = pinX(pickedAt, fixed)
-      const dy = pinY(pickedAt, fixed)
-      if (place(draft, picked, dx, dy, origin, fixed)) moving.push([draft, picked, dx, dy])
-    } else {
-      draft.style.display = 'none'
-    }
+    drawSelection(origin, full)
     const s = JSON.stringify(results)
     if (s !== lastLocated) {
       lastLocated = s
@@ -432,26 +530,41 @@
   if (document.body) new ResizeObserver(move).observe(document.body)
   new MutationObserver((records) => {
     const theirs = records.filter((r) => r.target !== host)
-    if (theirs.length) schedule(theirs.some((r) => r.type !== 'attributes'))
+    if (!theirs.length) return
+    // A class or hidden attribute can change the visible label without a text mutation.
+    for (const s of selection) s.label = null
+    schedule(theirs.some((r) => r.type !== 'attributes'))
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
   addEventListener('resize', move)
   document.addEventListener('scroll', (e) => {
     if (e.target !== document) move()
   }, true)
   for (const type of ['load', 'transitionend', 'animationend']) addEventListener(type, move, true)
-  // The page's own scroll moves no marker in the document, but it does move the tracked one in the viewport.
+  // Scrolling moves the tracked marker relative to the viewport.
   addEventListener('scroll', report, true)
   // A press on the page, outside anything of ours, puts away what the dashboard has open beside the
   // tracked marker. It is said only while something is tracked, and says nothing of where.
   // A finger that goes down may be starting a scroll, so a touch is a press only once it is lifted
   // without the browser having taken it over.
   let touchDown = null
+  // Shift may have been pressed in the dashboard's text box. Catch the gesture here before a
+  // press can dismiss the draft or a link can open, even if this page never saw the key go down.
+  const adding = (e) => acceptsGroups && !grouping && selection.length > 0 && e.shiftKey && e.button === 0
   addEventListener('pointerdown', (e) => {
+    if (adding(e)) {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      return
+    }
     if (tracked === null || e.composedPath().includes(host)) return
     if (e.pointerType === 'touch') touchDown = e.pointerId
     else post({ type: 'od:press' })
   }, true)
   addEventListener('pointerup', (e) => {
+    if (adding(e)) {
+      e.stopImmediatePropagation()
+      return
+    }
     if (e.pointerId !== touchDown) return
     touchDown = null
     if (tracked !== null) post({ type: 'od:press' })
@@ -510,7 +623,6 @@
     if (c) Object.assign(caret.style, { left: c.x + 'px', top: c.top + 'px', height: c.height + 'px' })
   }
   catcher.addEventListener('mousemove', (e) => {
-    if (picked) return
     hovered = under(e.clientX, e.clientY)
     showCaret(hovered && caretAt(e.clientX, e.clientY, hovered))
     move()
@@ -523,33 +635,58 @@
   // The caret is drawn in viewport coordinates, so a scroll under it puts it away until the pointer moves.
   addEventListener('scroll', () => caretShown && showCaret(null), true)
   catcher.addEventListener('mousedown', (e) => e.preventDefault())
-  catcher.addEventListener('click', (e) => {
+  catcher.addEventListener('click', pick)
+  addEventListener('click', (e) => {
+    if (adding(e)) pick(e)
+  }, true)
+  function pick(e) {
     e.preventDefault()
-    e.stopPropagation()
+    e.stopImmediatePropagation()
     const el = under(e.clientX, e.clientY)
     if (!el) return
     const c = caretAt(e.clientX, e.clientY, el)
-    showCaret(null)
-    picked = el
-    pickedAt = c ? pointIn(el, c.x, c.top + c.height) : pointIn(el, e.clientX, e.clientY)
-    hovered = null
-    // The pulse plays once for each pick.
+    const point = c ? pointIn(el, c.x, c.top + c.height) : pointIn(el, e.clientX, e.clientY)
+    const anchor = anchorOf(el, point)
+    remember(anchor.selector, el)
+    const shift = acceptsGroups && e.shiftKey
+    if (!grouping) {
+      if (shift) setMode(true, selection)
+      else {
+        setMode(false, [{ ...anchor, el }])
+        draft.classList.add('land')
+      }
+    }
+    post({ type: 'od:picked', anchor, at: { left: e.clientX, top: e.clientY }, ...(shift ? { shift: true } : {}) })
+  }
+  function setMode(on, spots = null) {
+    grouping = on && spots !== null
+    if (!on && !spots) {
+      draftNodes.clear()
+      draftRect = null
+    }
+    lastLabels = ''
+    draftTarget = null
     draft.classList.remove('land')
-    void draft.offsetWidth
-    draft.classList.add('land')
-    // A pick ends picking: the page can be used again while the comment is written in the panel.
-    catcher.style.display = 'none'
-    recompute()
-    post({ type: 'od:picked', anchor: anchorOf(el, pickedAt), at: { left: e.clientX, top: e.clientY } })
-  })
-  function setMode(on) {
-    draft.classList.remove('land')
-    picked = null
-    pickedAt = null
+    draft.style.display = 'none'
+    extras.replaceChildren()
+    selection = (spots || []).map((s, i) => {
+      const o = grouping || i ? extras.appendChild(document.createElement('div')) : outline
+      o.className = 'outline'
+      let d
+      if (grouping) {
+        d = extras.appendChild(removeButton(s))
+      } else {
+        d = i ? extras.appendChild(document.createElement('div')) : draft
+        d.className = 'draft'
+      }
+      const el = s.el || draftNodes.get(s.selector) || directMatch(s)
+      if (el) remember(s.selector, el)
+      return { ...s, el, outline: o, draft: d }
+    })
     hovered = null
     showCaret(null)
     catcher.style.display = on ? 'block' : 'none'
-    recompute()
+    recompute(false)
   }
 
   // ---- keys the dashboard cannot hear while focus is in here ----
@@ -598,7 +735,9 @@
     // What was pointed at and tracked belonged to the page that was showing: the marker is reported
     // gone, and the dashboard asks again for what it wants on the new page.
     highlighted = null
-    recompute()
+    active = null
+    held = null
+    setMode(false)
     tracked = null
     post({ type: 'od:navigated', path: k })
   }
@@ -615,20 +754,30 @@
 
   // ---- messages from the dashboard alone (section 6.2) ----
   const pointOf = (pt) => (pt && typeof pt === 'object' && Number.isFinite(pt.x) && Number.isFinite(pt.y) ? { x: clamp(pt.x, 0, 1), y: clamp(pt.y, 0, 1) } : null)
-  const coerce = (p) => ({
-    id: String(p && p.id), number: Number(p && p.number) | 0, resolved: !!(p && p.resolved),
+  const spotOf = (p) => ({
     selector: String(p && p.selector), tag: String(p && p.tag).toLowerCase(), text: String((p && p.text) || ''),
     point: pointOf(p && p.point),
   })
+  const coerce = (p) => {
+    const id = String(p && p.id)
+    const more = Array.isArray(p?.additional) ? p.additional.slice(0, 7) : []
+    return {
+      id, number: Number(p && p.number) | 0, resolved: !!(p && p.resolved),
+      spots: [p, ...more].map((spot, i) => ({ ...spotOf(spot), key: id + ':' + i })),
+    }
+  }
   addEventListener('message', (e) => {
     if (e.source !== window.parent || !fromDashboard(e.origin)) return
     const m = e.data
     if (!m || typeof m !== 'object') return
     parentOrigin = e.origin
     if (m.type === 'od:hello') {
-      post({ type: 'od:ready', path: pageKey(), width: innerWidth, height: document.documentElement.scrollHeight })
+      // An older viewer always expects a click to end picking, even with Shift held.
+      acceptsGroups = m.groups === true
+      post({ type: 'od:ready', groups: true, path: pageKey(), width: innerWidth, height: document.documentElement.scrollHeight })
     } else if (m.type === 'od:mode') {
-      setMode(!!m.on)
+      const spots = m.group === true && Array.isArray(m.spots) ? m.spots.slice(0, 8).map(spotOf) : null
+      setMode(!!m.on, spots)
     } else if (m.type === 'od:pins') {
       pins = (Array.isArray(m.pins) ? m.pins : []).slice(0, 1000).map(coerce)
       matched.clear()
@@ -638,7 +787,7 @@
       track(typeof m.id === 'string' ? m.id.slice(0, 200) : null)
     } else if (m.type === 'od:refocus') {
       // The dashboard hands the focus back, say after Esc in what it drew beside the marker.
-      const d = typeof m.id === 'string' ? divs.get(m.id) : null
+      const d = typeof m.id === 'string' ? buttonFor(m.id) : null
       if (d) {
         refocusing = true
         d.focus({ preventScroll: true, focusVisible: true })
@@ -650,8 +799,7 @@
       mark()
     } else if (m.type === 'od:focus') {
       active = String(m.id)
-      const p = pins.find((x) => x.id === active)
-      const el = p && find(p)
+      const el = matched.get(preferred.get(active))
       if (el) el.scrollIntoView({ block: 'center' })
       recompute()
     }

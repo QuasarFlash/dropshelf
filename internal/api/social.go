@@ -206,7 +206,7 @@ func (h *handlers) addComment(w http.ResponseWriter, r *http.Request) {
 	}
 	// The reader is sized for the comment, an anchor and the mentions at their limits, escaped on the wire.
 	if err := json.NewDecoder(io.LimitReader(r.Body, jsonTextLimit(h.MaxCommentBytes+anchorMaxBytes+mentionsMaxBytes))).Decode(&body); err != nil {
-		WriteProblem(w, r, http.StatusBadRequest, "Invalid body", `Expected {"body": "text", "parentId": "optional, the comment this answers", "anchor": "optional, the spot on the page", "changeRequest": "optional, true for a change request", "mentions": "optional, the ids of the people tagged"}.`)
+		WriteProblem(w, r, http.StatusBadRequest, "Invalid body", `Expected {"body": "text", "parentId": "optional, the comment this answers", "anchor": "optional, the spots on the page", "changeRequest": "optional, true for a change request", "mentions": "optional, the ids of the people tagged"}.`)
 		return
 	}
 	if len(body.Mentions) > maxMentions {
@@ -231,7 +231,7 @@ func (h *handlers) addComment(w http.ResponseWriter, r *http.Request) {
 		a, err := validateAnchor(body.Anchor)
 		if err != nil {
 			WriteProblem(w, r, http.StatusBadRequest, "Invalid anchor",
-				"anchor must be {path, selector, tag, text}, with box: {x, y, w, h} and width together or neither, within the limits the API documents.")
+				"Give each spot a path, selector, tag and text. Supply box and width together or omit both. Use additional for up to seven more spots on the same path, each with a different selector.")
 			return
 		}
 		anchor = a

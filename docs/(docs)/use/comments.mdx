@@ -1,6 +1,6 @@
 ---
 title: Comments and change requests
-description: Comment on a drop, pin a comment to a spot on its page, edit what you wrote, ask for a change and resolve it once a version fixes it.
+description: Pin a comment to one or more spots on a drop, reply to feedback and resolve a change request.
 ---
 
 Anyone who can open a dropshelf drop can comment on it in the dashboard. Use comments to give
@@ -47,25 +47,42 @@ shares the drop with anyone. A comment's author or an admin can delete it.
 
 ## Pin a comment to a spot on the page
 
-A comment can point at one element of the drop's website, such as a heading or a button. To pin
-one:
+You can pin a comment to a heading, a button or another element on the published version of a drop.
 
 1. Select **Pin a comment** in the toolbar over the website, select **Pin to page** in the comment
    box, or press **M**. The website shows a crosshair, and nothing on it reacts to clicks while you
    pick.
-2. Select the element you mean. It stays outlined, and a comment box opens beside it.
-3. Write the comment in that box and select **Send**.
+2. Select the element. A comment box opens beside it or, on a narrow screen, in the panel.
+3. Write your comment.
+4. Select **Send** beside the spot or **Post** in the panel.
 
-A pin with the comment's number then marks the spot on the website, and the comment joins the
-thread in the panel. The panel can stay closed while you do this.
+A pin with the comment's number marks the spot. Both boxes share a draft, so you can start in one
+and finish in the other. If you move to another page before posting, you lose the selection.
+Your words stay in the panel's box.
 
-The box beside the spot and the box in the panel hold the same comment. What you type in one shows
-in the other, with the spot as a chip in the panel's box, so you can post from either. On a narrow
-window there is no box beside the spot: the panel opens and you write there.
+To replace a single spot before you send, press **M** again. **Esc** stops picking, then removes
+the spot, and only then closes the drop.
 
-To change the spot before you send, press **M** again. **Esc** stops picking, then removes the spot,
-and only then closes the drop. If you move to another page of the website first, the spot goes with
-its page. Your words stay in the panel's box.
+### Pin one comment to several spots
+
+If several elements need the same change, select up to eight spots on one page.
+
+1. After picking the first spot, select **Add another spot** in the comment box.
+2. Select each element you want to include. To remove a spot, select the × on its red pin or
+   select the element again.
+3. Select **Done selecting** to return to the draft. The box shows the spot count.
+4. Select **Send** or **Post**. Each spot shows the same number and opens the same thread.
+
+To start a group straight away, hold **Shift** and click the first element while picking a pin.
+You can also **Shift**-click another element while the comment box is open.
+
+To adjust the group before posting, select **Edit spots**. Use **Undo selection** to reverse the
+last pick or removal. To restore your previous selection, select **Cancel selection** or press
+**Esc**. Both keep your draft.
+
+If the text of a selected element changes, the pin stays on that element while you write.
+If an element disappears, your draft stays open. Select **Replace missing spot** and pick
+another element, or select **Remove missing spot** to leave it out.
 
 ### Read and reply at a pin
 
@@ -79,14 +96,13 @@ the card opens the panel at that comment.
 
 On a narrow window there are no cards. Select a pin to open its comment in the panel.
 
-In the panel, point at a pinned comment and its pin on the website stands out, so you can see
-which spot it means. Select the comment's number to scroll the website to its pin. A pin on another
-page of the website names that page beside the number, such as `#3 · /about`, and selecting it
-goes there.
+To highlight all the spots together, point at the comment in the panel or any of its pins.
+Select the comment's number to scroll to a pin. If the pin is on another page of the website,
+the viewer opens that page first.
 
-Pins work on the published version, not while you preview another one. When a new version goes live,
-each pin finds its element again, and a comment whose element is gone says so. Pins of resolved
-change requests are hidden until you open the comment.
+Pins appear on the published version. If a new version removes some elements, the other pins still
+open the thread. The panel tells you if all the spots are gone. Resolving a change request hides all
+its pins until you open the comment.
 
 ## Comment from the CLI
 
@@ -98,7 +114,8 @@ page:
 dropshelf comments add "The title is too small." --change-request --on '#title'
 ```
 
-The [CLI guide](/docs/agents/cli) covers the `comments` commands.
+If a comment covers several spots, `dropshelf comments` lists them under one number. The
+[CLI guide](/docs/agents/cli) covers the `comments` commands.
 
 ## Reply and react
 

@@ -12,6 +12,7 @@ import type { PinKey, Picked } from './usePinBridge'
 // what the frame would send. Its functions are stable, as the real ones are.
 const bridge = vi.hoisted(() => ({
   available: true as boolean | null,
+  groups: true,
   modes: [] as boolean[],
   picked: null as ((p: Picked) => void) | null,
   key: null as ((k: PinKey) => void) | null,
@@ -31,6 +32,7 @@ const bridge = vi.hoisted(() => ({
 vi.mock('./usePinBridge', async () => {
   const { useCallback, useState } = await import('react')
   const fns = {
+    draftTexts: new Map(),
     highlight: (id: string | null) => void bridge.highlights.push(id),
     refocus: (id: string) => void bridge.refocused.push(id),
     onPress: (fn: (() => void) | null) => void (bridge.press = fn),
@@ -56,7 +58,7 @@ vi.mock('./usePinBridge', async () => {
       const [, setN] = useState(0)
       bridge.hover = setHovered
       bridge.bump = () => setN((n) => n + 1)
-      return { ...fns, track, tracked: enabled && id ? { id, rect: bridge.rect, inView: bridge.inView } : null, hovered, available: enabled ? bridge.available : false, path: '/', located }
+      return { ...fns, track, tracked: enabled && id ? { id, rect: bridge.rect, inView: bridge.inView } : null, hovered, available: enabled ? bridge.available : false, groups: enabled && bridge.groups, path: '/', located }
     },
   }
 })
@@ -82,6 +84,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
   bridge.available = true
+  bridge.groups = true
   bridge.modes = []
   bridge.pins = []
   bridge.tracks = []
@@ -1283,6 +1286,95 @@ describe('the box at the spot', () => {
     await waitFor(() => expect(within(d).queryByRole('textbox', { name: 'Add a comment' })).not.toBeInTheDocument())
   }
   const lastTrack = () => bridge.tracks[bridge.tracks.length - 1]
+
+  test('an older pin script can post one spot without offering grouping in either composer', async () => {
+    bridge.groups = false
+    const calls = server()
+    mount()
+    const d = await dialog()
+    await userEvent.keyboard('m')
+    expect(within(d).queryByText('Shift-click to group')).toBeNull()
+    pick()
+    const box = await boxAt(d)
+    expect(within(d).getByRole('button', { name: 'Remove the spot' })).toBeInTheDocument()
+    expect(within(d).queryAllByRole('button', { name: 'Add another spot' })).toHaveLength(0)
+    await userEvent.type(within(box).getByRole('textbox'), 'Keep this spot')
+    await send(box)
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/comments'))?.body)
+      .toEqual({ body: 'Keep this spot', anchor: march }))
+    await noBox(d)
+  })
+
+  test('grouping keeps the draft, undoes a toggle and posts the chosen spots once', async () => {
+    const calls = server()
+    mount()
+    const d = await dialog()
+    const april = { ...march, selector: '#april', text: 'April' }
+    await userEvent.keyboard('m')
+    expect(within(d).getByText('Shift-click to group')).toBeInTheDocument()
+    pick()
+    const box = within(await boxAt(d))
+    await userEvent.type(box.getByRole('textbox'), 'Align the headings')
+    await userEvent.click(box.getByRole('button', { name: 'Add another spot' }))
+    await noBox(d)
+    const tools = within(within(d).getByRole('toolbar', { name: 'Drop tools' }))
+    const action = (name: string) => tools.getByRole('button', { name })
+    expect(action('Undo selection')).toBeDisabled()
+    pick()
+    expect(action('Done selecting')).toBeDisabled()
+    await userEvent.click(action('Undo selection'))
+    pick(april)
+    expect(tools.getByRole('status')).toHaveTextContent('2 spots')
+    await userEvent.click(action('Done selecting'))
+    const restored = within(await boxAt(d))
+    expect(restored.getByRole('textbox')).toHaveValue('Align the headings')
+    await userEvent.click(restored.getByRole('button', { name: 'Edit spots' }))
+    pick()
+    await userEvent.keyboard('{Escape}')
+    const back = await boxAt(d)
+    expect(within(back).getByText('2 spots')).toBeVisible()
+    await send(back)
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/comments')).map((c) => c.body))
+      .toEqual([{ body: 'Align the headings', anchor: { ...march, additional: [april] } }]))
+    await noBox(d)
+  })
+
+  test('Shift-click cannot extend a pin that is already sending', async () => {
+    let land = () => {}
+    server({ holdPost: new Promise<void>((r) => (land = r)) })
+    mount()
+    const d = await dialog()
+    await userEvent.keyboard('m')
+    pick()
+    const box = await boxAt(d)
+    await userEvent.type(within(box).getByRole('textbox'), 'First')
+    await send(box)
+    await waitFor(() => expect(within(box).getByRole('button', { name: 'Add another spot' })).toBeDisabled())
+    act(() => bridge.picked?.({ anchor: { ...march, selector: '#april' }, shift: true, at: { left: 10, top: 20 } }))
+    await act(async () => land())
+    await noBox(d)
+    expect(within(d).queryByRole('button', { name: 'Done selecting' })).toBeNull()
+  })
+
+  test('Shift-click starts grouping, limits a group to eight and a move clears every spot', async () => {
+    server()
+    mount()
+    const d = await dialog()
+    await userEvent.keyboard('m')
+    act(() => bridge.picked?.({ anchor: march, shift: true, at: { left: 10, top: 20 } }))
+    const tools = within(within(d).getByRole('toolbar', { name: 'Drop tools' }))
+    expect(tools.getByRole('status')).toHaveTextContent('1 spot')
+    pick({ ...march, selector: '#away', path: '/away' })
+    expect(tools.getByRole('status')).toHaveTextContent('1 spot')
+    for (let i = 0; i < 8; i++) pick({ ...march, selector: '#month-' + i })
+    expect(tools.getByRole('status')).toHaveTextContent('8 spots')
+    pick()
+    expect(tools.getByRole('status')).toHaveTextContent('7 spots')
+    act(() => bridge.navigated?.())
+    expect(lastMode()).toBe(false)
+    expect(within(d).queryByRole('button', { name: 'Done selecting' })).toBeNull()
+    await noBox(d)
+  })
 
   test('a pick opens the box at the spot and leaves a closed panel closed', async () => {
     const calls = server()

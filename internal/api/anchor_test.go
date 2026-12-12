@@ -29,8 +29,12 @@ func anchorWith(t *testing.T, field, value string) string {
 
 // TestAnchorShape walks the limits of design 2026-10-24 section 5.2, confirmed by the spike.
 func TestAnchorShape(t *testing.T) {
-	_, err := validateAnchor(json.RawMessage(exampleAnchor))
+	legacy, err := validateAnchor(json.RawMessage(exampleAnchor))
 	require.NoError(t, err, "the spec's example")
+	require.JSONEq(t, exampleAnchor, string(legacy), "one spot has no additional field")
+	legacy, err = validateAnchor(json.RawMessage(anchorWith(t, "text", "")))
+	require.NoError(t, err)
+	require.JSONEq(t, anchorWith(t, "text", `""`), string(legacy), "one spot may omit its text")
 	_, err = validateAnchor(json.RawMessage(anchorWith(t, "text", `""`)))
 	require.NoError(t, err, "an empty text, as on an image")
 	out, err := validateAnchor(json.RawMessage(anchorWith(t, "point", `{"x":0.25,"y":1}`)))
@@ -88,6 +92,48 @@ func TestAnchorShape(t *testing.T) {
 	}
 }
 
+func TestAnchorGroup(t *testing.T) {
+	const named = `{"path":"/","selector":"#total","tag":"b","text":"Total"}`
+	viewer := strings.Replace(exampleAnchor, "nth-of-type(3)", "nth-of-type(4)", 1)
+	group := func(spots ...string) string {
+		return anchorWith(t, "additional", "["+strings.Join(spots, ",")+"]")
+	}
+	for _, raw := range []string{group(named), group(named, viewer)} {
+		out, err := validateAnchor(json.RawMessage(raw))
+		require.NoError(t, err)
+		require.JSONEq(t, raw, string(out))
+	}
+
+	var extra []string
+	for i := 1; i <= 8; i++ {
+		extra = append(extra, strings.Replace(named, "#total", fmt.Sprintf("#total%d", i), 1))
+	}
+	_, err := validateAnchor(json.RawMessage(group(extra[:7]...)))
+	require.NoError(t, err, "eight spots including the first")
+	for name, raw := range map[string]string{
+		"nine spots":                group(extra...),
+		"no extra spots":            group(),
+		"null array":                anchorWith(t, "additional", "null"),
+		"not an array":              anchorWith(t, "additional", named),
+		"null spot":                 group("null"),
+		"duplicate of first":        group(exampleAnchor),
+		"duplicate of another spot": group(named, strings.Replace(named, "Total", "Changed", 1)),
+		"different page":            group(named, strings.Replace(viewer, `"/"`, `"/about"`, 1)),
+		"nested group":              group(strings.Replace(group(named), "nth-of-type(3)", "nth-of-type(4)", 1)),
+		"unknown key":               group(strings.Replace(named, "{", `{"colour":"red",`, 1)),
+		"missing text":              group(`{"path":"/","selector":"#title","tag":"p"}`),
+		"null text":                 group(`{"path":"/","selector":"#title","tag":"p","text":null}`),
+		"missing selector":          group(`{"path":"/","tag":"p","text":""}`),
+		"invalid box":               group(strings.Replace(viewer, "0.41", "1.5", 1)),
+		"width without box":         group(strings.Replace(named, "{", `{"width":1280,`, 1)),
+		"invalid point":             group(strings.Replace(named, "{", `{"point":{"x":0,"y":2},`, 1)),
+		"long text":                 group(strings.Replace(named, "Total", strings.Repeat("é", 201), 1)),
+	} {
+		_, err := validateAnchor(json.RawMessage(raw))
+		require.ErrorIs(t, err, errAnchor, name)
+	}
+}
+
 func TestAPinnedCommentGetsANumber(t *testing.T) {
 	f := newFixture(t)
 	f.deployDrop(t, "alice", "talk")
@@ -133,12 +179,14 @@ func TestAPinnedCommentGetsANumber(t *testing.T) {
 func TestThePostedAnchorReadsBackTheSame(t *testing.T) {
 	f := newFixture(t)
 	f.deployDrop(t, "alice", "talk")
-	rr, _ := f.do(t, call{method: "POST", path: "/api/v1/drops/talk/comments", user: "bob", body: `{"body":"x","anchor":` + exampleAnchor + `}`})
-	require.Equal(t, 201, rr.Code, rr.Body.String())
+	group := anchorWith(t, "additional", `[{"path":"/","selector":"#total","tag":"b","text":"Total","point":{"x":0,"y":0.5}}]`)
+	rr, _ := f.do(t, call{method: "POST", path: "/api/v1/drops/talk/comments", user: "bob", body: `{"body":"x","anchor":` + group + `}`})
+	requireAnswerMatches(t, contractDoc(t), "POST", "/api/v1/drops/{slug}/comments", 201, rr)
 	var posted struct {
 		Anchor json.RawMessage `json:"anchor"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &posted))
+	require.JSONEq(t, group, string(posted.Anchor))
 	rr, _ = f.do(t, call{method: "GET", path: "/api/v1/drops/talk/comments", user: "bob"})
 	var page struct {
 		Items []struct {
@@ -146,6 +194,7 @@ func TestThePostedAnchorReadsBackTheSame(t *testing.T) {
 		} `json:"items"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &page))
+	require.Len(t, page.Items, 1, "one thread for both spots")
 	require.Equal(t, string(page.Items[0].Anchor), string(posted.Anchor))
 }
 
@@ -162,8 +211,12 @@ func TestAnEscapedAnchorFitsTheReader(t *testing.T) {
 		}
 		return `"` + b.String() + `"`
 	}
-	anchor := fmt.Sprintf(`{"path":%s,"selector":%s,"tag":"p","text":%s,"box":{"x":0,"y":0,"w":1,"h":1},"width":1280}`,
-		esc("/"+strings.Repeat("p", 1023)), esc(strings.Repeat("s", 512)), esc(strings.Repeat("t", 200)))
+	var spots []string
+	for i := range 8 {
+		spots = append(spots, fmt.Sprintf(`{"path":%s,"selector":%s,"tag":"p","text":%s,"box":{"x":0,"y":0,"w":1,"h":1},"width":1280}`,
+			esc("/"+strings.Repeat("p", 1023)), esc(fmt.Sprintf("#%0511d", i)), esc(strings.Repeat("t", 200))))
+	}
+	anchor := strings.TrimSuffix(spots[0], "}") + `,"additional":[` + strings.Join(spots[1:], ",") + `]}`
 	body := `{"body":` + esc(strings.Repeat("a", f.deps.MaxCommentBytes)) + `,"anchor":` + anchor + `}`
 	rr, out := f.do(t, call{method: "POST", path: "/api/v1/drops/talk/comments", user: "bob", body: body})
 	require.Equal(t, 201, rr.Code, out)

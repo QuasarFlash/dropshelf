@@ -121,13 +121,14 @@ export default function PinLayer({ frame, tracked, holdOutOfView, reach, childre
     const measure = () => {
       const r = root.current?.getBoundingClientRect()
       const f = frame.current?.getBoundingClientRect()
-      const b = box.current?.getBoundingClientRect()
+      const b = box.current
       if (!r || !f || !b) return
       const next: Measured = {
         // The stage less the band at its bottom where the toolbar floats above the layer.
         stage: { left: 0, top: 0, width: r.width, height: Math.max(0, r.height - TOOLBAR) },
         frame: { left: f.left - r.left, top: f.top - r.top, width: f.width, height: f.height },
-        size: { width: b.width, height: b.height },
+        // The opening animation scales the visual bounds. Place the card at its full layout size.
+        size: { width: b.offsetWidth, height: b.offsetHeight },
       }
       setMeasured((was) => (was && sameBox(was.stage, next.stage) && sameBox(was.frame, next.frame) && was.size.width === next.size.width && was.size.height === next.size.height ? was : next))
     }

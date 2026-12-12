@@ -3,9 +3,18 @@ import { expect, test } from 'vitest'
 import { drop as makeDrop } from '../../test/fixtures'
 import { renderApp } from '../../test/render'
 import Stage from './Stage'
+import { stageUrl } from './stageAddress'
 
 const pin = { picking: false, canPin: true, why: null, onToggle: () => {} }
 const live = { id: 'D3', version: 3, status: 'live' as const, fileCount: 3, totalBytes: 1500, source: 'web' as const, createdAt: '2026-09-14T10:00:00Z' }
+
+test('a saved pin can only move the viewer to another path on this drop', () => {
+  const drop = makeDrop('lunch')
+  for (const path of ['//other.example.com', '/\\other.example.com', '//[']) {
+    expect(new URL(stageUrl(drop, null, { path })).origin).toBe(new URL(drop.url).origin)
+  }
+  expect(stageUrl(drop, null, { path: '/sales#/chart' })).toBe('https://lunch.drop.example.com/sales#/chart')
+})
 
 test('the layer is drawn over the stage, after the frame in the document, and lets presses through', () => {
   const r = renderApp(<Stage drop={{ ...makeDrop('lunch'), currentDeploy: live }} width="desktop" onWidth={() => {}} preview={null} onBackToLive={() => {}} pin={pin} layer={<p>Beside a pin</p>} />)

@@ -171,7 +171,7 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
     if (c?.id) c.close({ refocus: true })
     else close()
   }, [close])
-  const comments = useCommentMode({ frame, drop: drop.data, slug, preview, onClose: closeFromFrame, onPinClicked, onAttach, onSpotLost })
+  const comments = useCommentMode({ frame, drop: drop.data, slug, preview, sending: draft.sending, onClose: closeFromFrame, onPinClicked, onAttach, onSpotLost })
   // The thread and its pins are held here, above the panel, so pins stay on the page while it is closed.
   const thread = useThread(slug, comments.pins)
   // The card beside a pin: none while a spot is being picked or written at, in a preview, or under 760px.
@@ -409,7 +409,7 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
                     comments.spot && comments.wide ? (
                       // The box stays with text in it when its spot scrolls out of view, held at the frame's edge.
                       <PinLayer frame={frame} tracked={comments.tracked?.id === 'draft' ? comments.tracked : null} holdOutOfView>
-                        {({ settling }) => <PinBox slug={slug} draft={draft} spot={comments.spot!} settling={settling} onCancel={comments.clearSpot} onPosted={comments.posted} />}
+                        {({ settling }) => <PinBox slug={slug} draft={draft} spot={comments.spot!} missing={comments.missing} settling={settling} onCancel={comments.clearSpot} onPosted={comments.posted} onEditSpots={comments.editSpots} />}
                       </PinLayer>
                     ) : cardComment ? (
                       <PinLayer frame={frame} tracked={cardTracked} holdOutOfView={cardText} reach={card.cardProps}>
@@ -434,7 +434,7 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
                     ) : undefined
                   }
                   onFrameLoad={comments.onFrameLoad}
-                  pin={{ picking: comments.picking, canPin: comments.canPin, why: comments.why, onToggle: comments.toggle }}
+                  pin={{ picking: comments.picking, canPin: comments.canPin, why: comments.why, onToggle: comments.toggle, groups: !!comments.editSpots, group: comments.group }}
                   at={comments.frameAt}
                   dataOn={instance.platform?.connectors?.enabled === true && !preview}
                   onDataChanged={() => setReload((n) => n + 1)}
@@ -448,7 +448,8 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
                       if (e.target === e.currentTarget && !panel) setPanelLeaving(false)
                     }}
                     className={cn(
-                      'flex shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none max-[759px]:contents',
+                      'flex shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none',
+                      comments.boxPin?.grouping ? 'max-[759px]:hidden' : 'max-[759px]:contents',
                       panelOpen ? 'min-[760px]:w-[320px] min-[900px]:w-[380px]' : 'min-[760px]:w-0',
                     )}
                   >

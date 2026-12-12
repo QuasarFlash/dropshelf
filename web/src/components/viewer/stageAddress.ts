@@ -2,7 +2,9 @@ import type { Drop, Version } from '../../api/types'
 
 /** stageUrl is the address the stage shows: a version's preview, a page of the live drop, or the drop's own. */
 export function stageUrl(drop: Drop, preview: Version | null, at?: { path: string }): string {
-  return preview?.previewUrl ?? (at ? new URL(at.path, drop.url).href : drop.url)
+  if (preview?.previewUrl) return preview.previewUrl
+  // Treat a stored pin's path as a path even if it starts with two slashes.
+  return at?.path.startsWith('/') ? new URL('.' + at.path, new URL(drop.url).origin).href : drop.url
 }
 
 /**

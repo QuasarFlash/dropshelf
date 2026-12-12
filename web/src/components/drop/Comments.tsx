@@ -7,6 +7,8 @@ import { ArrowUp, MessageCircle, X } from 'lucide-react'
 import Button from '../ui/Button'
 import { cn } from '../ui/cn'
 import PinGlyph from './PinGlyph'
+import SpotButton from './SpotButton'
+import MissingSpotNotice, { type MissingSpot } from './MissingSpotNotice'
 import Tooltip from '../ui/Tooltip'
 import ChangeRequestToggle from './ChangeRequestToggle'
 import CommentCard from './CommentCard'
@@ -28,6 +30,9 @@ export type BoxPin = {
   state: 'off' | 'picking' | 'attached'
   unavailable: string | null
   attachment: { anchor: Anchor; label: string } | null
+  grouping?: boolean
+  missing?: MissingSpot
+  editSpots?: () => void
   onClick: () => void
   onClear: () => void
   onPosted: (anchor: Anchor) => void
@@ -92,7 +97,9 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
   const id = useId()
   const box = useRef<HTMLTextAreaElement>(null)
   // The comment-count door lands here with the box focused, and so does attaching a spot on the page.
-  const attachedKey = boxPin?.attachment ? JSON.stringify(boxPin.attachment.anchor) : ''
+  // A live text change updates the chip without stealing focus from the floating box.
+  const anchor = boxPin?.attachment?.anchor
+  const attachedKey = anchor && JSON.stringify([anchor.path, anchor.selector, anchor.point, anchor.additional?.map((s) => s.selector)])
   useEffect(() => {
     if (focusBox || attachedKey) box.current?.focus()
   }, [focusBox, attachedKey])
@@ -131,7 +138,8 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
   const gone = !found && isSuccess && !hasNextPage
 
   // Open while it has focus or holds anything to post: words, a change request, a spot or a pick under way.
-  const expanded = focused || body !== '' || changeRequest || !!boxPin?.attachment || boxPin?.state === 'picking'
+  const hasDraft = body !== '' || changeRequest || !!boxPin?.attachment || boxPin?.state === 'picking'
+  const expanded = focused || hasDraft
   // Opening on focus grows the box downwards, which can push its tools out of the panel's view; once it
   // has grown, the whole box is brought into view.
   const frame = useRef<HTMLDivElement>(null)
@@ -144,8 +152,15 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
     return () => clearTimeout(t)
   }, [expanded, focused])
 
+  // The notice adds a row below Post. Keep its actions in reach on a short sheet.
+  const missingLabel = boxPin?.missing?.label
+  useLayoutEffect(() => {
+    if (focused && missingLabel) box.current?.form?.scrollIntoView?.({ block: 'nearest' })
+  }, [focused, missingLabel])
+
   function submit(e: FormEvent) {
     e.preventDefault()
+    if (boxPin?.missing || boxPin?.grouping) return
     const onPosted = boxPin?.onPosted
     send(boxPin?.attachment?.anchor, (anchor) => anchor && onPosted?.(anchor))
   }
@@ -159,7 +174,7 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
       </h2>
       {aboveList}
       {/* The box leads the section: new threads land right under it, newest first. */}
-      <form onSubmit={submit} className="space-y-2">
+      <form onSubmit={submit} hidden={boxPin?.grouping} className="scroll-mb-2 space-y-2">
         {/* One box (design-system.html, Comments). Closed, it is one line with only Post at its right
             end; open, Change request and Pin to page show below the text, under a hairline, with Post.
             It opens on focus and stays open while it holds anything to post. */}
@@ -207,7 +222,7 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
                     <span className="sr-only">Pinned to</span> <span className="truncate">{boxPin.attachment.label}</span>
                     <button
                       type="button"
-                      aria-label="Remove the spot"
+                      aria-label={boxPin.attachment.anchor.additional ? 'Remove all spots' : 'Remove the spot'}
                       onClick={() => {
                         boxPin.onClear()
                         box.current?.focus()
@@ -243,18 +258,22 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
                     </Tooltip>
                   )
                 )}
+                {boxPin?.attachment && boxPin.editSpots && (
+                  <SpotButton count={1 + (boxPin.attachment.anchor.additional?.length ?? 0)} onEdit={boxPin.editSpots} disabled={draft.sending} />
+                )}
                 <span className="flex-1" />
               </>
             )}
             {/* Post is the one element in both states, so it keeps the focus as the box opens. */}
             <Tooltip label="Post">
-              <Button type="submit" size="icon-sm" aria-label="Post" disabled={!canSend} className="rounded-full shadow-none [&_svg]:size-[15px]">
+              <Button type="submit" size="icon-sm" aria-label="Post" disabled={!canSend || !!boxPin?.missing} className="rounded-full shadow-none [&_svg]:size-[15px]">
                 <ArrowUp aria-hidden="true" />
               </Button>
             </Tooltip>
           </div>
           {mentions.list}
         </div>
+        {boxPin?.missing && <MissingSpotNotice spot={boxPin.missing} disabled={draft.sending} />}
         {tooLong && <p role="alert" className="text-label text-danger">Too long, at most {max} bytes</p>}
         {add.isError && <p role="alert" className="text-label text-danger">{detailOf(add.error)}</p>}
       </form>
@@ -271,7 +290,17 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
       )}
       {/* The thread is one flat list, a hairline between comments; each comment's own 8px side padding
           is taken back so its text lines up with the box. */}
-      <ul className="-mx-2">
+      <ul
+        className="-mx-2"
+        // Collapsing the empty box on mouse-down would move the button out from
+        // under the pointer. Transfer focus once the click has reached the button.
+        onMouseDownCapture={(e) => {
+          if (focused && !hasDraft && e.button === 0 && (e.target as Element).closest('button')) e.preventDefault()
+        }}
+        onClickCapture={(e) => {
+          if (focused && !hasDraft) (e.target as Element).closest('button')?.focus({ preventScroll: true })
+        }}
+      >
         {items.map((c) => (
           <CommentCard
             key={c.id}

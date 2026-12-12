@@ -8,6 +8,7 @@ import { nameOf, shortName } from '../drop/names'
 import PinGlyph from '../drop/PinGlyph'
 import type { CommentDraft } from '../drop/useCommentDraft'
 import Badge from '../ui/Badge'
+import { cn } from '../ui/cn'
 import Tooltip from '../ui/Tooltip'
 import type { PinCardApi } from './usePinCard'
 
@@ -104,6 +105,7 @@ export default function PinCard({ comment: c, drop, me, draft, focusReply, settl
 
   const who = nameOf(c.author)
   const isResolved = c.resolved !== null
+  const count = c.anchor?.additional?.length ? c.anchor.additional.length + 1 : null
   return (
     <div
       ref={root}
@@ -114,11 +116,12 @@ export default function PinCard({ comment: c, drop, me, draft, focusReply, settl
       style={{ maxHeight: 'calc(var(--stage-h, 100vh) * 0.6)' }}
     >
       <div data-card-scroll="" className="min-h-0 overflow-y-auto px-3.5 py-3">
-        <div className="flex min-w-0 items-center gap-[7px]">
+        <div className={cn('flex min-w-0 items-center gap-[7px]', count !== null && 'flex-wrap')}>
           {c.number !== null && (
             <span className={`inline-flex h-5 shrink-0 items-center gap-1 font-mono text-xs leading-none font-semibold ${isResolved ? 'text-text-muted' : 'text-accent-text'}`}>
               #{c.number}
               <PinGlyph filled mark="none" className="size-4 shrink-0" />
+              {count && <span className="font-sans font-medium">{count} spots</span>}
             </span>
           )}
           <Byline comment={c} me={me} />

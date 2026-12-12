@@ -24,15 +24,17 @@ type AdminUserPage struct {
 	Items []AdminUser `json:"items"`
 }
 
-// Anchor: Where a comment is pinned: as the pin script in the viewer wrote it, or as a client that names the element wrote it. Stored as given; the selector is never interpreted. A pin is shown on the element the selector finds when its tag matches and its visible text starts with text.
+// Anchor: Where a comment is pinned. The server stores selectors without interpreting them. The viewer shows each pin when the selected element's tag matches and its visible text starts with text.
 type Anchor struct {
-	// Optional, and given together with width. Where the element was when a viewer placed the pin: x and w are shares of the document's width, from 0 to 1; y and h are pixels from the document's top, from 0 to 10000000. Absent on a pin placed without a viewer.
+	// One to seven more spots for the same comment. All spots must have the same path and distinct selectors. Omit this field for a single spot.
+	Additional []AnchorSpot `json:"additional,omitempty"`
+	// Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.
 	Box *AnchorBox `json:"box,omitempty"`
-	// The page key: the pathname without a trailing index.html, a trailing slash only for /, plus the hash when it starts with #/ or #!. Starts with /, at most 1024 bytes.
+	// The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!.
 	Path string `json:"path"`
-	// Optional. Where in the element the click landed, as shares of its width (x) and height (y), from 0 to 1; the pin's tip sits there. Without it the pin sits in the element's top right corner.
+	// Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.
 	Point *AnchorPoint `json:"point,omitempty"`
-	// A CSS selector for the element. The viewer builds it from ids and nth-of-type, never class names; a client that names the element may write any selector a browser takes. At most 512 bytes.
+	// A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts.
 	Selector string `json:"selector"`
 	// The element's tag name, lowercase.
 	Tag string `json:"tag"`
@@ -42,7 +44,7 @@ type Anchor struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// AnchorBox: Optional, and given together with width. Where the element was when a viewer placed the pin: x and w are shares of the document's width, from 0 to 1; y and h are pixels from the document's top, from 0 to 10000000. Absent on a pin placed without a viewer.
+// AnchorBox: Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.
 type AnchorBox struct {
 	H float64 `json:"h"`
 	W float64 `json:"w"`
@@ -50,8 +52,40 @@ type AnchorBox struct {
 	Y float64 `json:"y"`
 }
 
-// AnchorPoint: Optional. Where in the element the click landed, as shares of its width (x) and height (y), from 0 to 1; the pin's tip sits there. Without it the pin sits in the element's top right corner.
+// AnchorPoint: Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.
 type AnchorPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// AnchorSpot: One spot on the same page as the other spots in the comment.
+type AnchorSpot struct {
+	// Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.
+	Box *AnchorSpotBox `json:"box,omitempty"`
+	// The page path starts with / and takes up to 1024 bytes. Omit a trailing index.html and any trailing slash except on /. Include the hash only when it starts with #/ or #!.
+	Path string `json:"path"`
+	// Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.
+	Point *AnchorSpotPoint `json:"point,omitempty"`
+	// A CSS selector for the element, up to 512 bytes. The viewer uses ids and nth-of-type. Other clients can use any selector the browser accepts.
+	Selector string `json:"selector"`
+	// The element's tag name, lowercase.
+	Tag string `json:"tag"`
+	// The element's visible text, whitespace collapsed, at most 200 characters. May be empty, as for an image.
+	Text string `json:"text"`
+	// Optional, and given together with box. The frame's width in pixels when a viewer placed the pin.
+	Width *int `json:"width,omitempty"`
+}
+
+// AnchorSpotBox: Where the element was when the viewer placed the pin. Supply box and width together or omit both. The x and w values are shares of the document's width from 0 to 1. The y and h values are pixels from 0 to 10000000, with y measured from the top of the document.
+type AnchorSpotBox struct {
+	H float64 `json:"h"`
+	W float64 `json:"w"`
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// AnchorSpotPoint: Where the click landed, as shares of the element's width (x) and height (y), from 0 to 1. Without a point, the pin sits in the element's top right corner.
+type AnchorSpotPoint struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
@@ -104,7 +138,7 @@ type CollectionStat struct {
 }
 
 type Comment struct {
-	// The spot on the page a top-level comment is pinned to; null on a comment without a pin, and always null on a reply.
+	// Where the comment is pinned on the page. Null on comments without a pin and on replies.
 	Anchor *Anchor `json:"anchor"`
 	Author Owner   `json:"author"`
 	// Plain text.
@@ -135,7 +169,7 @@ type Comment struct {
 }
 
 type CommentCreate struct {
-	// Optional. Pins the comment to a spot on the page; refused on a reply. The server assigns the pin's number.
+	// Optional. Pins a top-level comment to one to eight spots on the same page. All spots share the number the server assigns to the comment.
 	Anchor *Anchor `json:"anchor,omitempty"`
 	// Text, trimmed, at most social.maxCommentBytes bytes. The cap counts the bytes of the text itself, not of the JSON that carries it, so escaping non-ASCII does not bring a body closer to it.
 	Body string `json:"body"`
