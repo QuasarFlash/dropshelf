@@ -137,7 +137,7 @@ export default function QuerySources({ drop, queries, wanted }: { drop: Drop; qu
                       title={`${look.word} · ${whoRuns(q)} · ${runs}${q.tool ? ` · tool ${q.tool}` : ''}. ${expanded ? 'Hide' : 'Show'} the query`}
                       onClick={() => setShown(expanded ? null : q.name)}
                       className={cn(
-                        'inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-sm bg-sunken px-2 font-mono text-[11.5px] font-medium text-text transition-colors duration-[120ms] hover:bg-press focus-ring aria-expanded:bg-press',
+                        'inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-sm bg-sunken px-2 font-mono text-xs font-medium text-text transition-colors duration-[120ms] hover:bg-press focus-ring aria-expanded:bg-press',
                         ringed && 'outline-2 -outline-offset-2 outline-focus',
                       )}
                     >
@@ -177,5 +177,5 @@ function YamlBody({ file, name }: { file: ReturnType<typeof useQueriesFile>; nam
   if (file.isError) return <p role="alert" className="text-xs text-danger">The query file could not be loaded. {detailOf(file.error)}</p>
   const block = queryBlock(file.data, name)
   if (block === undefined) return <p className="text-xs text-text-muted">This query was not found in the version's file.</p>
-  return <pre className="m-0 overflow-x-auto font-mono text-[11.5px]/[18px] whitespace-pre text-text">{block}</pre>
+  return <pre className="m-0 overflow-x-auto font-mono text-xs/[18px] whitespace-pre text-text">{block}</pre>
 }

@@ -96,7 +96,8 @@
   --brand: var(--accent-text);
   --brand-strong: var(--accent-text);
   --accent-soft-hover: color-mix(in srgb, var(--accent) 18%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent) 30%, transparent);
+  /* Behind a dialog, a sheet, an overlay and the viewer's window; the same in both themes. */
+  --scrim: color-mix(in srgb, #090D14 44%, transparent);
   --subtle: var(--sunken);
   --pressed: var(--press);
   --secondary: var(--surface);
@@ -111,8 +112,6 @@
   --dock-hover: var(--hover);
   --dock-accent: var(--accent-text);
   --dock-accent-soft: var(--accent-soft);
-  --code: #0B1220;
-  --code-fg: #E2E8F0;
   /* Status has no borders in v2; the -line names are a faint tint for the few places that draw one. */
   --success-line: color-mix(in srgb, var(--success) 28%, transparent);
   --warning-line: color-mix(in srgb, var(--warning) 28%, transparent); --warning-strong: var(--warning);
@@ -161,7 +160,6 @@
   --lift: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.3);
   --lift-bg: var(--raised);
   --inverse-accent: #0F766E;
-  --code: #0C1119;
   --emph-foreground: #0B1220;
   --logo-tile: #2DD4BF; --logo-shelf: #090D14; --logo-drop: #5C2E9D;
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239AA3B3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -225,7 +223,7 @@
   --color-brand-strong: var(--brand-strong);
   --color-accent-soft: var(--accent-soft);
   --color-accent-soft-hover: var(--accent-soft-hover);
-  --color-accent-line: var(--accent-line);
+  --color-scrim: var(--scrim);
   --color-subtle: var(--subtle);
   --color-pressed: var(--pressed);
   --color-secondary: var(--secondary);
@@ -240,8 +238,6 @@
   --color-dock-hover: var(--dock-hover);
   --color-dock-accent: var(--dock-accent);
   --color-dock-accent-soft: var(--dock-accent-soft);
-  --color-code: var(--code);
-  --color-code-fg: var(--code-fg);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-success-line: var(--success-line);

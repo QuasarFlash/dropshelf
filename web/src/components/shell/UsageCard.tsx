@@ -17,7 +17,7 @@ export function Ring({ meter, size = 22 }: { meter: Meter; size?: number }) {
   return (
     <svg aria-hidden="true" data-level={meter.level} viewBox="0 0 22 22" style={{ width: size, height: size }} className="shrink-0 -rotate-90">
       <circle cx="11" cy="11" r="9" fill="none" stroke="var(--line-strong)" strokeWidth="3" strokeDasharray={meter.limit === null ? '2 2.4' : undefined} />
-      {meter.limit !== null && <circle cx="11" cy="11" r="9" fill="none" stroke={stroke} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${Math.max(1.5, C * fraction)} ${C}`} className="transition-[stroke-dasharray] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)]" />}
+      {meter.limit !== null && <circle cx="11" cy="11" r="9" fill="none" stroke={stroke} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${Math.max(1.5, C * fraction)} ${C}`} className="transition-[stroke-dasharray] duration-[320ms] ease-v2" />}
     </svg>
   )
 }

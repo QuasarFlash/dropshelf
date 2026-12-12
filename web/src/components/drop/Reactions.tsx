@@ -33,7 +33,7 @@ export default function Reactions({ reactions, meId, onToggle, pop, onPopEnd }: 
             className={cn(
               'inline-flex h-[22px] items-center gap-1 rounded-full bg-sunken px-[7px] font-mono text-[11px] font-medium text-text-muted tabular-nums shadow-[inset_0_0_0_1px_var(--line)] transition-colors duration-[120ms] hover:text-text focus-ring motion-reduce:transition-none',
               'aria-pressed:bg-accent-soft aria-pressed:text-accent-text aria-pressed:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]',
-              pop === r.emoji && 'motion-safe:animate-[reaction-pop_260ms_cubic-bezier(.2,.8,.2,1)]',
+              pop === r.emoji && 'motion-safe:animate-[reaction-pop_260ms_var(--ease-v2)]',
             )}
           >
             <span aria-hidden="true" className="text-xs leading-none font-normal">

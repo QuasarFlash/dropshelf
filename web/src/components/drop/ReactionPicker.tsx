@@ -83,7 +83,7 @@ export default function ReactionPicker({ id, mine, onPick, onClose, anchor }: {
       role="group"
       aria-label="Pick a reaction"
       data-escape-stays
-      className="absolute top-full right-0 z-20 mt-1 flex gap-px rounded-full bg-raised p-1 shadow-e3 motion-safe:animate-[reaction-rise_140ms_cubic-bezier(.2,.8,.2,1)]"
+      className="absolute top-full right-0 z-20 mt-1 flex gap-px rounded-full bg-raised p-1 shadow-e3 motion-safe:animate-[reaction-rise_140ms_var(--ease-v2)]"
     >
       {REACTIONS.map((r) => {
         const yours = mine.includes(r.name)

@@ -35,7 +35,7 @@ function kindOf(v: Version): Kind {
 const word: Record<Kind, string> = { pub: 'Published', draft: 'Draft', fail: 'Failed', gone: 'Files removed', up: 'Uploading', prev: '' }
 const wordClass: Record<Kind, string> = { pub: 'text-accent-text', draft: 'text-text-muted', fail: 'text-danger', gone: 'text-text-muted', up: 'text-text-muted', prev: '' }
 const dotClass: Record<Kind, string> = {
-  pub: 'bg-accent shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_18%,transparent)]',
+  pub: 'bg-accent shadow-[0_0_0_4px_var(--accent-soft-hover)]',
   draft: 'border-2 border-dashed border-text-muted bg-surface',
   fail: 'bg-danger',
   gone: 'border-2 border-dashed border-line-strong bg-surface',

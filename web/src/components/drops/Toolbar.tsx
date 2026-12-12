@@ -60,7 +60,7 @@ export default function Toolbar({
                   'grid size-8 shrink-0 cursor-pointer place-items-center rounded-md transition-colors duration-[120ms] focus-ring [&_svg]:size-4',
                   // One set or the other: cn joins classes and does not drop the ones a later class overrides.
                   sortActive
-                    ? 'bg-accent-soft text-accent-text hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] aria-expanded:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)]'
+                    ? 'bg-accent-soft text-accent-text hover:bg-accent-soft-hover aria-expanded:bg-accent-soft-hover'
                     : 'text-text-muted hover:bg-hover hover:text-text aria-expanded:bg-press aria-expanded:text-text',
                 )}
               >

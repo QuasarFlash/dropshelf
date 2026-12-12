@@ -292,7 +292,7 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
       }}
     >
       <RD.Portal>
-        <RD.Overlay className="fixed inset-0 z-40 bg-slate-900/[.48] data-[state=open]:animate-in data-[state=open]:fade-in motion-reduce:animate-none" />
+        <RD.Overlay className="fixed inset-0 z-40 bg-scrim data-[state=open]:animate-in data-[state=open]:fade-in motion-reduce:animate-none" />
         <RD.Content
           aria-modal="true"
           ref={content}
@@ -336,7 +336,7 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
             missing
               ? 'inset-0 overflow-y-auto min-[760px]:top-8 min-[760px]:bottom-auto min-[760px]:mx-auto min-[760px]:max-h-[calc(100svh-4rem)] min-[760px]:w-[560px] min-[760px]:rounded-lg'
               : 'inset-0 overflow-clip min-[760px]:inset-x-12 min-[760px]:inset-y-8 min-[760px]:mx-auto min-[760px]:max-w-[1480px] min-[760px]:rounded-lg',
-            'data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:slide-in-from-bottom-2 data-[state=open]:duration-[320ms] data-[state=open]:ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:animate-none',
+            'data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:slide-in-from-bottom-2 data-[state=open]:duration-[320ms] data-[state=open]:ease-v2 motion-reduce:animate-none',
           )}
         >
           {!missing && (
@@ -448,7 +448,7 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
                       if (e.target === e.currentTarget && !panel) setPanelLeaving(false)
                     }}
                     className={cn(
-                      'flex shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none',
+                      'flex shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-v2 motion-reduce:transition-none',
                       comments.boxPin?.grouping ? 'max-[759px]:hidden' : 'max-[759px]:contents',
                       panelOpen ? 'min-[760px]:w-[320px] min-[900px]:w-[380px]' : 'min-[760px]:w-0',
                     )}

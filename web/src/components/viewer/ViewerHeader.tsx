@@ -123,7 +123,7 @@ export default function ViewerHeader({
           widths. Hidden, it is as wide as its two buttons. */}
       <div
         className={cn(
-          'flex shrink-0 items-center justify-end gap-1.5 overflow-hidden pr-2.5 pl-3 whitespace-nowrap transition-[width] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none',
+          'flex shrink-0 items-center justify-end gap-1.5 overflow-hidden pr-2.5 pl-3 whitespace-nowrap transition-[width] duration-[320ms] ease-v2 motion-reduce:transition-none',
           panel ? 'min-[760px]:w-[320px] min-[900px]:w-[380px]' : 'min-[760px]:w-[190px]',
         )}
       >

@@ -34,7 +34,7 @@ export default function Sheet({
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <RD.Portal>
-        <RD.Overlay className="fixed inset-0 z-50 bg-[#090D14]/[.44] backdrop-blur-[2px]" />
+        <RD.Overlay className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px]" />
         <RD.Content
           aria-modal="true"
           // A click on a toast's action is not a click outside: the toast floats over every dialog.

@@ -149,7 +149,8 @@ for (const input of ['mouse', 'touch']) {
       await expect.poll(async () => (await liveVersion(p.request, name))?.status, { timeout: 60_000 }).toBe('live')
       await p.goto(`/drops/${name}`)
 
-      const composer = touch ? viewer.getByRole('complementary', { name: 'Details' }) : viewer.getByRole('dialog', { name: 'Comment on the page' })
+      const details = viewer.getByRole('complementary', { name: 'Details' })
+      const composer = touch ? details : viewer.getByRole('dialog', { name: 'Comment on the page' })
       const box = composer.getByRole('textbox', { name: touch ? 'Add a comment' : 'Your comment' })
       const change = composer.getByRole('button', { name: 'Change request' })
       const tools = viewer.getByRole('toolbar', { name: 'Drop tools' })
@@ -169,6 +170,8 @@ for (const input of ['mouse', 'touch']) {
       await expect(add).toBeVisible()
       await press(add)
       await expect(tools.getByText('1 spot')).toBeVisible()
+      // The phone sheet would cover the lower spots. The desktop sidebar can stay open.
+      await expect(details).toBeVisible({ visible: !touch })
       await pressSpot('#churn')
       await expect(tools.getByText('2 spots')).toBeVisible()
       await press(tools.getByRole('button', { name: 'Undo selection' }))
@@ -176,6 +179,7 @@ for (const input of ['mouse', 'touch']) {
       await pressSpot('#churn')
       await expect(tools.getByText('2 spots')).toBeVisible()
       await press(tools.getByRole('button', { name: 'Done selecting' }))
+      await expect(composer).toBeVisible()
       await expect(box).toHaveValue('Match the labels')
       if (touch) {
         // With the composer at the bottom of the sheet, new controls must come into view.
@@ -195,6 +199,7 @@ for (const input of ['mouse', 'touch']) {
       await box.fill(words)
       await press(composer.getByRole('button', { name: 'Edit spots' }))
       await expect(tools.getByText('2 spots')).toBeVisible()
+      await expect(details).toBeVisible({ visible: !touch })
       await pressSpot('#march', 13)
       await expect(tools.getByText('1 spot')).toBeVisible()
       await pressSpot('#churn', -12)
@@ -202,6 +207,7 @@ for (const input of ['mouse', 'touch']) {
 
       // Cancelling restores both spots and the latest draft.
       await press(tools.getByRole('button', { name: 'Cancel selection' }))
+      await expect(composer).toBeVisible()
       await expect(box).toHaveValue(words)
       await expect(change).toHaveAttribute('aria-pressed', 'true')
       await expect(composer.getByText('2 spots')).toBeVisible()

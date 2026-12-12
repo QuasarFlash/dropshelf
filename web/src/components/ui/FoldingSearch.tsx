@@ -96,7 +96,7 @@ export default function FoldingSearch({ label, value, onChange, fill = false, cl
           className={cn(
             'h-8 rounded-md',
             fill ? 'w-full' : 'w-60 starting:w-8 max-sm:w-full',
-            'border border-line-field bg-surface pr-11 pl-8 text-label text-text transition-[width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] outline-none placeholder:text-faint hover:border-text-muted focus:border-focus focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--focus)_22%,transparent)] motion-reduce:transition-none [&::-webkit-search-cancel-button]:hidden',
+            'border border-line-field bg-surface pr-11 pl-8 text-label text-text transition-[width] duration-200 ease-v2 outline-none placeholder:text-faint hover:border-text-muted focus:border-focus focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--focus)_22%,transparent)] motion-reduce:transition-none [&::-webkit-search-cancel-button]:hidden',
           )}
         />
         <kbd aria-hidden="true" className={cn(kbd, 'pointer-events-none absolute right-2')}>

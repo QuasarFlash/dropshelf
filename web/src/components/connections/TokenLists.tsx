@@ -64,7 +64,7 @@ const tile =
 
 // The create panel rises 6px into place over 220ms as it opens, as Profile's parts do on arrival.
 // Nothing moves with reduced motion.
-const rise = 'animate-in fade-in slide-in-from-bottom-1.5 fill-mode-both duration-[220ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:animate-none'
+const rise = 'animate-in fade-in slide-in-from-bottom-1.5 fill-mode-both duration-[220ms] ease-v2 motion-reduce:animate-none'
 
 /** Where the focus goes after a revoke: the row now at the revoked row's place in the same list. */
 type After = { id: string; app: boolean; index: number }

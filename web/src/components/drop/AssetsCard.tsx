@@ -57,7 +57,7 @@ export default function AssetsCard({ drop }: { drop: Drop }) {
             type="button"
             aria-pressed={kind === k.key}
             onClick={() => { setKind(kind === k.key ? null : k.key); setAll(false) }}
-            className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2 text-[11.5px] font-medium text-text-muted shadow-[inset_0_0_0_1px_var(--line)] transition-colors duration-[120ms] hover:text-text focus-ring aria-pressed:bg-sunken aria-pressed:text-text aria-pressed:shadow-[inset_0_0_0_1px_var(--line-strong)]"
+            className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2 text-xs font-medium text-text-muted shadow-[inset_0_0_0_1px_var(--line)] transition-colors duration-[120ms] hover:text-text focus-ring aria-pressed:bg-sunken aria-pressed:text-text aria-pressed:shadow-[inset_0_0_0_1px_var(--line-strong)]"
           >
             <span aria-hidden="true" className={cn('size-[7px] rounded-full', k.fill)} />
             {k.label}

@@ -38,7 +38,7 @@ function capOf(bytes: number): string {
 
 // The header's parts rise 6px into place on arrival, a few tens of milliseconds apart, and the bio's
 // box does the same when it opens. Nothing moves with reduced motion.
-const rise = 'animate-in fade-in slide-in-from-bottom-1.5 fill-mode-both duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:animate-none'
+const rise = 'animate-in fade-in slide-in-from-bottom-1.5 fill-mode-both duration-[320ms] ease-v2 motion-reduce:animate-none'
 
 const NO_SELECTION = new Set<string>()
 

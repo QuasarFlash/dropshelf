@@ -207,7 +207,7 @@ export default function Comments({ drop, me, thread, draft, ring, onHover, focus
             rows={expanded ? 3 : 1}
             className={cn(
               'block w-full min-w-0 resize-none bg-transparent px-3 py-2.5 text-label leading-5 text-text outline-none placeholder:text-faint',
-              'transition-[height] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none',
+              'transition-[height] duration-200 ease-v2 motion-reduce:transition-none',
               expanded ? 'h-[72px]' : 'h-10 flex-1',
             )}
           />

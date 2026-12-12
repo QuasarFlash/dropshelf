@@ -20,7 +20,7 @@ const sizes = { md: 'w-[28rem]', lg: 'w-[35rem]', wide: 'w-[42rem]', xl: 'w-[56r
  * which is why this asks for it rather than guessing at a heading or a landmark of its own.
  *
  * The look is v2's dialog (design-system.html, Dialog): --raised, 12px corners, --e3, an icon tile,
- * a title and one line on what it does, the body, then the footer; the backdrop is #090D14 at 44% with
+ * a title and one line on what it does, the body, then the footer; the backdrop is --scrim with
  * a 2px blur, and the panel rises in.
  */
 export default function Dialog({
@@ -61,7 +61,7 @@ export default function Dialog({
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <RD.Portal>
-        <RD.Overlay className="fixed inset-0 z-50 bg-[#090D14]/[.44] backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:animate-in data-[state=open]:fade-in" />
+        <RD.Overlay className="fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:animate-in data-[state=open]:fade-in" />
         <RD.Content
           aria-modal="true"
           // A click on a toast's action is not a click outside: the toast floats over every dialog.

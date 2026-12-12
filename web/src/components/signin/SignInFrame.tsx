@@ -63,7 +63,7 @@ export function FrameColumn({ className, children }: { className?: string; child
       className={cn(
         'w-full text-center',
         // The column rises 8px into place as it appears; with reduced motion it simply appears.
-        'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-[220ms] motion-safe:ease-[cubic-bezier(.2,.8,.2,1)]',
+        'motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-[220ms] motion-safe:ease-v2',
         // The object answers the one action's hover and keyboard focus (sign-in.md, Motion).
         'motion-safe:[&:has(a:hover,button:hover)_.logo-drop]:animate-[logo-land_0.9s_cubic-bezier(0.3,0.7,0.4,1)_both]',
         'motion-safe:[&:has(a:focus-visible,button:focus-visible)_.logo-drop]:animate-[logo-land_0.9s_cubic-bezier(0.3,0.7,0.4,1)_both]',

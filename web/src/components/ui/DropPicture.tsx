@@ -6,7 +6,7 @@ type Vars = CSSProperties & Record<`--${string}`, string>
 
 // DRIFT moves a shape by its own --dx, --dy and --rot while the enclosing card is hovered or focused.
 const DRIFT =
-  'transition-transform duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] group-hover/card:[transform:translate(var(--dx),var(--dy))_rotate(var(--rot))] group-has-[:focus-visible]/card:[transform:translate(var(--dx),var(--dy))_rotate(var(--rot))] motion-reduce:transition-none motion-reduce:group-hover/card:[transform:none] motion-reduce:group-has-[:focus-visible]/card:[transform:none]'
+  'transition-transform duration-[320ms] ease-v2 group-hover/card:[transform:translate(var(--dx),var(--dy))_rotate(var(--rot))] group-has-[:focus-visible]/card:[transform:translate(var(--dx),var(--dy))_rotate(var(--rot))] motion-reduce:transition-none motion-reduce:group-hover/card:[transform:none] motion-reduce:group-has-[:focus-visible]/card:[transform:none]'
 
 // paintOf turns a palette slot into the shape's paint: a soft fill, or a thin line that keeps its
 // width at every size the picture is drawn at.

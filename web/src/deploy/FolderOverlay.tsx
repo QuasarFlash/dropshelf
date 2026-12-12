@@ -16,7 +16,7 @@ export default function FolderOverlay({ limit }: { limit: string }) {
     <div aria-hidden="true" data-folder-overlay="" className="pointer-events-none absolute inset-0 z-30 rounded-[inherit] bg-[color-mix(in_srgb,var(--accent-soft)_92%,var(--surface))] shadow-[inset_0_0_0_2px_var(--accent)] motion-safe:animate-in motion-safe:fade-in motion-safe:duration-[120ms]">
       <div className="sticky top-0 grid h-[min(100%,calc(100svh-16px))] place-items-center">
         <div className="grid place-items-center gap-2.5 text-center">
-          <span className="grid size-14 place-items-center rounded-2xl bg-accent text-accent-fg shadow-e2 [&_svg]:size-[26px]">
+          <span className="grid size-14 place-items-center rounded-card bg-accent text-accent-fg shadow-e2 [&_svg]:size-[26px]">
             <FolderUp />
           </span>
           <b className="text-base font-semibold">Drop to put it online</b>

@@ -21,7 +21,7 @@ import { VisibilityIcon } from './VisibilityIcon'
 
 // SWAP is how the name and the address trade places on one line: a short cross-fade with a 4px
 // slide (opacity in 120ms, the slide in 200ms), and with reduced motion a plain swap.
-const SWAP = 'col-start-1 row-start-1 min-w-0 truncate transition-[opacity,translate] duration-[120ms,200ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none'
+const SWAP = 'col-start-1 row-start-1 min-w-0 truncate transition-[opacity,translate] duration-[120ms,200ms] ease-v2 motion-reduce:transition-none'
 // The address shows while the card is hovered or its link has keyboard focus.
 const AT_REST = 'group-hover/card:-translate-y-1 group-hover/card:opacity-0 group-has-[.card-link:focus-visible]/card:-translate-y-1 group-has-[.card-link:focus-visible]/card:opacity-0'
 const ON_HOVER = 'translate-y-1 opacity-0 group-hover/card:translate-y-0 group-hover/card:opacity-100 group-has-[.card-link:focus-visible]/card:translate-y-0 group-has-[.card-link:focus-visible]/card:opacity-100'
@@ -80,7 +80,7 @@ export default function DropCard({
       data-dropped={state?.kind === 'dropped' || undefined}
       {...bind}
       className={cn(
-        'group/card relative flex w-full min-w-0 flex-col rounded-card bg-surface text-text shadow-[0_0_0_1px_var(--line),var(--e1)] transition-shadow duration-200 ease-[cubic-bezier(.2,.8,.2,1)] hover:shadow-[0_0_0_1px_var(--line-strong),var(--e2)] has-[:focus-visible]:shadow-[0_0_0_1px_var(--line-strong),var(--e2)] motion-reduce:transition-none',
+        'group/card relative flex w-full min-w-0 flex-col rounded-card bg-surface text-text shadow-[0_0_0_1px_var(--line),var(--e1)] transition-shadow duration-200 ease-v2 hover:shadow-[0_0_0_1px_var(--line-strong),var(--e2)] has-[:focus-visible]:shadow-[0_0_0_1px_var(--line-strong),var(--e2)] motion-reduce:transition-none',
         'has-[.card-link:focus-visible]:outline-2 has-[.card-link:focus-visible]:outline-offset-2 has-[.card-link:focus-visible]:outline-focus',
         'data-[drag=possible]:outline-[1.5px] data-[drag=possible]:outline-offset-2 data-[drag=possible]:outline-line-field data-[drag=possible]:outline-dashed data-[drag=over]:outline-2 data-[drag=over]:outline-offset-2 data-[drag=over]:outline-accent',
         'data-[dropped]:outline-2 data-[dropped]:outline-offset-2 data-[dropped]:outline-focus',

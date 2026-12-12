@@ -5,7 +5,7 @@ import { expect, test } from 'vitest'
 // those named steps.
 const sources = import.meta.glob(['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
-// The only places a modal radius belongs.
+// The only places rounded-lg belongs: the windows that sit over the page.
 const LG = ['../components/ui/Dialog.tsx', '../components/ui/Overlay.tsx', '../components/viewer/Viewer.tsx']
 // Literal radii with a reason: the pin's teardrop, and a link's stretched box taking its card's corners.
 const LITERALS = new Set(['rounded-[4px_13px_13px_13px]', 'rounded-[inherit]'])
@@ -33,7 +33,7 @@ test('every radius is a named step of the scale', () => {
   expect(off).toEqual([])
 })
 
-test('the modal radius stays on modals, overlays and the viewer window', () => {
+test('rounded-lg stays on dialogs, overlays and the viewer window', () => {
   const off = Object.entries(sources)
     .filter(([file, src]) => !LG.includes(file) && classes(src).includes('rounded-lg'))
     .map(([file]) => file)

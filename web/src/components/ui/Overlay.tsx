@@ -53,7 +53,7 @@ export default function Overlay({
       }}
     >
       <RD.Portal>
-        <RD.Overlay className="fixed inset-0 z-40 bg-[#090D14]/[.44] backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:duration-200 motion-reduce:animate-none" />
+        <RD.Overlay className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:duration-200 motion-reduce:animate-none" />
         <RD.Content
           aria-modal="true"
           // The line under the title describes the window; without one there is nothing to point at.
@@ -77,7 +77,7 @@ export default function Overlay({
           className={cn(
             'fixed z-40 flex flex-col bg-surface text-text outline-none',
             'inset-0 min-[760px]:inset-x-12 min-[760px]:top-8 min-[760px]:bottom-auto min-[760px]:mx-auto min-[760px]:max-h-[calc(100vh-4rem)] min-[760px]:rounded-card min-[760px]:shadow-e3',
-            'data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:zoom-in-[.985] data-[state=open]:slide-in-from-bottom-2 data-[state=open]:duration-[320ms] data-[state=open]:ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:animate-none',
+            'data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:zoom-in-[.985] data-[state=open]:slide-in-from-bottom-2 data-[state=open]:duration-[320ms] data-[state=open]:ease-v2 motion-reduce:animate-none',
             widths[width],
           )}
         >

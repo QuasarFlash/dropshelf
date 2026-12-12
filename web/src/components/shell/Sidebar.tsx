@@ -138,11 +138,11 @@ export default function Sidebar(props: Props) {
     <>
       <div id="sidebar" data-state={open ? 'expanded' : 'collapsed'} className="group peer hidden text-text md:block">
         {/* The gap holds the sidebar's width in the page's flow, since the aside itself is fixed. */}
-        <div className={cn('relative transition-[width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none', open ? 'w-60' : 'w-16')} />
+        <div className={cn('relative transition-[width] duration-200 ease-v2 motion-reduce:transition-none', open ? 'w-60' : 'w-16')} />
         <aside
           aria-label="Sidebar"
           data-state={open ? 'expanded' : 'collapsed'}
-          className={cn('fixed inset-y-0 left-0 z-30 flex h-svh flex-col overflow-hidden bg-canvas py-2.5 transition-[width] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none', open ? 'w-60 pr-2.5 pl-3' : 'w-16 px-3')}
+          className={cn('fixed inset-y-0 left-0 z-30 flex h-svh flex-col overflow-hidden bg-canvas py-2.5 transition-[width] duration-200 ease-v2 motion-reduce:transition-none', open ? 'w-60 pr-2.5 pl-3' : 'w-16 px-3')}
         >
           <Body {...props} collapsed={!open} mobile={false} onToggle={toggle} />
         </aside>
