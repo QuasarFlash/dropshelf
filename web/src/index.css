@@ -317,6 +317,46 @@ body {
   to { opacity: 1; transform: none; }
 }
 
+/* The like's bloom (design-system.html, Animations; ReactionButtons). A drop falls into the heart,
+   colour spreads from where it lands, a pale front first and the accent behind it, and the whole
+   bloom then fades to show the filled heart under it. Colour is only here while it moves. The fade
+   (.like-landed) starts when the colour has spread and the server has said the like landed, so a
+   slow answer leaves the colour in place and never an empty heart. The heart holds its fill back
+   until the colour covers it, so a fast answer never shows through early. */
+.like-heart { transform-origin: 50% 90%; }
+.like-blooming .like-heart { animation: like-swell 600ms ease-out, like-hold 590ms linear; }
+.like-bloom { position: absolute; inset: 0; pointer-events: none; }
+.like-landed { animation: like-settle 320ms var(--ease-v2) forwards; }
+.like-drop { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: var(--accent); opacity: 0; animation: like-fall 220ms cubic-bezier(.55,0,.9,.5); }
+.like-fill { position: absolute; inset: 0; opacity: 0; fill: var(--accent); stroke: var(--accent); transform-origin: 50% 90%; animation: like-spread 300ms cubic-bezier(.3,0,.2,1) 290ms forwards, like-take 390ms ease-out 210ms; }
+.like-fill-pale { fill: color-mix(in srgb, var(--accent) 45%, var(--surface)); stroke: color-mix(in srgb, var(--accent) 45%, var(--surface)); animation-duration: 260ms, 390ms; animation-delay: 210ms, 210ms; }
+@keyframes like-fall {
+  0% { transform: translateY(-24px) scale(0.5); opacity: 0; }
+  30% { transform: translateY(-21px) scale(1); opacity: 1; }
+  90% { transform: translateY(-1px) scale(0.8, 1.35); opacity: 1; }
+  100% { transform: translateY(0) scale(0.5, 0.7); opacity: 0; }
+}
+@keyframes like-swell {
+  15%, 36% { transform: scale(0.9); }
+  62% { transform: scale(1.16); }
+  84% { transform: scale(0.98); }
+}
+@keyframes like-take {
+  0% { transform: scale(0.9); }
+  55% { transform: scale(1.16); }
+  82% { transform: scale(0.98); }
+}
+@keyframes like-spread {
+  from { clip-path: circle(0% at 50% 50%); opacity: 1; }
+  to { clip-path: circle(80% at 50% 50%); opacity: 1; }
+}
+@keyframes like-hold { from, to { fill: none; } }
+@keyframes like-settle { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .like-bloom { display: none; }
+  .like-blooming .like-heart { animation: none; }
+}
+
 /* Drop pictures (design-system.md, Drop pictures). DropPicture sets both themes' colours as
    variables; this picks the set and lets each shape turn about its own centre. The hover drift is
    DropPicture's own (its drift prop). */

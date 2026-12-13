@@ -1,5 +1,5 @@
 import { Bookmark, Heart, MessageCircle } from 'lucide-react'
-import type { ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import { detailOf } from '../../api/client'
 import { useSetBookmark, useSetLike } from '../../api/queries'
 import type { Drop } from '../../api/types'
@@ -31,6 +31,14 @@ const pill = 'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full b
  * would not take, a drop that has just been restricted, or a browser that is offline, all leave the
  * button in its old state with nothing to say the request did not land.
  *
+ * Pressing like blooms the heart (design-system.html, Animations): a drop falls into it and colour
+ * spreads from where it lands, a pale front first and the accent behind it, then settles into the
+ * filled text colour. It plays on the press and is decoration only, so the fill and the count stay
+ * the server's: the colour waits, fully spread, until the server has said the like landed and only
+ * then fades to the filled heart; a refusal takes the bloom back, a heart that arrives liked does
+ * not play, an unlike is silent, and nothing plays with reduced motion. The count rises into place
+ * for the change that answers the reader's own press, and for no other.
+ *
  * On the card the comment count sits between them and is the caller's: it is a door into the viewer
  * and not a reaction, so `comments` renders it here only to keep the three in one row. dot is the
  * bell's dot on the icon's corner: amber for unresolved change requests, teal for unread comments.
@@ -40,7 +48,22 @@ export default function ReactionButtons({ drop, variant = 'pill', onComments, do
   const like = useSetLike(drop.slug)
   const mark = useSetBookmark(drop.slug)
   const toast = useToast()
+  // bloom counts the reader's presses of like, so each one plays from the start; 0 is no bloom.
+  // ripe is the colour having finished spreading: the bloom fades once it is ripe and the like landed.
+  const [bloom, setBloom] = useState(0)
+  const [ripe, setRipe] = useState(false)
+  // awaiting is a press whose answer has not changed the count yet. The next change of the count is
+  // that answer, so it rises; any other change (someone else's like on a refetch) does not.
+  const [awaiting, setAwaiting] = useState(false)
+  const [seen, setSeen] = useState(drop.social.likes)
+  const [rise, setRise] = useState(false)
   const s = drop.social
+  if (seen !== s.likes) {
+    setSeen(s.likes)
+    setRise(awaiting)
+    setAwaiting(false)
+  }
+  const landed = ripe && s.likedByMe
   const cls = variant === 'card' ? stat : pill
   const refused = (e: Error) => toast.show(detailOf(e), [], { role: 'alert' })
   return (
@@ -53,11 +76,49 @@ export default function ReactionButtons({ drop, variant = 'pill', onComments, do
           aria-pressed={s.likedByMe}
           aria-label={`${s.likedByMe ? 'Liked' : 'Like'} ${drop.slug}, ${formatCount(s.likes, 'like')}`}
           disabled={like.isPending}
-          onClick={() => like.mutate(!s.likedByMe, { onError: refused })}
-          className={cls}
+          onClick={() => {
+            const on = !s.likedByMe
+            setAwaiting(true)
+            setRipe(false)
+            setBloom(on && !reducedMotion() ? (n) => n + 1 : 0)
+            like.mutate(on, {
+              onError: (e) => {
+                setBloom(0)
+                setAwaiting(false)
+                refused(e)
+              },
+            })
+          }}
+          // The button is disabled while the request is out; a bloom is not dimmed for it.
+          className={cn(cls, bloom > 0 && 'like-blooming disabled:opacity-100!')}
         >
-          <Heart aria-hidden="true" />
-          {!(hideZero && s.likes === 0) && <span aria-hidden="true">{s.likes}</span>}
+          <span className="relative inline-flex">
+            <Heart aria-hidden="true" className={cn('like-heart size-3.5', s.likedByMe && 'fill-current')} />
+            {bloom > 0 && (
+              <span
+                key={bloom}
+                aria-hidden="true"
+                data-like-bloom
+                data-landed={landed || undefined}
+                className={cn('like-bloom', landed && 'like-landed')}
+                onAnimationEnd={(e) => {
+                  // Its own animation is the fade, the last thing to play. Before that, the full
+                  // colour finishing is what makes the bloom ripe.
+                  if (e.target === e.currentTarget) setBloom(0)
+                  else if ((e.target as SVGElement).dataset.likeFill === 'full') setRipe(true)
+                }}
+              >
+                <span data-like-drop className="like-drop" />
+                <Heart data-like-fill="pale" className="like-fill like-fill-pale size-3.5" />
+                <Heart data-like-fill="full" className="like-fill size-3.5" />
+              </span>
+            )}
+          </span>
+          {!(hideZero && s.likes === 0) && (
+            <span key={s.likes} aria-hidden="true" className={cn(rise && 'animate-[reaction-rise_200ms_var(--ease-v2)] motion-reduce:animate-none')}>
+              {s.likes}
+            </span>
+          )}
         </button>,
       )}
       {onComments && (
@@ -94,6 +155,11 @@ export default function ReactionButtons({ drop, variant = 'pill', onComments, do
       )}
     </>
   )
+}
+
+/** reducedMotion is the reader having asked for less motion: the bloom is then never started. */
+function reducedMotion() {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 /** tipped gives the viewer's icon pills a tooltip with their word; the card's buttons have none (drop-card.md). */

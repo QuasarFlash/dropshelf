@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import ReactionButtons from './ReactionButtons'
@@ -38,7 +38,7 @@ type Refusal = { status: number; title: string; detail: string }
  * refuseLike replaces the 204 on the PUT with a problem document, which is how the server says no to
  * a drop that has just turned private or to a member it will not take a reaction from.
  */
-function server(social: Social, opts: { refuseLike?: Refusal } = {}) {
+function server(social: Social, opts: { refuseLike?: Refusal; hold?: Promise<void> } = {}) {
   const calls: Call[] = []
   let state = social
   const drop = () => ({ ...base, social: state })
@@ -56,6 +56,7 @@ function server(social: Social, opts: { refuseLike?: Refusal } = {}) {
         if (url === '/api/v1/users/A/drops') return new Response(page())
       }
       if (url === '/api/v1/drops/lunch/like' && method === 'PUT') {
+        await opts.hold
         if (opts.refuseLike) {
           return new Response(JSON.stringify({ type: 'about:blank', ...opts.refuseLike }), { status: opts.refuseLike.status })
         }
@@ -253,4 +254,141 @@ test('a like moves the count in every cache that holds the drop', async () => {
   await vi.waitFor(() => expect(screen.getByText('bookmarks 7')).toBeInTheDocument())
   await vi.waitFor(() => expect(screen.getByText('profile 7')).toBeInTheDocument())
   await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^7$/))
+})
+
+const bloom = () => likeBtn().querySelector('[data-like-bloom]')
+// jsdom has no AnimationEvent, so React listens for the prefixed name; send both.
+const animationEnds = (el: Element) => {
+  fireEvent.animationEnd(el)
+  fireEvent(el, new Event('webkitAnimationEnd', { bubbles: true }))
+}
+
+const full = () => bloom()!.querySelector('[data-like-fill="full"]')!
+const count = () => likeBtn().querySelector('span[aria-hidden="true"]:not([data-like-bloom])')!
+
+test('pressing like blooms the heart once, and the bloom leaves when it has played', async () => {
+  server({ likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 })
+  renderApp(<Live />)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^2$/))
+  // Nothing plays for a heart that is only being shown.
+  expect(bloom()).toBeNull()
+
+  await userEvent.click(likeBtn())
+
+  // The drop, the pale front and the full colour, all decoration: none of it is read out, and none
+  // of it is the count.
+  expect(bloom()).not.toBeNull()
+  expect(bloom()).toHaveAttribute('aria-hidden', 'true')
+  expect(bloom()!.querySelector('[data-like-drop]')).not.toBeNull()
+  expect(bloom()!.querySelectorAll('[data-like-fill]')).toHaveLength(2)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^7$/))
+  // The count that answers the reader's own press rises into place.
+  expect(count().className).toContain('reaction-rise')
+
+  // The server has said yes, but the colour is still spreading: no fade yet. The drop and the pale
+  // front finishing change nothing; the full colour finishing does.
+  animationEnds(bloom()!.querySelector('[data-like-drop]')!)
+  animationEnds(bloom()!.querySelector('[data-like-fill="pale"]')!)
+  expect(bloom()).not.toHaveAttribute('data-landed')
+  animationEnds(full())
+  expect(bloom()).toHaveAttribute('data-landed')
+  // The fade is the bloom's own animation, and its end is the end.
+  animationEnds(bloom()!)
+  expect(bloom()).toBeNull()
+  expect(likeBtn()).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a slow answer leaves the colour in place: the bloom fades only once the like has landed', async () => {
+  let answer = () => {}
+  const hold = new Promise<void>((r) => (answer = r))
+  server({ likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 }, { hold })
+  renderApp(<Live />)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^2$/))
+
+  await userEvent.click(likeBtn())
+  // The colour has spread and the server has said nothing yet. A fade now would show an empty heart.
+  animationEnds(full())
+  expect(bloom()).not.toBeNull()
+  expect(bloom()).not.toHaveAttribute('data-landed')
+  expect(likeBtn()).toHaveAttribute('aria-pressed', 'false')
+  // The button waits for the answer, and the bloom is not dimmed while it does.
+  expect(likeBtn()).toBeDisabled()
+  expect(likeBtn().className).toContain('disabled:opacity-100!')
+
+  answer()
+  await vi.waitFor(() => expect(likeBtn()).toHaveAttribute('aria-pressed', 'true'))
+  expect(bloom()).toHaveAttribute('data-landed')
+  animationEnds(bloom()!)
+  expect(bloom()).toBeNull()
+})
+
+test('a count that somebody else moved does not rise', async () => {
+  server({ likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 })
+  const social = { likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 }
+  const { rerender } = renderApp(<ReactionButtons drop={{ ...base, social }} />)
+  expect(count().className).not.toContain('reaction-rise')
+
+  // A refetch brings a colleague's like. The reader pressed nothing, so nothing moves.
+  rerender(<ReactionButtons drop={{ ...base, social: { ...social, likes: 3 } }} />)
+  expect(likeBtn()).toHaveTextContent(/^3$/)
+  expect(count().className).not.toContain('reaction-rise')
+})
+
+test('after the reader\'s own like has risen, a later change by somebody else does not', async () => {
+  server({ likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 })
+  function Both({ extra }: { extra: number }) {
+    const drop = useDrop('lunch')
+    return drop.data ? <ReactionButtons drop={{ ...drop.data, social: { ...drop.data.social, likes: drop.data.social.likes + extra } }} /> : <p>waiting</p>
+  }
+  const { rerender } = renderApp(<Both extra={0} />)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^2$/))
+  await userEvent.click(likeBtn())
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^7$/))
+  expect(count().className).toContain('reaction-rise')
+
+  rerender(<Both extra={1} />)
+  expect(likeBtn()).toHaveTextContent(/^8$/)
+  expect(count().className).not.toContain('reaction-rise')
+})
+
+test('with reduced motion a like starts no bloom at all', async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('prefers-reduced-motion'), addEventListener: () => {}, removeEventListener: () => {} }))
+  server({ likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 })
+  renderApp(<Live />)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^2$/))
+
+  await userEvent.click(likeBtn())
+
+  expect(bloom()).toBeNull()
+  await vi.waitFor(() => expect(likeBtn()).toHaveAttribute('aria-pressed', 'true'))
+  expect(bloom()).toBeNull()
+})
+
+test('a heart that arrives liked, and a like being taken back, do not bloom', async () => {
+  server({ likes: 2, comments: 0, likedByMe: true, bookmarkedByMe: false, openChangeRequests: 0 })
+  renderApp(<Live />)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^2$/))
+  expect(bloom()).toBeNull()
+
+  await userEvent.click(likeBtn())
+
+  expect(bloom()).toBeNull()
+  await vi.waitFor(() => expect(likeBtn()).toHaveAttribute('aria-pressed', 'false'))
+  expect(bloom()).toBeNull()
+})
+
+test('a refused like takes its bloom back', async () => {
+  server(
+    { likes: 2, comments: 0, likedByMe: false, bookmarkedByMe: false, openChangeRequests: 0 },
+    { refuseLike: { status: 403, title: 'Forbidden', detail: 'You may not react to this drop.' } },
+  )
+  renderApp(<Live />)
+  await vi.waitFor(() => expect(likeBtn()).toHaveTextContent(/^2$/))
+
+  await userEvent.click(likeBtn())
+
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  // The heart was never filled by the server, so nothing may go on saying it was.
+  expect(bloom()).toBeNull()
+  expect(likeBtn()).toHaveAttribute('aria-pressed', 'false')
 })
