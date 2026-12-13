@@ -83,7 +83,8 @@ A minor adds. From 1.0 on, everything that worked keeps working.
 - **Deprecations are announced here:** a minor may mark something for removal, with the
   replacement already available, and the release notes and the docs say when it goes.
 - **A default that changes behaviour** (a feature switched on for everyone, a stricter limit) is a
-  minor, called out first in the release notes with the setting that restores the old behaviour.
+  minor. If it can disrupt an existing workflow or silently change its result, say so in Read
+  first and give the setting that restores the old behaviour.
 
 ### Major: `v1.x` to `v2.0.0` (from 1.0 on)
 
@@ -170,11 +171,11 @@ installed only when named (`dropshelf upgrade --to v1.5.0-rc.1`).
 
 1. Classify every change since the last tag with the rules above; the release is the largest of them.
    `make release-changes` lists the commits and how much each surface changed.
-2. Write the release's entry, `docs/changelog/X.Y.Z.json`: every change a reader would notice, filed
-   under one area and one kind. The website's changelog and the notes on the GitHub release are both
-   written from it. `make release-notes VERSION=vX.Y.Z` prints the notes.
-3. For a minor: put new defaults, deprecations and migrations in the entry's `readFirst`, which the
-   notes list first. Before 1.0, breaking changes go there too.
+2. Write the release's entry in `docs/changelog/X.Y.Z.json`. Give each main change one area and
+   one kind. The website's changelog and the notes on the GitHub release are both written from it.
+   `make release-notes VERSION=vX.Y.Z` prints the notes.
+3. Put every breaking change and any other upgrade tasks in
+   [Read first](../contributing/release/entry.md#read-first). Say what the reader needs to do.
 4. Decide whether `compat.MinCLI` moves, and say so either way when the API changed.
 5. For a patch on an older line: tag it from `release/vX.Y`, not from `main`.
 6. Tag, and let the release workflow publish the image, the chart, the signed CLI archives and the

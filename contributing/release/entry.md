@@ -150,25 +150,42 @@ member who cannot open a drop asks its owner." Read each item that way before yo
 
 ## What goes in, and how much
 
-- Write the main changes, not every commit. A change the reader would not notice is left out.
-- Several small changes to one thing become one item ("Clearer first pushes"), not three.
-- A minor release usually has two to four items in the areas it changed most, and one or none in
-  the others. Leave an area out when the release did not change it. Never write "No changes".
-- A patch lists every fix a reader could have met.
+- Keep the list short. Give a change its own title when a reader would look for it separately.
+  Leave out minor styling, wording and maintenance details unless they affect how someone works.
+- Combine changes that help someone do the same thing. Choose the area and kind for the main
+  change. Mention a smaller improvement in a short second sentence only if it helps the reader.
+- For example, one item about pinning a comment to several spots can mention replying at a pin
+  and finding the spots in the CLI. Link to the docs for the full instructions.
+- Keep distinct changes separate, even within one area. Leave out areas with no significant
+  change. A patch still covers every fix a reader could have met.
+- Keep security fixes and their advisory identifiers. Keep every required upgrade action in
+  Read first, even if the change has no separate item.
 - Within an area, order the items by how much they matter to the reader, `new` before `improved`
   before `fixed` when in doubt. The notes list a kind's items in the file's order.
 
 ## Read first
 
-`readFirst` holds what an operator must know or do before upgrading to this release. The notes list
-it before anything else. The changelog gathers these notes, from every release between the version
-a reader runs and the newest, into one checklist. So each note must stand alone, without the
-release around it.
+**What would an operator or someone maintaining an integration need to check, change or plan
+before upgrading?** Put those actions in `readFirst`. If readers can safely discover a change
+after upgrading, keep it in the regular items or leave it out.
 
-A note is needed for: a breaking change, a removed tool, command, route or setting, a changed
-default (with the setting that restores the old behaviour), a migration and whether it is safe for
-the previous line, a raised minimum CLI version, and a deprecation with its removal line.
-`docs/versioning.md` says which of these a release may contain.
+The changelog combines these notes across releases into one upgrade checklist. Write one note
+per task that makes sense on its own. Keep related steps together.
+
+| Include | Tell the reader |
+| --- | --- |
+| Every breaking change, including a removal or rename | What breaks, the exact names affected and how to replace or adapt them. |
+| A changed default that can disrupt a workflow or silently change its result | What will happen and how to keep the old behaviour. |
+| A migration that needs preparation or affects rollout or rollback | What to do and whether the previous version can run against the new schema. Always cover a patch migration. |
+| A higher minimum CLI version | Which version is required and how to upgrade. |
+| A deprecation that needs preparation | What to switch to and which release removes the old option. |
+| A fix that requires action, including a security fix | What to check or change. Keep the fix and any advisory in the regular items too. |
+
+For example, when `write_drop_files` starts creating drafts, an automated publish can leave a
+drop offline. Read first should say to pass `publish: true`. A link opening in the viewer instead
+of a new tab belongs in the regular Dashboard items.
+
+The [versioning policy](../../docs/versioning.md) says which changes a release may contain.
 
 - `title`: what changed, as a statement: "Kept history is now two settings".
 - `body`: what to do, in one or two sentences. Every note says what to do.
@@ -182,13 +199,15 @@ Leave `readFirst` out when there is nothing. Never write "No breaking changes".
 2. Drop what no reader would notice. Group the rest into changes, one per thing the reader gets.
 3. Give each change its area by "Choosing the area", and its kind.
 4. Write Read first, then the summary, then the items.
-5. Run `make release-notes VERSION=vX.Y.Z` and read the notes as a reader would.
+5. Scan the titles alone. Merge any that describe the same outcome, then cut details that repeat
+   the title or Read first.
+6. Run `make release-notes VERSION=vX.Y.Z` and read the notes as a reader would.
 
 ## Before you finish
 
 - [ ] The file is named for its version and has no date.
-- [ ] Every item has one area by the rules above, and no item appears twice.
+- [ ] Every item has one area and kind. No two titles cover the same change.
 - [ ] Every title says what the reader gets, and every body is at most two sentences.
-- [ ] Everything that needs action is in `readFirst`, and each note says what to do.
+- [ ] Each `readFirst` note gives a concrete upgrade task that stands alone. No task is missing.
 - [ ] Every command, tool, key and number is checked against the code.
 - [ ] `go test ./internal/changelog/` passes, and `make release-notes` prints notes that read well.
