@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "summary": "Pin one comment to several spots, manage drops with fewer MCP calls and explore the demo gallery.",
+  "readFirst": [
+    { "area": "agents", "title": "Seven MCP tools have replacements", "body": "Replace `list_people`, `set_visibility`, `add_person` and `remove_person` with `share_drop`, `describe_drop` and `set_retention` with `update_drop`, and `resolve_comment` with `reply_to_comment`. Handle replies without `number` and retry a failed reply without repeating a successful status change." },
+    { "area": "agents", "title": "`write_drop_files` starts new drops as drafts", "body": "Pass `publish: true` to go live immediately or call `publish_version` later." }
+  ],
+  "items": [
+    { "area": "feedback", "kind": "new", "title": "One thread for up to eight pins", "body": "Pin one comment to several spots on a page and reply beside any pin. `dropshelf comments` lists every spot, and the REST API returns extra spots in `anchor.additional`.", "href": "/docs/use/comments" },
+
+    { "area": "agents", "kind": "new", "title": "Fewer MCP calls to manage drops", "body": "Set visibility and roles with `share_drop`, or edit a drop's name, description and retention with `update_drop`. Pass `resolve: true` or `reopen: true` to `reply_to_comment` with or without a message.", "href": "/docs/reference/mcp" },
+    { "area": "agents", "kind": "improved", "title": "CLI help by task", "body": "Find publishing examples in `dropshelf --help` or read one guide section with `dropshelf guide platform <section>`.", "href": "/docs/agents/cli" },
+    { "area": "agents", "kind": "fixed", "title": "Safer hints for `run_query`", "body": "MCP clients saw `run_query` marked as read-only even when a source allowed tools that write.", "href": "/docs/reference/mcp" },
+
+    { "area": "dashboard", "kind": "fixed", "title": "React Router security fixes", "body": "React Router `8.5.4` includes the fixes for `GHSA-mjj8-rxh9-q8f5`, `GHSA-qhgm-jj2j-75wj` and `GHSA-2rq8-3rm6-2w8f`." },
+    { "area": "dashboard", "kind": "improved", "title": "Open another drop in the viewer", "body": "Dashboard links to another drop at `/drops/<slug>` with `target=\"_top\"` stay in the viewer by default. Use `target=\"_blank\"` to open a new tab.", "href": "/docs/reference/project/architecture" },
+
+    { "area": "self-hosting", "kind": "fixed", "title": "HTTP client security fixes", "body": "Go `1.26.12` and `golang.org/x/net` `v0.64.0` include the fixes for `GO-2026-7051` and `GO-2026-7052`." },
+    { "area": "self-hosting", "kind": "new", "title": "A gallery of working demos", "body": "Fresh installations with demos enabled include `demo-welcome` with guided tours and starter files for up to 12 examples. `dropshelf-server demo install --again` restores missing demos and repairs links.", "href": "/docs/self-host/install/helm" }
+  ]
+}
