@@ -28,19 +28,19 @@ type trackerIssue struct {
 }
 
 var trackerIssues = []trackerIssue{
-	{"SHELF-142", "Dark mode flashes white on first load", "web", "high", "open", "Mira", "2026-11-20"},
-	{"SHELF-141", "Upload progress stalls at 99% on large zips", "server", "high", "in_progress", "Jonas", "2026-11-21"},
+	{"SHELF-142", "Dark mode flashes white on first load", "web", "high", "open", "Emily", "2026-11-20"},
+	{"SHELF-141", "Upload progress stalls at 99% on large zips", "server", "high", "in_progress", "Arman", "2026-11-21"},
 	{"SHELF-139", "Explain retention in the publish dialog", "docs", "medium", "open", "Sam", "2026-11-19"},
-	{"SHELF-138", "Drop list sorts by name instead of last update", "web", "medium", "in_progress", "Mira", "2026-11-20"},
-	{"SHELF-137", "Rate limit answers without Retry-After", "server", "medium", "open", "Ola", "2026-11-18"},
-	{"SHELF-135", "Copy link button needs a confirmation", "web", "low", "open", "Kari", "2026-11-17"},
-	{"SHELF-134", "Postgres pool waits too long under load", "server", "high", "open", "Jonas", "2026-11-21"},
+	{"SHELF-138", "Drop list sorts by name instead of last update", "web", "medium", "in_progress", "Emily", "2026-11-20"},
+	{"SHELF-137", "Rate limit answers without Retry-After", "server", "medium", "open", "Mike", "2026-11-18"},
+	{"SHELF-135", "Copy link button needs a confirmation", "web", "low", "open", "Mahshid", "2026-11-17"},
+	{"SHELF-134", "Postgres pool waits too long under load", "server", "high", "open", "Arman", "2026-11-21"},
 	{"SHELF-133", "Self-host guide skips the Dex redirect URI", "docs", "high", "in_progress", "Sam", "2026-11-21"},
-	{"SHELF-131", "Comment pins drift on narrow screens", "web", "medium", "closed", "Kari", "2026-11-16"},
-	{"SHELF-130", "Version host serves stale 404 page", "server", "low", "closed", "Ola", "2026-11-15"},
+	{"SHELF-131", "Comment pins drift on narrow screens", "web", "medium", "closed", "Mahshid", "2026-11-16"},
+	{"SHELF-130", "Version host serves stale 404 page", "server", "low", "closed", "Mike", "2026-11-15"},
 	{"SHELF-128", "CLI completion misses publish flags", "docs", "low", "closed", "Sam", "2026-11-15"},
-	{"SHELF-127", "Thumbnail capture times out on heavy pages", "server", "medium", "closed", "Jonas", "2026-11-14"},
-	{"SHELF-125", "Keyboard focus lost after closing the share menu", "web", "medium", "closed", "Mira", "2026-11-13"},
+	{"SHELF-127", "Thumbnail capture times out on heavy pages", "server", "medium", "closed", "Arman", "2026-11-14"},
+	{"SHELF-125", "Keyboard focus lost after closing the share menu", "web", "medium", "closed", "Emily", "2026-11-13"},
 }
 
 type listIssuesIn struct {

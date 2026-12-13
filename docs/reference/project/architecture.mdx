@@ -73,9 +73,15 @@ The two share a listener and nothing else:
 Every drop shares a site with every other drop. Without that framing rule, one drop could frame a
 restricted drop and carry the reader's access into a page it controls.
 
-While the viewer shows a drop, a link in it that leads to another site opens in a new tab. Most
-sites refuse to be framed, the dashboard among them, so the frame could not show the page. Links
-between the drop's own pages stay in the frame.
+Links between a drop's own pages stay in the frame. Links to other sites normally open in a new
+tab because many sites, including the dashboard, refuse to be framed.
+
+To open another drop in the same viewer, link to the dashboard's `/drops/<slug>` address with
+`target="_top"`. For example, use `<a href="https://drop.example.com/drops/quiz" target="_top">Quiz</a>`.
+When you follow the link, the viewer checks the slug and opens the drop with your usual access.
+The browser's Back button returns to the previous drop.
+If the browser cannot verify a user gesture, the link opens in a new tab. Links to the
+current drop and invalid drop names also use the new-tab fallback.
 
 A version's preview address, such as `v7--blog.drop.example.com`, is a drop host like any other. It
 is one label, so the wildcard certificate and the wildcard Ingress rule already cover it. Only people

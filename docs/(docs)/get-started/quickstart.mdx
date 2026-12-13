@@ -51,15 +51,15 @@ The repository holds a small website to publish.
 
 ## Open the demo drops
 
-Two demo drops come up with this stack:
+Open [the demo gallery](http://drop.localhost:8080/drops/demo-welcome) to explore drops from
+Bayview, a fictional streaming company. Select **Take a tour** to follow the launch of its TV app.
 
-- [http://demo-welcome.drop.localhost:8080](http://demo-welcome.drop.localhost:8080) greets you by
-  name and links the guides.
-- [http://demo-all-hands.drop.localhost:8080](http://demo-all-hands.drop.localhost:8080) is an
-  all-hands Q&A board where questions and upvotes update live in every open tab.
+To see a live update, open [All-hands Q&A](http://drop.localhost:8080/drops/demo-all-hands)
+in two tabs. Upvote a question in one tab and watch the vote count change in the other.
 
-A disabled system user owns them. You are an admin here, and an admin's **Home** lists every drop,
-so they appear there beside yours. Delete them from the dashboard whenever you like.
+Back in the gallery, select **Build your own** to download a starter or copy a prompt for your
+agent. The starter includes the drop's files and sample content. Visitor data stays in the original
+drop.
 
 ## Sign in for real
 
@@ -84,13 +84,12 @@ flow. It also turns on uploaded assets and company data.
 To see what a member sees, sign in as `user@example.com` or `viewer@example.com` with the same
 password. This stack adds three more demo drops:
 
-- [http://demo-photo-wall.drop.localhost:8080](http://demo-photo-wall.drop.localhost:8080) is a photo
-  wall where everyone pins photos that appear live.
-- [http://demo-signups.drop.localhost:8080](http://demo-signups.drop.localhost:8080) charts signups
-  per channel from a sample database through a connector, for a range the visitor picks.
-- [http://demo-issues.drop.localhost:8080](http://demo-issues.drop.localhost:8080) is an issues
-  overview from a demo tracker, an MCP server that asks nobody to sign in, with filters passed to its
-  tools.
+- In [Photo wall](http://drop.localhost:8080/drops/demo-photo-wall), pin a photo or leave a note
+  for other members.
+- In [Signups by channel](http://drop.localhost:8080/drops/demo-signups), select **Warehouse** to
+  see the Postgres data behind the simulated launch.
+- In [Issues overview](http://drop.localhost:8080/drops/demo-issues), select **MCP tracker** to
+  switch from the sample board to live results from a demo MCP server.
 
 Dex keeps its data in memory, so restarting its container starts from a clean slate.
 

@@ -51,6 +51,7 @@ export type CommentMode = {
   /** Makes a pin stand out, or none: the comment pointed at in the thread. */
   highlight: (id: string | null) => void
   onPress: PinBridge['onPress']
+  onOpenDrop: PinBridge['onOpenDrop']
   refocus: (id: string) => void
   /** Hears a pin clicked while the viewport is wide, where a click holds the pin's card open. */
   onCardClicked: PinBridge['onClicked']
@@ -372,6 +373,7 @@ export function useCommentMode({ frame, drop, slug, preview, sending, onClose, o
     hovered: bridge.hovered,
     highlight: bridge.highlight,
     onPress: bridge.onPress,
+    onOpenDrop: bridge.onOpenDrop,
     refocus: bridge.refocus,
     onCardClicked,
     setCard,

@@ -25,6 +25,7 @@ const bridge = vi.hoisted(() => ({
   highlights: [] as (string | null)[],
   located: new Map<string, { found: boolean; visible?: boolean }>(),
   navigated: null as (() => void) | null,
+  openDrop: null as ((slug: string) => void) | null,
   pins: [] as { id: string; resolved: boolean }[][],
   tracks: [] as (string | null)[],
   rect: { left: 10, top: 10, width: 26, height: 26 } as { left: number; top: number; width: number; height: number } | null,
@@ -43,6 +44,7 @@ vi.mock('./usePinBridge', async () => {
     onClicked: (fn: ((id: string, key?: boolean) => void) | null) => void (bridge.clicked = fn),
     onKey: (fn: ((k: PinKey) => void) | null) => void (bridge.key = fn),
     onNavigated: (fn: (() => void) | null) => void (bridge.navigated = fn),
+    onOpenDrop: (fn: ((slug: string) => void) | null) => void (bridge.openDrop = fn),
     onFrameLoad: () => {},
   }
   const located = bridge.located
@@ -189,6 +191,17 @@ test('is a modal dialog named by the address with the website framed when public
   expect(frame.getAttribute('sandbox')).not.toContain('allow-top-navigation')
   expect(within(d).getByRole('link', { name: 'Open website' })).toHaveAttribute('href', 'https://lunch.drop.example.com')
   expect(within(d).getByRole('group', { name: 'Width' })).toBeInTheDocument()
+})
+
+test('following a drop link switches both the website and the panel in the current viewer', async () => {
+  server()
+  mount()
+  await dialog()
+  act(() => bridge.openDrop?.('other'))
+  const next = await screen.findByRole('dialog', { name: 'other.drop.example.com' })
+  expect(within(next).getByTitle('other website')).toHaveAttribute('src', other.url)
+  expect(within(next).getByRole('link', { name: 'Open website' })).toHaveAttribute('href', other.url)
+  expect(screen.queryByTitle('lunch website')).not.toBeInTheDocument()
 })
 
 // The address bar: Reload outside the box on the left, Copy address inside it on the right, copying

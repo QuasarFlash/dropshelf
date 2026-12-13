@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./links.js"></script>
+<title>All-hands Q&amp;A · Bayview</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+
+  /* The dropshelf design system v2 (design/ds-v2.css), light and dark, so a demo looks at home beside the dashboard. */
+  :root {
+    color-scheme: light dark;
+    --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --r-sm: 6px; --r-md: 8px; --r-lg: 12px; --r-full: 999px;
+    --h-sm: 28px; --h-md: 32px; --h-lg: 40px;
+    --t-meta: 12px/16px; --t-ui: 13px/20px; --t-body: 14px/22px; --t-title: 16px/24px; --t-heading: 20px/28px; --t-display: 28px/34px;
+    --fast: 120ms; --base: 200ms; --slow: 320ms; --ease: cubic-bezier(.2,.8,.2,1);
+    --canvas: #F4F5F7; --surface: #FFFFFF; --sunken: #F4F5F7; --raised: #FFFFFF;
+    --text: #0B1220; --text-muted: #5A6476; --text-faint: #8A93A3;
+    --line: rgba(11,18,32,.08); --line-strong: rgba(11,18,32,.14); --line-field: #8A93A3;
+    --hover: rgba(11,18,32,.045); --press: rgba(11,18,32,.08);
+    --accent: #0F766E; --accent-hover: #115E59; --accent-fg: #FFFFFF; --accent-soft: #E9F8F5; --accent-text: #0F766E; --focus: #0D9488;
+    --success: #15803D; --success-soft: #EAF8EF;
+    --warning: #B45309; --warning-soft: #FEF5E7;
+    --danger: #C2261E; --danger-soft: #FDEEEC;
+    --inverse: #0B1220; --inverse-text: #F4F5F7;
+    --e1: 0 1px 2px rgba(11,18,32,.06);
+    --e2: 0 1px 2px rgba(11,18,32,.04), 0 8px 24px -8px rgba(11,18,32,.14);
+    --e3: 0 0 0 1px var(--line), 0 16px 40px -12px rgba(11,18,32,.24), 0 4px 12px -4px rgba(11,18,32,.08);
+    --logo-tile: #0F766E; --logo-shelf: #FFFFFF; --logo-drop: #BE9BFF;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --canvas: #090D14; --surface: #10151E; --sunken: #0C1119; --raised: #171D28;
+      --text: #ECEFF4; --text-muted: #9AA3B3; --text-faint: #6A7385;
+      --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.12); --line-field: #626C7E;
+      --hover: rgba(255,255,255,.045); --press: rgba(255,255,255,.08);
+      --accent: #2DD4BF; --accent-hover: #5EEAD4; --accent-fg: #042420; --accent-soft: rgba(45,212,191,.12); --accent-text: #5EEAD4; --focus: #5EEAD4;
+      --success: #6EE7A0; --success-soft: rgba(34,197,94,.13);
+      --warning: #FBBF6A; --warning-soft: rgba(245,158,11,.13);
+      --danger: #FF9B94; --danger-soft: rgba(239,68,68,.14);
+      --inverse: #ECEFF4; --inverse-text: #0B1220;
+      --e1: 0 1px 2px rgba(0,0,0,.3);
+      --e2: 0 0 0 1px var(--line), 0 12px 28px -10px rgba(0,0,0,.6);
+      --e3: 0 0 0 1px var(--line-strong), 0 20px 48px -12px rgba(0,0,0,.7);
+      --logo-tile: #2DD4BF; --logo-shelf: #090D14; --logo-drop: #5C2E9D;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--canvas); color: var(--text); font: 400 var(--t-body) var(--font-sans); -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent-text); text-underline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  code { font: 12px/18px var(--font-mono); background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r-sm); padding: 1px 5px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  /* The header: whether the page is live, who is asking, and what this is. */
+  .wrap, main, footer { max-width: 44rem; margin: 0 auto; padding-inline: 16px; }
+  .hero { padding: 40px 0 24px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  /* Status: a dot and a word on a soft fill. Live is green, connecting is neutral, trouble is amber. */
+  .live { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--r-sm);
+    background: var(--sunken); color: var(--text-muted); font: 500 var(--t-meta) var(--font-sans); white-space: nowrap; }
+  .live .dot { position: relative; width: 6px; height: 6px; border-radius: var(--r-full); background: currentColor; }
+  .live[data-state="live"] { background: var(--success-soft); color: var(--success); }
+  .live[data-state="live"] .dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: ping 1.8s var(--ease) infinite; }
+  .live[data-state="error"] { background: var(--warning-soft); color: var(--warning); }
+  @keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(2.8); opacity: 0; } }
+  .whoami { display: inline-flex; align-items: center; gap: 8px; font: var(--t-ui) var(--font-sans); color: var(--text-muted); }
+  h1 { margin: 24px 0 4px; font: 600 var(--t-display) var(--font-sans); letter-spacing: -.022em; }
+  .lede { margin: 0; max-width: 34rem; font: var(--t-body) var(--font-sans); color: var(--text-muted); }
+
+  main { padding-bottom: 32px; }
+  /* A card is a surface with a hairline ring and e1, no border. */
+  .card { background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--line), var(--e1); }
+
+  /* Asking: one box, the text and under a rule the count and the button, as the dashboard's comment box.
+     It is a field, so it keeps a findable edge and takes the border-plus-soft-ring focus. */
+  .ask { padding: 10px 10px 8px; box-shadow: inset 0 0 0 1px var(--line-field), var(--e1); transition: box-shadow var(--fast) var(--ease); }
+  .ask:hover { box-shadow: inset 0 0 0 1px var(--text-muted), var(--e1); }
+  .ask:focus-within { box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+  .ask textarea { display: block; width: 100%; min-height: 72px; resize: vertical; border: 0; background: transparent; color: var(--text);
+    font: 400 var(--t-body) var(--font-sans); padding: 4px; }
+  .ask textarea::placeholder { color: var(--text-faint); }
+  .ask textarea:focus { outline: none; }
+  .ask .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; box-shadow: inset 0 1px 0 var(--line);
+    padding-top: 8px; margin-top: 4px; }
+  .ask .hint { color: var(--text-muted); font: 400 var(--t-meta) var(--font-mono); font-variant-numeric: tabular-nums; }
+  .ask .hint[data-near] { color: var(--danger); }
+  .primary { display: inline-flex; align-items: center; justify-content: center; height: var(--h-md); padding: 0 12px; border: 0; border-radius: var(--r-md);
+    font: 500 var(--t-ui) var(--font-sans); color: var(--accent-fg); background: var(--accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), var(--e1);
+    transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+  .primary:hover { background: var(--accent-hover); }
+  .primary:disabled { background: var(--sunken); color: var(--text-faint); box-shadow: none; cursor: not-allowed; }
+
+  /* Top, Newest and Answered pick one view of the list: the segmented control. */
+  .tabs { display: inline-flex; height: var(--h-md); gap: 2px; margin: 24px 0 12px; padding: 2px; background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r-md); }
+  .tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-muted);
+    font: 500 var(--t-ui) var(--font-sans); transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+  .tabs button:hover { color: var(--text); }
+  .tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: var(--e1), 0 0 0 1px var(--line); }
+  .tabs .c { font: 500 11px/1 var(--font-mono); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .tabs button[aria-selected="true"] .c { color: var(--accent-text); }
+  @media (prefers-color-scheme: dark) { .tabs button[aria-selected="true"] { background: var(--raised); } }
+
+  /* Questions. */
+  #list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .q { display: grid; grid-template-columns: auto 1fr; gap: 16px; padding: 16px; }
+  .q .body { min-width: 0; }
+  .q.lead { box-shadow: 0 0 0 1px var(--line-strong), var(--e2); }
+  .q.lead .text { font: 600 var(--t-title) var(--font-sans); letter-spacing: -.008em; }
+  .q[data-answered="true"] .text { color: var(--text-muted); }
+  .badges:not(:empty) { display: flex; gap: 6px; margin-bottom: 6px; }
+  /* Status: a dot and a word on a soft fill, or an icon and a word when the icon says it. */
+  .badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: var(--r-sm);
+    font: 500 var(--t-meta) var(--font-sans); white-space: nowrap; }
+  .badge.next { color: var(--accent-text); background: var(--accent-soft); }
+  .badge.next::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-full); background: currentColor; }
+  .badge.done { gap: 5px; padding-left: 7px; color: var(--success); background: var(--success-soft); }
+  .badge svg { width: 12px; height: 12px; }
+  /* A vote is a count you press: a secondary control at rest, a teal fill once it is yours. */
+  .vote { align-self: start; display: grid; place-items: center; align-content: center; gap: 2px; width: 48px; height: 56px; border: 0; border-radius: var(--r-md);
+    background: var(--surface); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--line-strong), var(--e1);
+    transition: transform var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+  .vote svg { width: 16px; height: 16px; }
+  .vote .n { font: 600 var(--t-ui) var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; }
+  .vote:hover { background: var(--hover); color: var(--text); }
+  .vote[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+  .vote[aria-pressed="true"] .n { color: var(--accent-text); }
+  .vote:active { transform: scale(.96); }
+  .vote:disabled { cursor: not-allowed; opacity: .6; }
+  .vote.bump { animation: bump var(--slow) var(--ease); }
+  @keyframes bump { 40% { transform: scale(1.08); } }
+  .text { margin: 0; font: 400 var(--t-body) var(--font-sans); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; color: var(--text-muted); font: var(--t-meta) var(--font-sans); }
+  .meta .name { font-weight: 500; color: var(--text); }
+  .voters { display: inline-flex; margin-left: auto; }
+  .voters .av { margin-left: -6px; }
+  .voters .more { margin-left: 6px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .actions { display: flex; gap: 4px; margin: 10px 0 0 -10px; }
+  .actions:empty { display: none; }
+  /* Row actions: ghost buttons, small. Delete turns red on hover and fills once it asks to confirm. */
+  .ghost { display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 10px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-muted);
+    font: 500 var(--t-ui) var(--font-sans); transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+  .ghost:hover { background: var(--hover); color: var(--text); }
+  .ghost.danger:hover { background: var(--danger-soft); color: var(--danger); }
+  .ghost.danger[data-armed] { background: var(--danger); color: var(--surface); }
+
+  /* Avatars: the member's picture, else white initials on a color taken from their id. */
+  .av { width: 20px; height: 20px; border-radius: var(--r-full); display: inline-grid; place-items: center; flex: none; overflow: hidden;
+    font: 600 9px/1 var(--font-sans); letter-spacing: .02em; color: #fff; object-fit: cover; box-shadow: 0 0 0 2px var(--surface); }
+  .av.lg { width: 24px; height: 24px; font-size: 10px; box-shadow: 0 0 0 2px var(--canvas); }
+
+  /* Nothing to show: the dashboard's empty state, an icon tile, a title and one line. */
+  .empty { display: grid; place-items: center; gap: 6px; text-align: center; padding: 48px 24px; border-radius: var(--r-lg); background: var(--surface);
+    box-shadow: 0 0 0 1px var(--line), var(--e1); color: var(--text-muted); font: var(--t-ui) var(--font-sans); }
+  .empty .circle { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 8px; border-radius: var(--r-lg); background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--line); color: var(--text-muted); }
+  .empty svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .empty strong { display: block; color: var(--text); font: 600 var(--t-title) var(--font-sans); }
+  #stats { text-align: center; color: var(--text-muted); font: var(--t-meta) var(--font-mono); margin: 24px 0 0; font-variant-numeric: tabular-nums; }
+  footer { padding-top: 24px; padding-bottom: 48px; box-shadow: inset 0 1px 0 var(--line); color: var(--text-muted); font: var(--t-ui) var(--font-sans); }
+  /* The toast: inverse, on e3. */
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; min-height: 40px; padding: 10px 14px;
+    background: var(--inverse); color: var(--inverse-text); border-radius: var(--r-lg); box-shadow: var(--e3); font: 500 var(--t-ui) var(--font-sans); max-width: calc(100% - 32px); }
+</style>
+<link rel="stylesheet" href="townhall.css">
+<script src="qr.js"></script>
+
+
+<header class="top">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M0 25 13 5h8L8 25zm11 0 12-18 5 8-7 10zM24 25l5-8 3 8z" fill="currentColor"/></svg>Bayview<span>San Francisco, CA</span></div>
+  <span class="whoami" id="whoami"></span>
+</header>
+<div class="layout">
+<aside>
+<section class="poster">
+  <img src="bayview.svg" alt="Sunset over the Golden Gate Bridge in San Francisco">
+  <span class="live" id="live" data-state="connecting"><span class="dot"></span><span id="live-text">Connecting</span></span>
+  <h1>All-hands<br>Q&amp;A</h1>
+  <p>Bayview TV launch</p>
+  <button id="present"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>Present</button>
+</section>
+<div class="join">
+  <canvas id="qr" width="108" height="108" aria-label="QR code for this page"></canvas>
+  <div><strong>Join the conversation</strong>
+  <p id="hint">Scan to ask a question or vote from your phone.</p>
+  <button class="copy">Copy link <span aria-hidden="true">↗</span></button></div>
+</div>
+</aside>
+<main>
+  <h2>Questions <span id="total"></span></h2>
+  <section class="card ask">
+    <form id="ask">
+      <label class="sr-only" for="question">Your question</label>
+      <textarea id="question" name="text" maxlength="280" placeholder="What would you like to ask?" required></textarea>
+      <div class="row">
+        <span class="hint" id="count">0 / 280</span>
+        <button class="primary" type="submit">Ask question ↗</button>
+      </div>
+    </form>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Questions">
+    <button role="tab" id="tab-top" data-tab="top" aria-selected="true" aria-controls="list" tabindex="0">Top<span class="c" data-count="top" aria-hidden="true">0</span></button>
+    <button role="tab" id="tab-new" data-tab="new" aria-selected="false" aria-controls="list" tabindex="-1">Newest<span class="c" data-count="new" aria-hidden="true">0</span></button>
+    <button role="tab" id="tab-done" data-tab="done" aria-selected="false" aria-controls="list" tabindex="-1">Answered<span class="c" data-count="done" aria-hidden="true">0</span></button>
+  </div>
+
+  <ol id="list" aria-label="questions"></ol>
+
+  <div class="empty" id="empty" hidden>
+    <span class="circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg></span>
+    <strong id="empty-title">No questions yet</strong>
+    <span id="empty-text">Be the first to ask. Everyone here sees it the moment you do.</span>
+  </div>
+
+  <p id="stats" role="status"></p>
+</main>
+</div>
+<dialog id="stage">
+  <div class="show">
+    <div class="bar"><span>Bayview / All-hands Q&amp;A</span><button id="exit">Close ✕</button></div>
+    <section class="slide">
+      <div><p id="rank"></p><h2 id="big"></h2><div id="credit"></div></div>
+      <div class="scan"><canvas id="stageqr" width="200" height="200" aria-label="QR code for this page"></canvas><button class="copy">Copy link ↗</button></div>
+    </section>
+    <div class="bar"><button id="prev">← Previous</button><button id="follow" aria-pressed="true">Follow top vote</button><button id="next">Next →</button></div>
+  </div>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+
+<template id="tpl-card">
+  <li class="card q">
+    <button class="vote" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+      <span class="n">0</span>
+    </button>
+    <div class="body">
+      <div class="badges"></div>
+      <p class="text"></p>
+      <div class="meta"><span class="asker"></span><span class="when"></span><span class="voters"></span></div>
+      <div class="actions"></div>
+    </div>
+  </li>
+</template>
+<template id="tpl-next"><span class="badge next">Up next</span></template>
+<template id="tpl-done">
+  <span class="badge done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>Answered</span>
+</template>
+
+<script type="module">
+  import dropshelf from '/_dropshelf/dropshelf.js'
+
+  const $ = (id) => document.getElementById(id)
+
+  const sample = [
+    ['Sarah Miller','Why did TV signups drop in California on Friday? Did those viewers come back?',8],
+    ['Arman','What’s next for the launch team after the West Coast rollout?',8],
+    ['Emily Davis','Can we test a shorter pairing code with our San Jose pilot group?',6],
+    ['Jake Wilson','When will viewers in Chicago and New York get the app?',4],
+    ['Mahshid','Can our East Coast teammates catch the launch replay?',3,'Yes. We’ll post the recording and slides on the team page by 2:00 PM PT today.'],
+    ['Mike Johnson','What caused the pairing errors?',2,'On Friday, Dec 4, 2026 at 9:12 AM PT, a release shortened the sign-in window from 10 minutes to 1. We rolled it back at 9:42 AM PT. Activations were stable by 10:04 AM PT.']
+  ].map(([name,text,count,answer],i) => {
+    const createdAt = new Date(Date.now() - (30-i)*60000).toISOString()
+    return {id:'stage-'+i, name, text, count, answer, createdBy:'stage-'+i, createdAt, updatedAt:createdAt, answered:!!answer}
+  })
+  const sampleById = new Map(sample.map(q => [q.id,q]))
+  const join = new URL(location.pathname,location.origin).href
+  if(location.hostname.endsWith('.localhost') || location.hostname==='localhost') $('hint').textContent = 'On this local instance, open a second tab to see votes live.'
+  for(const canvas of [$('qr'),$('stageqr')]){
+    if(window.QRCode) QRCode.toCanvas(canvas,join,{width:320,margin:3,color:{dark:'#133939',light:'#ffffff'}}).then(()=>canvas.removeAttribute('style')).catch(()=>canvas.hidden=true)
+    else canvas.hidden = true
+  }
+  for(const b of document.querySelectorAll('.copy')) b.onclick=async()=>{
+    try{ await navigator.clipboard.writeText(join); b.textContent='Link copied';setTimeout(()=>b.textContent='Copy link ↗',1800) }
+    catch{ prompt('Copy this address',join) }
+  }
+  let queue=[], showing=null
+  const stage=$('stage')
+  function drawSlide(){
+    let i=queue.findIndex(q=>q.id===showing)
+    if(i<0){showing=null;i=0}
+    let q=queue[i]
+    $('follow').setAttribute('aria-pressed', String(!showing))
+    $('prev').disabled=$('next').disabled=queue.length<2
+    $('rank').textContent=q ? 'Question '+(i+1)+' / '+queue.length+'    ·    '+q.total+' '+(q.total===1?'vote':'votes') : 'All caught up'
+    $('big').textContent=q?.text || 'Ask the next question'
+    $('big').classList.toggle('long',String(q?.text).length>90)
+    $('credit').textContent=q ? (sampleById.get(q.id)?.name || state.people[q.createdBy]?.name || 'A colleague'):''
+  }
+  function move(step){
+    if(!queue.length)return
+    showing=queue[(Math.max(0,queue.findIndex(q=>q.id===showing))+step+queue.length)%queue.length].id
+    drawSlide()
+  }
+  $('present').onclick=()=>{
+    showing=null
+    drawSlide()
+    stage.showModal()
+    document.documentElement.requestFullscreen?.().catch(()=>{})
+  }
+  $('exit').onclick=()=>stage.close()
+  $('prev').onclick=()=>move(-1)
+  $('next').onclick=()=>move(1)
+  $('follow').onclick=()=>{showing=null;drawSlide()}
+  stage.onkeydown=e=>{if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)}
+  stage.onclose=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})}
+  // --- Small helpers -------------------------------------------------------------------------
+
+  function avatar(person, id, cls = 'av') {
+    const pic = person?.avatarUrl ?? person?.picture
+    if (pic) {
+      const img = document.createElement('img')
+      img.className = cls
+      img.src = pic
+      img.alt = ''
+      img.referrerPolicy = 'no-referrer'
+      return img
+    }
+    const span = document.createElement('span')
+    span.className = cls
+    const name = person?.name || '?'
+    span.textContent = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+    // One of the dashboard's nine avatar colors, always the same for the same member.
+    const colors = ['#0F766E', '#BE185D', '#B45309', '#2563EB', '#4D7C0F', '#7C3AED', '#0E7490', '#9F1239', '#475569']
+    let h = 0
+    for (const c of id ?? name) h = (h * 31 + c.charCodeAt(0)) % 360
+    span.style.background = colors[h % colors.length]
+    return span
+  }
+
+  const rtf = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' })
+  function ago(iso) {
+    const s = (Date.parse(iso) - Date.now()) / 1000
+    for (const [unit, n] of [['day', 86400], ['hour', 3600], ['minute', 60]]) {
+      if (Math.abs(s) >= n) return rtf.format(Math.round(s / n), unit)
+    }
+    return 'just now'
+  }
+
+  let toastTimer
+  function toast(msg) {
+    $('toast').textContent = msg
+    $('toast').hidden = false
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => { $('toast').hidden = true }, 4000)
+  }
+  const failed = (err) => toast(err?.message || 'Something went wrong')
+
+  function setLive(kind, text) {
+    $('live').dataset.state = kind
+    $('live-text').textContent = text
+  }
+
+  let frame = 0
+  // A page that cannot go on says so in the empty state rather than spinning.
+  function halt(title, text) {
+    cancelAnimationFrame(frame)
+    setLive('error', 'Offline')
+    $('list').replaceChildren()
+    $('empty').hidden = false
+    $('empty-title').textContent = title
+    $('empty-text').textContent = text
+    $('ask').querySelector('button').disabled = true
+  }
+
+  let me
+  try {
+    me = await dropshelf.me()
+  } catch (err) {
+    halt('Could not reach the platform', `${err?.message || 'The request failed'}. Reload the page to try again.`)
+    throw err
+  }
+
+  const questions = dropshelf.db.collection('questions')
+  // One ballot per member: a document under the member's own id, which the server lets only that
+  // member create, listing the questions they upvoted. However the page is driven, a member counts
+  // once per question and nobody can vote, or block a vote, in someone else's name.
+  const upvotes = dropshelf.db.collection('upvotes')
+
+  const state = {
+    questions: [], ballots: [], people: {}, tab: 'top',
+    synced: { questions: false, upvotes: false }, // the first list has landed
+    live: { questions: false, upvotes: false }, // the stream is armed now
+    dead: false, // a stream stopped for good: signed out, or the drop refused
+    mine: null, // my ballot as I last changed it, until the server's copy agrees
+    writing: false, dirty: false, asking: false,
+    armed: new Map(), // question id -> { at, timer }: Delete clicked once
+    bumped: null, // the question whose vote was just clicked, for its animation
+  }
+
+  // --- Who I am -------------------------------------------------------------------------------
+
+  const who = $('whoami')
+  who.append(avatar(me, me.id, 'av lg'))
+  const whoText = document.createElement('span')
+  whoText.id = 'whoami-name'
+  whoText.textContent = `Asking as ${me.name}`
+  who.append(whoText)
+
+  // --- Ballots --------------------------------------------------------------------------------
+
+  // Only a document whose id is its creator's is a ballot; anything else in the collection is
+  // ignored, so it cannot add a vote.
+  function ballots() {
+    const out = new Map()
+    for (const v of state.ballots) {
+      if (v.id !== v.createdBy || !Array.isArray(v.qs)) continue
+      out.set(v.createdBy, new Set(v.qs.filter((q) => typeof q === 'string')))
+    }
+    if (state.mine) out.set(me.id, state.mine)
+    return out
+  }
+  const myVotes = () => ballots().get(me.id) ?? new Set()
+  const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x))
+
+  // A vote changes my ballot at once and writes it behind; clicks made while a write is in flight
+  // are folded into the next one, so the button never waits and never repeats a stale action.
+  function toggleVote(qid) {
+    // A ballot is written whole, so a vote before the ballots have loaded would drop every earlier
+    // vote of mine; the buttons stay disabled until then.
+    if (!state.synced.upvotes) return
+    state.bumped = qid
+    const known = new Set(state.questions.map((q) => q.id))
+    const next = new Set([...myVotes()].filter((q) => known.has(q))) // drop votes on deleted questions
+    if (next.has(qid)) next.delete(qid)
+    else next.add(qid)
+    state.mine = next
+    render()
+    flush()
+  }
+
+  async function flush() {
+    if (state.writing) { state.dirty = true; return }
+    state.writing = true
+    try {
+      do {
+        state.dirty = false
+        await upvotes.put(me.id, { qs: [...state.mine] })
+      } while (state.dirty)
+    } catch (err) {
+      state.mine = null // show the server's copy again
+      failed(err)
+    } finally {
+      state.writing = false
+      settle()
+      render()
+    }
+  }
+
+  // The optimistic ballot gives way once the synced copy says the same.
+  function settle() {
+    if (!state.mine || state.writing) return
+    const synced = state.ballots.find((v) => v.id === me.id && v.createdBy === me.id)
+    if (synced && Array.isArray(synced.qs) && sameSet(new Set(synced.qs), state.mine)) state.mine = null
+  }
+
+  // --- Asking ---------------------------------------------------------------------------------
+
+  const form = $('ask')
+  const box = $('question')
+  box.addEventListener('input', () => {
+    $('count').textContent = `${box.value.length} / 280`
+    $('count').toggleAttribute('data-near', box.value.length > 260)
+  })
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) form.requestSubmit() })
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const text = box.value.trim()
+    // requestSubmit ignores a disabled button, so the flag is what stops a second create.
+    if (!text || state.asking) return
+    state.asking = true
+    const button = form.querySelector('button')
+    button.disabled = true
+    try {
+      await questions.create({ text, answered: false })
+      form.reset()
+      $('count').textContent = '0 / 280'
+      selectTab('new')
+    } catch (err) {
+      failed(err)
+    } finally {
+      state.asking = false
+      button.disabled = state.dead
+    }
+  })
+
+  // --- Tabs: arrow keys move between them, one tab stop for the group. ------------------------
+
+  const tabs = [...document.querySelectorAll('[role="tab"]')]
+  function selectTab(tab, focus = false) {
+    state.tab = tab
+    for (const b of tabs) {
+      const on = b.dataset.tab === tab
+      b.setAttribute('aria-selected', String(on))
+      b.tabIndex = on ? 0 : -1
+      if (on && focus) b.focus()
+    }
+    render()
+  }
+  for (const b of tabs) {
+    b.addEventListener('click', () => selectTab(b.dataset.tab))
+    b.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+      if (!step) return
+      e.preventDefault()
+      const i = (tabs.indexOf(b) + step + tabs.length) % tabs.length
+      selectTab(tabs[i].dataset.tab, true)
+    })
+  }
+
+  // --- Moderation: the asker, or an admin. The server enforces the same rule (and lets the drop's
+  // owner in too, whom the page cannot tell apart); this only hides the buttons nobody else could
+  // use. -------------------------------------------------------------------------------------
+
+  const canModerate = (q) => me.canEdit || me.admin || q.createdBy === me.id
+
+  function actionButton(label, ctl, onClick, danger = false) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = danger ? 'ghost danger' : 'ghost'
+    b.dataset.ctl = ctl
+    b.textContent = label
+    b.addEventListener('click', onClick)
+    return b
+  }
+
+  // Delete asks twice rather than through a dialog: the first click arms the button for three
+  // seconds, and a second click at least 400 ms later deletes, so a double-click does not.
+  function deleteButton(q) {
+    const armed = state.armed.has(q.id)
+    const b = actionButton(armed ? 'Confirm delete' : 'Delete', 'delete', async () => {
+      const a = state.armed.get(q.id)
+      if (!a) {
+        const timer = setTimeout(() => { state.armed.delete(q.id); render() }, 3000)
+        state.armed.set(q.id, { at: Date.now(), timer })
+        render()
+        return
+      }
+      if (Date.now() - a.at < 400) return
+      clearTimeout(a.timer)
+      state.armed.delete(q.id)
+      try { await questions.delete(q.id) } catch (err) { failed(err); render() }
+    }, true)
+    b.toggleAttribute('data-armed', armed)
+    return b
+  }
+
+  // --- Rendering ------------------------------------------------------------------------------
+
+  const list = $('list')
+  const tpl = $('tpl-card')
+
+  function card(q, voters, lead) {
+    const seed=sampleById.get(q.id)
+    const votes = voters.length + (seed?.count || 0)
+    const node = tpl.content.firstElementChild.cloneNode(true)
+    node.dataset.id = q.id
+    node.dataset.question = q.text
+    node.dataset.votes = String(votes)
+    node.dataset.answered = String(!!q.answered)
+    node.classList.toggle('lead', lead)
+    if (lead) node.querySelector('.badges').append($('tpl-next').content.cloneNode(true))
+    if (q.answered) node.querySelector('.badges').append($('tpl-done').content.cloneNode(true))
+    node.querySelector('.text').textContent = q.text
+
+    const voted = voters.includes(me.id)
+    const vote = node.querySelector('.vote')
+    vote.dataset.ctl = 'vote'
+    vote.setAttribute('aria-pressed', String(voted))
+    vote.setAttribute('aria-label', `${voted ? 'Remove your upvote' : 'Upvote'}, ${votes} ${votes === 1 ? 'vote' : 'votes'}`)
+    vote.querySelector('.n').textContent = String(votes)
+    vote.disabled = !state.synced.upvotes
+    // The click redraws the card, so the bump plays on the new button.
+    if (state.bumped === q.id) vote.classList.add('bump')
+    vote.addEventListener('click', () => toggleVote(q.id))
+
+    const asker = seed || state.people[q.createdBy]
+    const who = node.querySelector('.asker')
+    who.style.display = 'inline-flex'
+    who.style.alignItems = 'center'
+    who.style.gap = '.4rem'
+    who.append(avatar(asker, q.createdBy))
+    const name = document.createElement('span')
+    name.className = 'name'
+    name.textContent = q.createdBy === me.id ? 'You' : (asker?.name ?? 'A colleague')
+    who.append(name)
+    node.querySelector('.when').textContent = seed ? '· Sample' : `· ${ago(q.createdAt)}`
+    if(seed?.answer && q.answered){const p=document.createElement('p');p.className='answer';p.textContent=seed.answer;node.querySelector('.body').append(p)}
+
+    const stack = node.querySelector('.voters')
+    for (const id of voters.slice(0, 5)) {
+      const av = avatar(state.people[id], id)
+      av.title = state.people[id]?.name ?? ''
+      stack.append(av)
+    }
+    if (voters.length > 5) {
+      const more = document.createElement('span')
+      more.className = 'more'
+      more.textContent = `+${voters.length - 5}`
+      stack.append(more)
+    }
+
+    if (canModerate(q)) {
+      const actions = node.querySelector('.actions')
+      if(seed){
+        actions.append(actionButton(q.answered?'Reopen':'Mark answered','answer',()=>questions.put(q.id,{answered:!q.answered}).catch(failed)))
+        return node
+      }
+      actions.append(q.answered
+        ? actionButton('Reopen', 'answer', () => questions.patch(q.id, { answered: false }).catch(failed))
+        : actionButton('Mark answered', 'answer', () => questions.patch(q.id, { answered: true }).catch(failed)))
+      actions.append(deleteButton(q))
+    }
+    return node
+  }
+
+  function render() {
+    if (state.dead) return
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(draw)
+  }
+
+  function draw() {
+    if (state.dead) return
+    const known = new Set(state.questions.map((q) => q.id))
+    const byQ = new Map()
+    for (const [member, qs] of ballots()) {
+      for (const q of qs) if (known.has(q)) byQ.set(q, (byQ.get(q) ?? []).concat(member))
+    }
+    const votersOf = (q) => byQ.get(q.id) ?? []
+    const votesOf = (q) => votersOf(q).length + (sampleById.get(q.id)?.count || 0)
+    const open = state.questions.filter((q) => !q.answered)
+    const done = state.questions.filter((q) => q.answered)
+    const top = [...open].sort((a, b) => votesOf(b) - votesOf(a) || a.createdAt.localeCompare(b.createdAt))
+    queue=top.map(q=>({...q,total:votesOf(q)}))
+    if(stage.open)drawSlide()
+    $('total').textContent = state.questions.length
+    const views = {
+      top,
+      new: [...open].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      done: [...done].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    }
+    for (const [tab, items] of Object.entries(views)) document.querySelector(`[data-count="${tab}"]`).textContent = String(items.length)
+
+    // The most wanted open question is up next, whichever tab shows it.
+    const next = top.length && votesOf(top[0]) > 0 ? top[0].id : null
+    const items = views[state.tab]
+
+    // The list is rebuilt, so keyboard focus is carried over to the same control on the same card.
+    const focused = document.activeElement
+    const focusId = focused?.closest?.('#list li')?.dataset.id
+    const focusCtl = focused?.dataset?.ctl
+
+    // FLIP: remember where each card was, render, then slide each from there to its new place.
+    const before = new Map([...list.children].map((li) => [li.dataset.id, li.getBoundingClientRect().top]))
+    list.replaceChildren(...items.map((q) => card(q, votersOf(q), q.id === next)))
+    state.bumped = null
+    if (focusId && focusCtl) list.querySelector(`li[data-id="${CSS.escape(focusId)}"] [data-ctl="${focusCtl}"]`)?.focus({ preventScroll: true })
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const li of list.children) {
+        const was = before.get(li.dataset.id)
+        const now = li.getBoundingClientRect().top
+        if (was === undefined) li.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 250, easing: 'ease-out' })
+        else if (was !== now) li.animate([{ transform: `translateY(${was - now}px)` }, { transform: 'none' }], { duration: 350, easing: 'cubic-bezier(.2,.8,.2,1)' })
+      }
+    }
+
+    const empty = $('empty')
+    empty.hidden = !(state.synced.questions && state.synced.upvotes) || items.length > 0
+    $('empty-title').textContent = state.tab === 'done' ? 'Nothing answered yet' : 'No questions yet'
+    $('empty-text').textContent = state.tab === 'done'
+      ? 'Questions marked answered land here.'
+      : 'Be the first to ask. Everyone here sees it the moment you do.'
+
+    const votes = state.questions.reduce((n,q)=>n+votesOf(q),0)
+    const people = new Set([...state.questions.map((q) => q.createdBy), ...[...byQ.values()].flat()])
+    $('stats').textContent = `${open.length} open · ${done.length} answered · ${votes} ${votes === 1 ? 'vote' : 'votes'}`
+  }
+
+  // Names and pictures come from users(), looked up by id and cached by the client: a question
+  // stores only its text, so nobody can post under someone else's name.
+  let seq = 0
+  async function refresh() {
+    const mine = ++seq
+    const ids = [...new Set([...state.questions.filter(q=>!sampleById.has(q.id)).map((q) => q.createdBy), ...state.ballots.map((v) => v.createdBy)])]
+    try {
+      const people = await dropshelf.users(ids)
+      if (mine !== seq) return
+      state.people = people
+    } catch (err) {
+      failed(err)
+    }
+    render()
+  }
+
+  // --- Live state -----------------------------------------------------------------------------
+
+  // The pill follows both streams: Live only while both are armed, Reconnecting while one is
+  // down, Offline once one has stopped for good.
+  function showLive() {
+    if (state.dead) return
+    if (state.live.questions && state.live.upvotes) setLive('live', 'Live')
+    else if (state.synced.questions || state.synced.upvotes) setLive('error', 'Reconnecting')
+  }
+  function down(which, err) {
+    state.live[which] = false
+    if (err?.reason === 'unauthenticated') {
+      state.dead = true
+      halt('You are signed out', 'Sign in again and reload the page to rejoin the board.')
+    } else if (err?.reason === 'refused') {
+      state.dead = true
+      halt('The board is not available', err.status === 404
+        ? 'This instance does not enable the drop database, or the drop is gone.'
+        : `${err.message}. Reload the page to try again.`)
+    } else {
+      showLive()
+    }
+  }
+
+  function onSync(which, items) {
+    if(which==='questions'){
+      state.questions=sample.map(seed=>{
+        const saved=items.find(item=>item.id===seed.id)
+        return saved ? {...seed,answered:!!saved.answered,updatedAt:saved.updatedAt}:seed
+      }).concat(items.filter(q=>!sampleById.has(q.id) && typeof q.text==='string'))
+    }else state.ballots=items
+    state.synced[which] = true
+    if (which === 'upvotes') settle()
+    refresh()
+  }
+  for (const [which, col] of [['questions', questions], ['upvotes', upvotes]]) {
+    // subscribe shares sync's stream and says when it is armed again after a reconnect, which sync
+    // alone does not when nothing changed meanwhile.
+    col.subscribe({ onReady: () => { state.live[which] = true; showLive() }, onError: (err) => down(which, err) })
+    // sync's own errors include a failed list on a stream that stays open, which is retried and says
+    // nothing about the stream: only a terminal one matters here.
+    col.sync({ onChange: (items) => onSync(which, items), onError: (err) => { if (err?.reason) down(which, err) } })
+  }
+
+  // Keep "5 minutes ago" true without a change to trigger it.
+  setInterval(render, 60_000)
+</script>
+</html>

@@ -172,6 +172,14 @@ export default function Viewer({ slug, order, page, me, instance }: { slug: stri
     else close()
   }, [close])
   const comments = useCommentMode({ frame, drop: drop.data, slug, preview, sending: draft.sending, onClose: closeFromFrame, onPinClicked, onAttach, onSpotLost })
+  // Following a link adds a history entry so Back returns to the drop that linked here.
+  const { onOpenDrop } = comments
+  useEffect(() => {
+    onOpenDrop((next) => {
+      if (next !== slug) void navigate(`/drops/${encodeURIComponent(next)}`, { state: { page } })
+    })
+    return () => onOpenDrop(null)
+  }, [onOpenDrop, navigate, page, slug])
   // The thread and its pins are held here, above the panel, so pins stay on the page while it is closed.
   const thread = useThread(slug, comments.pins)
   // The card beside a pin: none while a spot is being picked or written at, in a preview, or under 760px.

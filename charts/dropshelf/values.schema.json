@@ -36,11 +36,11 @@
       "additionalProperties": false,
       "properties": {
         "install": {
-          "description": "Install two public demo drops, kept forever, on the first install: a welcome page and, with `config.platform.db.enabled`, a live all-hands Q&A board. Needs an object store, not `fs`.",
+          "description": "Install the public demo gallery and the examples supported by this instance on first install. The demos use Forever retention and require an object store.",
           "type": "boolean"
         },
         "warehouseURL": {
-          "description": "A Postgres URL without its password, for the demo sales dashboard when `config.connectors.enabled` is true. The password is `DROPSHELF_CONNECTOR_DEMO` in `secrets.existingSecret`. Empty skips that demo.",
+          "description": "A Postgres URL without its password, for the signups demo when `config.connectors.enabled` is true. The password is `DROPSHELF_CONNECTOR_DEMO` in `secrets.existingSecret`. Empty skips that demo.",
           "type": "string"
         }
       },

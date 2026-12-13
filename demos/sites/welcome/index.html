@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>Welcome to dropshelf · Bayview demos</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+<svg aria-hidden="true" style="display:none">
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+ <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6h2c5 0 7 12 12 12h4m-3-3 3 3-3 3M3 18h2c2 0 3-2 5-4M14 9c1-2 2-3 4-3h3m-3-3 3 3-3 3"/></symbol>
+ <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1"/></symbol>
+</svg>
+<header>
+ <div class="brand"><svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#112e3e"/><circle cx="12" cy="10" r="4" fill="#59e6c3"/><path d="M7 16H17" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>dropshelf</div>
+ <span class="crumb">Demo gallery</span>
+ <nav><a id="dashboard">Dashboard <svg class="icon"><use href="#arrow"/></svg></a><span id="user" hidden></span></nav>
+</header>
+<main>
+ <section class="poster">
+  <svg id="bay" aria-hidden="true" viewBox="0 0 800 420" preserveAspectRatio="xMaxYMid slice"></svg>
+  <div class="intro">
+   <div class="edition"><svg class="icon" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>San Francisco, CA</div>
+   <h1>Welcome to <em>dropshelf</em></h1>
+   <p id="summary">Explore interactive drops from Bayview, a fictional streaming company.</p>
+   <div class="start"><button class="primary" id="tour"><span>Take a tour</span><svg class="icon"><use href="#arrow"/></svg></button>
+    <button id="build"><svg class="icon" viewBox="0 0 24 24"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16"/></svg>Build your own</button></div>
+  </div>
+ </section>
+ <div class="tools">
+  <div class="tabs" role="group" aria-label="Filter demos"></div>
+  <div class="actions">
+   <a id="surprise" target="_top" aria-label="Surprise me" title="Open a random demo"><svg class="icon"><use href="#shuffle"/></svg></a>
+   <label id="searchbox"><svg class="icon" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><input type="search" placeholder="Find a demo" id="search" aria-label="Find a demo"><kbd>/</kbd></label>
+  </div>
+ </div>
+ <section id="collection" aria-label="Demos"></section>
+ <section id="empty" hidden><h2>No matching demos</h2><p>Try another name or category.</p><button id="reset">Show all demos</button></section>
+ <footer><p>Every demo includes an agent prompt and source files. Look for the dropshelf icon in the lower left.</p><div><a id="agents" target="_blank" rel="noopener">Agents guide ↗</a><a id="platform" target="_blank" rel="noopener">Platform guide ↗</a></div></footer>
+</main>
+<dialog id="guide" aria-labelledby="dialogtitle">
+ <div class="inside">
+  <div class="bar"><span class="edition" id="greeting"></span><button id="close" aria-label="Close">×</button></div>
+  <h2 id="dialogtitle"></h2>
+  <div id="routes" role="group" aria-label="Choose a tour"></div>
+  <p id="explain"></p><div id="list"></div><button id="restart">Reset tour progress</button>
+  <section id="kit" hidden>
+   <label for="template">Start from a demo</label><select id="template"></select>
+   <div id="mini"><img id="preview" alt=""><div><h3 id="kitTitle"></h3><p id="kitText"></p><a id="tryit" target="_top">Open demo →</a></div></div>
+   <label for="prompt">Edit the prompt for your agent</label><textarea id="prompt" rows="5" spellcheck="false"></textarea>
+   <div class="kit-actions"><button class="primary" id="copyPrompt"><svg class="icon"><use href="#copy"/></svg><span>Copy prompt</span></button><a id="download" target="_blank" rel="noopener">Download ZIP ↓</a></div>
+   <p id="note"></p>
+  </section>
+ </div>
+</dialog>
+<script src="bay.js"></script>
+<script src="welcome.js" type="module"></script>
+</body></html>

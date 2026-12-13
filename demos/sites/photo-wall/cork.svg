@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="350" viewBox="0 0 350 350">
+<filter id="noise"><feTurbulence baseFrequency=".19 .31" numOctaves="3" seed="4" type="fractalNoise" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="3" intercept="-1"/><feFuncG type="linear" slope="3" intercept="-1"/><feFuncB type="linear" slope="3" intercept="-1"/><feFuncA type="linear" slope=".6"/></feComponentTransfer></filter>
+<path fill="#c79461" d="M0 0H350V350H0z"/>
+<path filter="url(#noise)" style="mix-blend-mode:overlay" d="M0 0H350V350H0z"/>
+</svg>

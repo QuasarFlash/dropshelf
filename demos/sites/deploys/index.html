@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-US">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script src="./links.js"></script>
+<title>Deploys, last week · Bayview</title>
+<link rel="stylesheet" href="fonts.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f5;color:#112635;font:16px/1.5 'Instrument Sans',sans-serif}button,select,a{font:inherit;cursor:pointer}a{color:inherit}button{background:none;border:none;color:inherit}header,main{width:min(1160px,90vw);margin:auto}header,.row,nav,.control,.logo,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:80px;border-bottom:1px solid #1126351c}.logo{font-size:22px;font-weight:700;letter-spacing:-.05em}.logo b{font-size:14px;font-weight:500;color:#687b86;letter-spacing:0;border-left:1px solid #bccbd3;padding-left:18px;margin-left:6px}
+header a,.link{color:#08665d;text-decoration:none;font-weight:600;font-size:14px}a:hover{text-decoration:underline}
+.intro{margin:44px 0 30px}.intro p{color:#576b78;margin:3px 0 0}h1{font-size:clamp(32px,4vw,52px);line-height:1.12;margin:0;letter-spacing:-.055em}h2{margin:0;font-size:21px;letter-spacing:-.03em}
+select{border:1px solid #ccd7de;background:white;border-radius:10px;padding:10px;color:inherit;font-weight:500}main{padding-bottom:86px}
+.grid{display:grid;grid-template-columns:minmax(0,2.16fr) minmax(295px,1fr);gap:20px}
+.panel{border-radius:22px;background:white;box-shadow:0 6px 18px #0a223604,0 0 0 1px #11263510;padding:30px;min-width:0}
+#weekly{background:#10293c;color:white;position:relative;isolation:isolate;overflow:hidden}
+#weekly:before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 80% 0,#16536966,transparent 65%);z-index:-1}
+.numbers{display:flex;gap:clamp(24px,5vw,70px)}.numbers label{font-size:14px;color:#bcd2de;display:block}.numbers b{font-size:clamp(29px,3.2vw,46px);letter-spacing:-.05em;line-height:1.25}
+.mono,.tick,.day span,.service strong,small{font-family:'Geist Mono',monospace;font-size:13px}
+#bars{margin:42px 0 0;height:270px;position:relative;display:flex;gap:1%;padding-left:35px}
+.tick{position:absolute;left:0;right:0;height:1px;line-height:1;color:#9cb8c8;font-size:12px;display:flex;align-items:center;z-index:-1}
+.tick:after{content:'';position:absolute;left:37px;right:0;border-top:1px dashed #ffffff21}
+.day{flex:1;display:flex;position:relative;justify-content:flex-end;align-items:center;flex-direction:column;gap:3px;padding:0;border-radius:9px}
+.day:hover,.day[aria-pressed=true]{background:#e1f6fd0e}
+.day i{display:block;width:min(66%,55px);background:#56ddbe;border-radius:3px;transition:height 300ms}
+.day .failed{background:repeating-linear-gradient(120deg,#ff9168 0 4px,#ffab86 4px 7px)}
+.day span{position:absolute;bottom:-30px;color:#bdd0da;font-size:12px}
+.day b{font-size:13px;font-variant-numeric:tabular-nums}
+.day[aria-pressed=true] span{color:#65f1d8;font-weight:700;border-bottom:2px solid}
+.legend{justify-content:flex-start;gap:22px;margin-top:58px;font-size:14px;color:#cfdee8}
+.legend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:#56ddbe}.legend span+span:before{background:#ff986f}
+#date{color:#517285;letter-spacing:.06em;font-size:12px;text-transform:uppercase}
+#detail h2{font-size:29px;margin:4px 0 22px}.service{border-top:1px solid #e6edf0;padding:18px 0}
+.service div{height:7px;background:#eff3f4;border-radius:8px;margin-top:12px;display:flex;overflow:hidden}.service i{background:#078977}.service i+i{background:#ff986f}
+#detail p{border-radius:12px;background:#ebf7f4;padding:13px 15px;margin:6px 0 0;color:#15584e;font-size:14px}
+.history{margin-top:20px;padding:22px 30px;gap:24px}.history p{margin:3px 0 0;color:#536d7d;font-size:15px}
+nav{padding:4px;background:#edf2f5;border-radius:10px;gap:3px}nav button{font-size:14px;padding:7px 14px;border-radius:7px;font-weight:600;white-space:nowrap}nav button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #12263521}.history a{white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:860px){.grid{grid-template-columns:1fr}.intro,.history{flex-wrap:wrap}.panel{padding:23px}.intro{margin:26px 0}.numbers{justify-content:space-between;gap:10px}.history{gap:12px}.logo b{display:none}}
+@media(max-width:490px){.panel{padding:18px}#bars{height:218px;padding-left:21px}.tick:after{left:21px}.tick,.day span{font-size:10px}.numbers label,.legend{font-size:12px}.numbers b{font-size:27px}header{height:62px}.history{align-items:flex-start;flex-direction:column}}
+</style></head>
+<body><header><div class="logo"><svg width="32" height="25" viewBox="0 0 32 24" fill="#057b70"><path d="M0 22 13 2h8L8 22zm11 0L23 4l4 6-8 12zm11 0 6-9 4 9z"/></svg>Bayview<b>Engineering</b></div><a data-demo="welcome">All demos ↗</a></header>
+<main>
+<div class="intro row"><div><h1>Deploys, last week</h1><p>Nov 30 – Dec 6, 2026 · US production · Sample data</p></div><select id="filter" aria-label="Service"><option value="-1">All services</option></select></div>
+<div class="grid"><section class="panel" id="weekly" aria-label="Weekly deploy chart">
+<div class="numbers" id="metrics"></div>
+<div id="bars"></div><div class="legend"><span>Successful</span><span id="key">Failed</span></div>
+</section>
+<section class="panel" id="detail" aria-live="polite"></section></div>
+<section class="row panel history"><div><h2 id="change">Version history</h2><p id="note"></p></div><nav aria-label="Compare versions"><button id="before">v1</button><button id="after">v2</button></nav></section>
+</main><script src="report.js"></script></body></html>

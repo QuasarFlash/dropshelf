@@ -1,24 +1,21 @@
-import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { login } from '../lib/auth'
 import { viewer } from '../lib/deploy'
 import { createDrop, deleteDropIfPresent } from '../lib/drops'
 import { control, dropURL } from '../lib/urls'
-import { runId, zipDir } from '../lib/zip'
+import { runId } from '../lib/zip'
 
 // Named for this run like every other slug the suite creates, so a board left behind by an
 // interrupted run is never the one a later run deploys over or asks its questions on.
 const slug = `e2e-${runId}-all-hands`
-// The demo folder is the fixture: one copy for the demo installer and this test.
-const demoDir = join(__dirname, '../../../demos/all-hands')
+// The starter includes example questions. Clearing stored records brings back these same totals.
+const sampleStats = '4 open · 2 answered · 31 votes'
 
 // The all-hands board is the platform's showcase: two members ask and vote live, names come from the
 // server, the ownership rule keeps a member off a colleague's question, an admin moderates, and a
-// wipe on the dashboard empties both tabs.
+// wipe on the dashboard clears their questions.
 test.describe.serial('the drop database', () => {
   test.afterAll(async ({ browser }) => { await deleteDropIfPresent(browser, slug) })
-
-  const deploy = (page: Page) => createDrop(page.request, slug, zipDir(demoDir), 'retention=1d')
 
   const card = (page: Page, text: string) => page.locator(`li[data-question="${text}"]`)
   // Each tab's own name comes from me(); the other tab can only show it through users().
@@ -29,7 +26,10 @@ test.describe.serial('the drop database', () => {
     const adminCtx = await browser.newContext()
     const admin = await adminCtx.newPage()
     await login(admin, 'admin@example.com')
-    await deploy(admin)
+    // Publish the same starter a member downloads from the gallery.
+    const starter = await admin.request.get(dropURL('demo-all-hands') + '/starter.zip')
+    expect(starter.ok()).toBe(true)
+    await createDrop(admin.request, slug, await starter.body(), 'retention=1d')
 
     const userCtx = await browser.newContext()
     const user = await userCtx.newPage()
@@ -39,7 +39,7 @@ test.describe.serial('the drop database', () => {
     await user.goto(dropURL(slug) + '/')
     for (const page of [admin, user]) {
       await expect(page.locator('#live')).toHaveAttribute('data-state', 'live')
-      await expect(page.getByRole('status')).toHaveText('0 open · 0 answered · 0 votes · 0 people')
+      await expect(page.getByRole('status')).toHaveText(sampleStats)
     }
     const adminName = await nameOf(admin)
     const userName = await nameOf(user)
@@ -48,7 +48,7 @@ test.describe.serial('the drop database', () => {
 
     const roadmap = 'What is on the roadmap for next quarter?'
     await admin.getByLabel('Your question').fill(roadmap)
-    await admin.getByRole('button', { name: 'Ask' }).click()
+    await admin.getByRole('button', { name: /Ask question/ }).click()
     // The asker's name on the other tab is the server's, looked up by createdBy.
     await expect(card(user, roadmap).locator('.asker .name')).toHaveText(adminName)
     await expect(card(admin, roadmap).locator('.asker .name')).toHaveText('You')
@@ -61,15 +61,16 @@ test.describe.serial('the drop database', () => {
       await expect(card(page, roadmap).locator('.voters .av')).toHaveCount(2)
     }
 
-    // A second question, with no votes: the first stays up next, on the Top tab of both.
+    // The two real questions follow the higher-scoring examples, in vote order.
     const parking = 'Can we get more bike parking?'
     await user.getByLabel('Your question').fill(parking)
-    await user.getByRole('button', { name: 'Ask' }).click()
+    await user.getByRole('button', { name: /Ask question/ }).click()
+    await expect(card(user, parking)).toBeVisible()
     for (const page of [admin, user]) {
       await page.getByRole('tab', { name: /Top/ }).click()
-      await expect(page.locator('#list li').first()).toHaveAttribute('data-question', roadmap)
-      await expect(page.locator('#list li.lead')).toHaveAttribute('data-question', roadmap)
-      await expect(page.getByRole('status')).toHaveText('2 open · 0 answered · 2 votes · 2 people')
+      await expect(page.locator('#list li').first()).toHaveClass(/\blead\b/)
+      await expect(page.locator('#list li').filter({ hasNotText: '· Sample' }).locator('.text')).toHaveText([roadmap, parking])
+      await expect(page.getByRole('status')).toHaveText('6 open · 2 answered · 33 votes')
     }
 
     // The member sees no moderation on a colleague's question, and the server refuses it anyway.
@@ -103,7 +104,7 @@ test.describe.serial('the drop database', () => {
     // The admin moderates; both tabs move the question to Answered.
     await card(admin, roadmap).getByRole('button', { name: 'Mark answered' }).click()
     for (const page of [admin, user]) {
-      await expect(page.getByRole('status')).toHaveText('1 open · 1 answered · 1 vote · 2 people')
+      await expect(page.getByRole('status')).toHaveText('5 open · 3 answered · 32 votes')
       await page.getByRole('tab', { name: /Answered/ }).click()
       await expect(card(page, roadmap)).toHaveAttribute('data-answered', 'true')
     }
@@ -133,7 +134,7 @@ test.describe.serial('the drop database', () => {
     // browser delays the timers of a page in the background, and the wait allows the full pause,
     // the list and slack for a slow runner (Firefox on a CI runner ran past fifteen seconds).
     await user.bringToFront()
-    await expect(user.getByRole('status')).toHaveText('0 open · 0 answered · 0 votes · 0 people', { timeout: 25_000 })
+    await expect(user.getByRole('status')).toHaveText(sampleStats, { timeout: 25_000 })
 
     // Clearing the last collection leaves nothing saved: the row says so and no longer opens.
     await admin.bringToFront()
@@ -177,7 +178,7 @@ test.describe.serial('the drop database', () => {
     await expect(page.locator('#live')).toHaveAttribute('data-state', 'live')
     const before = `Imported question ${Date.now()}?`
     await page.getByLabel('Your question').fill(before)
-    await page.getByRole('button', { name: 'Ask' }).click()
+    await page.getByRole('button', { name: /Ask question/ }).click()
     await expect(card(page, before)).toBeVisible()
 
     const list = await page.request.get(`/api/v1/drops/${slug}/db/questions/docs?where=${encodeURIComponent(`text:eq:${before}`)}`)

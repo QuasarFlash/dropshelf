@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>Pairing on TV · Bayview design review</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="review.css">
+<svg style="display:none" aria-hidden="true">
+<symbol id="crest" viewBox="0 0 36 26"><path fill="currentColor" d="M0 24 12 2h7L7 24zm11 0L23 2h7L18 24zm11 0 7-13 7 13z"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></symbol>
+</svg>
+<header><div class="brand"><svg aria-hidden="true"><use href="#crest"/></svg>Bayview</div><span class="sep">/</span> Design review
+  <span class="stage" id="connection">Connecting</span>
+</header>
+<main>
+  <h1>Pairing on TV</h1>
+  <p>Which screen is easier to read from the couch? Try both designs and vote for one.</p>
+  <div class="tools">
+    <div class="seg" role="group" aria-label="View">
+      <button data-view="both" aria-pressed="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M10 3v14"/></svg>Compare</button>
+      <button data-view="a" aria-pressed="false">A only</button>
+      <button data-view="b" aria-pressed="false">B only</button>
+    </div>
+    <div class="seg" role="group" aria-label="Preview a pairing state">
+      <button data-state="code" aria-pressed="true">Pairing</button>
+      <button data-state="expired" aria-pressed="false">Expired</button>
+      <button data-state="paired" aria-pressed="false">Paired</button>
+    </div>
+  </div>
+  <div class="screens" id="screens">
+    <section id="a">
+      <div class="tv sunset">
+        <div class="scene" aria-hidden="true"></div>
+        <div class="interface">
+          <div class="brand"><svg aria-hidden="true"><use href="#crest"/></svg>Bayview</div>
+          <div class="action">
+            <h2>Pair your TV</h2>
+            <span>Visit <b>bayview.example/tv</b><br>and enter the code below.</span>
+            <div class="code"> <i>7</i><i>2</i><i>4</i><i>8</i><i>5</i><i>3</i></div>
+            <div class="expiry" id="timer-a">Code expires in 10 minutes</div>
+          </div>
+        </div>
+      </div>
+      <div class="foot"><h3><span>A</span>Santa Cruz</h3><button class="vote" data-vote="a" disabled aria-pressed="false">Vote for A</button></div>
+      <div class="results"><span id="sum-a">0 votes</span><div><i></i></div></div>
+    </section>
+    <section id="b">
+      <div class="tv aurora">
+        <div class="scene" aria-hidden="true"></div>
+        <div class="interface">
+          <div class="brand"><svg aria-hidden="true"><use href="#crest"/></svg>Bayview</div>
+          <div class="action">
+            <h2>Go to <b>bayview.example/tv</b></h2>
+            <div class="code">724<span>853</span></div>
+            <div class="expiry" id="timer-b">Enter this code within 10 minutes</div>
+          </div>
+        </div>
+      </div>
+      <div class="foot"><h3><span>B</span>Alaska aurora</h3><button class="vote" data-vote="b" disabled aria-pressed="false">Vote for B</button></div>
+      <div class="results"><span id="sum-b">0 votes</span><div><i></i></div></div>
+    </section>
+  </div>
+  <div class="notes">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h4"/></svg>
+    <span>Open this drop in the dropshelf viewer to pin feedback to either design.</span>
+  </div>
+  <p role="status" id="message"></p>
+</main>
+<script src="scene.js"></script>
+<script src="review.js"></script>
+</html>

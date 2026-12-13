@@ -295,6 +295,29 @@ func TestCreateGeneratesSlugAndParsesRetention(t *testing.T) {
 	require.ErrorIs(t, err, slug.ErrReserved)
 }
 
+func TestDemoLinkRepairCannotPublishAcrossAnOwnershipTransfer(t *testing.T) {
+	e := newEnv(t, 4)
+	ctx := context.Background()
+	first, err := e.create(t, e.user, "demo-quiz", "30d", zfile{name: "index.html", body: "v1"})
+	require.NoError(t, err)
+	e.svc.Wait()
+	drop, err := e.st.Drops().Get(ctx, first.Drop.ID)
+	require.NoError(t, err)
+	release := e.blob.Hold("")
+	body, n := zipBody(t, zfile{name: "index.html", body: "v2"})
+	second, err := e.svc.Redeploy(ctx, drop, Request{Principal: e.user, Source: "demo", Base: first.Deploy.ID, Body: body, ContentLength: n})
+	require.NoError(t, err)
+	require.NoError(t, e.st.Drops().SetOwner(ctx, drop.ID, e.admin.UserID, e.now))
+	release()
+	e.svc.Wait()
+	got, err := e.st.Drops().Get(ctx, drop.ID)
+	require.NoError(t, err)
+	require.Equal(t, first.Deploy.ID, *got.CurrentDeployID)
+	dep, err := e.st.Deploys().Get(ctx, second.Deploy.ID)
+	require.NoError(t, err)
+	require.Equal(t, store.DeployFailed, dep.Status)
+}
+
 func TestRedeployFlipsPointerAndSupersedes(t *testing.T) {
 	e := newEnv(t, 4)
 	first, err := e.create(t, e.user, "re", "30d", zfile{name: "index.html", body: "v1"})

@@ -1,0 +1,168 @@
+[
+  {
+    "slug": "demo-all-hands",
+    "title": "All-hands Q&A",
+    "needsDB": true,
+    "shared": [
+      "qr.js",
+      "qr-license.txt"
+    ],
+    "guide": {
+      "tryit": "Open the audience view in another tab, then vote to see both views change.",
+      "prompt": "Build a live Q&A for our next all-hands. Include example questions, one vote per person per question, an answered archive and a full-screen presenter view with a QR code.",
+      "intro": "Each question is a document. Votes live in a separate collection keyed by member so someone can change their vote. The presenter and the audience subscribe to the same board.",
+      "sample": "const questions = dropshelf.db.collection('questions')\nawait questions.create({ text, answered: false })"
+    }
+  },
+  {
+    "slug": "demo-photo-wall",
+    "title": "Photo wall",
+    "needsDB": true,
+    "needsAssets": true,
+    "docs": [
+      {
+        "collection": "board",
+        "id": "title",
+        "data": {
+          "title": "Bayview · San Francisco, CA"
+        }
+      }
+    ],
+    "guide": {
+      "tryit": "Pin a photo, add a note or react to a colleague’s picture. Try a different month.",
+      "prompt": "Make a tactile team photo wall with a monthly corkboard, draggable photos, sticky notes, reactions and a slideshow. Use drop assets for uploads and sync the board live.",
+      "intro": "Photos are stored as assets. The board only needs an asset ID, a month and a position to place the picture. Reactions and changes to photo positions sync through the edits collection.",
+      "sample": "const photos = dropshelf.db.collection('photos')\nconst uploaded = await dropshelf.assets.upload(blob, { name })\nawait photos.create({\n  file: uploaded.id,\n  month: state.month, x, y, w, rot\n})"
+    }
+  },
+  {
+    "slug": "demo-signups",
+    "title": "Signups by channel",
+    "related": ["incident"],
+    "needsConnectors": true,
+    "guide": {
+      "tryit": "Select TV and compare the launch week with the previous week. Follow the Friday incident.",
+      "prompt": "Create an interactive signup dashboard with a date range, a comparison period and selectable channels. Ask which data source to use. Clearly separate sample incidents from the original data.",
+      "intro": "The site reads two named queries from the demo warehouse. The launch view simulates a campaign and a dip in the browser. Switch to Warehouse for the unchanged results."
+    }
+  },
+  {
+    "slug": "demo-issues",
+    "title": "Issues overview",
+    "related": ["incident", "signups"],
+    "needsTracker": true,
+    "guide": {
+      "tryit": "Explore the board, filter the issues by team and see who has the most work.",
+      "prompt": "Build a release overview for our issue tracker with a board, workload by team, progress and priority filters. Read the data through a dropshelf MCP connector.",
+      "intro": "These named MCP calls read the demo tracker. The TV launch sample is a separate set of fictional issues in the site."
+    }
+  },
+  {
+    "slug": "demo-quiz",
+    "title": "Team quiz",
+    "needsDB": true,
+    "shared": [
+      "qr.js",
+      "qr-license.txt",
+      "room.js"
+    ],
+    "guide": {
+      "tryit": "Start a round and join from another tab to watch the scoreboard update.",
+      "prompt": "Build a live team quiz with a host, a QR join link, question rounds and a synchronized leaderboard. Make it playable alone too.",
+      "intro": "Each game has a host. Each player stores a set of answers in their own record before the board shows the scores. This collection is readable by everyone with access to this demo.",
+      "sample": "const ballots = dropshelf.db.collection('roadtrip-answers')\nawait ballots.put(me.id, { game: gameID(), picks })"
+    }
+  },
+  {
+    "slug": "demo-map",
+    "title": "Architecture explorer",
+    "guide": {
+      "tryit": "Inspect the services behind TV pairing and follow a connection.",
+      "prompt": "Turn our service diagram into an interactive architecture explorer with dependency paths, service details and an example incident.",
+      "intro": "A local graph lists each service and the services it calls. Selecting a node looks up the incoming paths and highlights the affected route. The timeline switches between four snapshots.",
+      "sample": "s.incoming = services.filter(n => n.calls.includes(s.id))\nfunction affected(s) {\n  return tick === 1 && s === byId.pair\n}"
+    }
+  },
+  {
+    "slug": "demo-review",
+    "title": "Design review",
+    "needsDB": true,
+    "guide": {
+      "tryit": "Explore the TV pairing concepts. Open the drop page to pin your feedback.",
+      "prompt": "Design two alternatives for pairing a TV with a streaming account. Let the team compare them and vote for the one they prefer. Use stable element IDs for pinned change requests.",
+      "intro": "Each member has one document for their vote. In the viewer, you can pin a change request to the expiry text on the second design.",
+      "sample": "const votes = shelf.db.collection('votes')\nawait votes.put(me.id, { choice })\nvotes.sync({ onChange: update, onError: failure })"
+    }
+  },
+  {
+    "slug": "demo-incident",
+    "related": ["map", "issues", "signups", "review"],
+    "title": "Incident room",
+    "needsDB": true,
+    "guide": {
+      "tryit": "Replay the pairing outage, add a timeline note and work through recovery.",
+      "prompt": "Build an incident room for an on-call team with shared status, live timestamped updates, a recovery checklist and a service health replay for training.",
+      "intro": "Status changes, checklist updates and notes share one event stream. The replay uses a local clock, so you can scrub through the exercise independently.",
+      "sample": "const db = dropshelf.db.collection('response')\nawait db.create({ kind: 'note', message })"
+    }
+  },
+  {
+    "slug": "demo-lunch",
+    "title": "Lunch roulette",
+    "needsDB": true,
+    "shared": [
+      "room.js"
+    ],
+    "guide": {
+      "tryit": "Join the lunch draw, shuffle and see who you meet.",
+      "prompt": "Make a lunch roulette for a team. Let members opt in, randomly draw lunch partners and see the result together. Handle odd numbers gracefully.",
+      "intro": "Each member joins through a dated record. The same draw gives every participant the same matches. Demo guests fill the table until another member joins.",
+      "sample": "const guests = dropshelf.db.collection('guests')\nawait guests.put(me.id, { date: today, draw })"
+    }
+  },
+  {
+    "slug": "demo-year",
+    "title": "Year in review",
+    "guide": {
+      "tryit": "Scroll through a year at Bayview and explore the figures.",
+      "prompt": "Turn our year into an editorial, illustrated annual report with interactive charts and responsive scroll storytelling. Ask for our figures before publishing.",
+      "intro": "The artwork and film covers are drawn with SVG. A small JavaScript dataset drives the charts. Each month and each region is selectable without a server call.",
+      "sample": "b.onclick = () => selectMonth(i)\nregion.onclick = () => selectCountry(i)"
+    }
+  },
+  {
+    "slug": "demo-retro",
+    "title": "Team retrospective",
+    "needsDB": true,
+    "shared": [
+      "room.js"
+    ],
+    "guide": {
+      "tryit": "Add an idea, vote for a topic and turn it into an action.",
+      "prompt": "Build a live retrospective board with sticky notes, votes and follow-up actions. Start a fresh board for my team.",
+      "intro": "Notes and actions share a collection. The board stores each member’s choices in a second collection and counts the ballots as they arrive.",
+      "sample": "const ballots = dropshelf.db.collection('ballots')\nawait ballots.put(me.id, { keys: next })"
+    }
+  },
+  {
+    "slug": "demo-deploys",
+    "related": ["incident"],
+    "title": "Deploys, last week",
+    "guide": {
+      "tryit": "Switch between the sample versions to see how a change request affected the weekly report.",
+      "prompt": "Create an interactive weekly deployment report with successful and failed deploys by day and service. Use a stable chart selector so a reviewer can pin a change request.",
+      "intro": "In this example, a reviewer asks to see failed deploys too. The version buttons replay the change to the chart.",
+      "sample": "// Each day in report.js\nconst total = sum(data.flat())\nconst bad = sum(data.map(d => d[1]))"
+    }
+  },
+  {
+    "slug": "demo-welcome",
+    "title": "Welcome to dropshelf",
+    "guide": {
+      "tryit": "Follow Bayview’s launch week, try a demo, or use a starter to build your own.",
+      "prompt": "Build a responsive gallery for our internal tools with a guided tour, search, progress saved on this device and preview images of each site.",
+      "intro": "The page reads your name from dropshelf. Tour progress stays in this browser. The gallery uses snapshots of the available demos.",
+      "sample": "const me = await dropshelf.me()\nconst first = me.name.split(' ')[0]"
+    }
+  }
+]

@@ -42,7 +42,7 @@ function from(data: unknown, { source = frame.contentWindow, origin = DROP }: { 
 test('available becomes true on od:ready and false after 2 seconds of silence', () => {
   const r = bridge()
   expect(r.result.current.available).toBeNull()
-  expect(sent).toContainEqual({ type: 'od:hello', groups: true })
+  expect(sent).toContainEqual(expect.objectContaining({ type: 'od:hello', groups: true }))
   act(() => vi.advanceTimersByTime(750))
   expect(sent.filter((m) => (m as { type: string }).type === 'od:hello').length).toBeGreaterThanOrEqual(3)
   from({ type: 'od:ready', path: '/', width: 900, height: 2000 })
@@ -61,6 +61,57 @@ test('a disabled bridge is unavailable and says nothing', () => {
   const r = bridge(false)
   expect(r.result.current.available).toBe(false)
   expect(sent).toEqual([])
+})
+
+test('a viewer without user activation support leaves drop links to the frame', () => {
+  vi.stubGlobal('navigator', {})
+  try {
+    const r = bridge()
+    expect(sent).toEqual([{ type: 'od:hello', groups: true, dropLinks: false }])
+    const open = vi.fn()
+    r.result.current.onOpenDrop(open)
+    frame.focus()
+    from({ type: 'od:ready', path: '/' })
+    from({ type: 'od:open-drop', slug: 'team-quiz' })
+    expect(open).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a drop link requires a gesture in the current live frame and a plain slug', () => {
+  const open = vi.fn()
+  const request = { type: 'od:open-drop', slug: 'team-quiz' }
+  const gesture = { isActive: false }
+  vi.stubGlobal('navigator', { userActivation: gesture })
+  try {
+    const r = bridge()
+    expect(sent).toEqual([{ type: 'od:hello', groups: true, dropLinks: true }])
+    gesture.isActive = true
+    r.result.current.onOpenDrop(open)
+    frame.focus()
+    from(request)
+    from({ type: 'od:ready', path: '/' })
+    from(request, { origin: 'https://other.drop.example.com' })
+    from(request, { source: window })
+    for (const slug of [null, 3, {}, '', '../admin', 'quiz#delete', 'quiz?x', 'https://example.com', 'a--b', 'a'.repeat(54)]) {
+      from({ ...request, slug })
+    }
+    gesture.isActive = false
+    from(request)
+    gesture.isActive = true
+    frame.blur()
+    from(request)
+    expect(open).not.toHaveBeenCalled()
+    frame.focus()
+    from(request)
+    expect(open.mock.calls).toEqual([['team-quiz']])
+    r.rerender({ on: false })
+    from(request)
+    expect(open).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('grouping requires an explicit acknowledgement from the script on each load', () => {
@@ -210,7 +261,7 @@ test('a reload re-runs the handshake and sends the mode and pins again', () => {
   sent = []
   act(() => r.result.current.onFrameLoad())
   expect(r.result.current.available).toBeNull()
-  expect(sent).toEqual([{ type: 'od:hello', groups: true }])
+  expect(sent).toEqual([expect.objectContaining({ type: 'od:hello', groups: true })])
   from({ type: 'od:ready', path: '/', width: 900, height: 2000 })
   expect(r.result.current.available).toBe(true)
   expect(sent.slice(1)).toEqual([

@@ -1,0 +1,12 @@
+@font-face {
+  font-family: 'Instrument Sans';
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(./instrument.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Geist Mono';
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(./geist.woff2) format('woff2');
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>TV architecture · Bayview</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="map.css">
+<header>
+  <a href="#" id="home" aria-label="Reset map"><svg viewBox="0 0 36 26" width="28" fill="currentColor" aria-hidden="true"><path d="M0 24 12 2h7L7 24zm11 0L23 2h7L18 24zm11 0 7-13 7 13z"/></svg> Bayview</a>
+  <span>/</span>Architecture explorer
+  <small>SIMULATION</small>
+</header>
+<main>
+  <div class="heading">
+    <div><h1>TV services</h1><p>Explore the connections behind TV pairing during the incident on Friday, December 4, 2026.</p></div>
+    <div class="routes" role="group" aria-label="Request path">
+      <button data-journey="all" aria-pressed="true">All paths</button>
+      <button data-journey="pair" aria-pressed="false">Pair TV</button>
+      <button data-journey="play" aria-pressed="false">Play film</button>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="canvas">
+      <div class="caption"><span>Clients</span><span>Gateway</span><span>Services</span><span>Data</span></div>
+      <div id="network" aria-label="Service map" role="group">
+        <svg id="lines" width="100%" height="100%" aria-hidden="true"><defs>
+          <marker id="direction" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M2 1 6 4 2 7" fill="none" stroke="#c6f8ec" stroke-width="1.2"/>
+          </marker>
+        </defs><g id="links"></g></svg>
+      </div>
+      <div class="legend"><span>Healthy</span><span class="warn">Degraded</span><span class="selected">Selected</span></div>
+    </div>
+    <aside aria-label="Service details">
+      <div id="detail"></div>
+      <div id="depends"></div>
+    </aside>
+  </div>
+  <section class="replay" aria-label="Incident replay">
+    <div class="transport">
+      <button id="play" aria-label="Replay incident" title="Replay incident"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" fill="currentColor"><path d="M6 3v18l15-9z"/></svg></button>
+      <div><h2>Incident replay</h2><small>San Francisco, CA · PT</small></div>
+    </div>
+    <div id="times" role="group" aria-label="Incident stages"></div>
+    <p id="event" aria-live="polite"></p>
+  </section>
+</main>
+<script src="map.js"></script>
+</html>

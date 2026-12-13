@@ -259,9 +259,9 @@ the new expiry date in **Admin > Drops**. The event log has an `admin.force_dele
 
 ## Remove the demo drops
 
-An install with `demo.install: true` comes with demo drops: `demo-welcome`, and `demo-all-hands`,
-`demo-photo-wall`, `demo-signups` and `demo-issues` when their features are on. A disabled system user,
-`demo@dropshelf.invalid`, owns them, and they are public drops kept Forever.
+With `demo.install: true`, the chart installs the [demo gallery and example drops](/docs/self-host/install/helm#install-the-demo-drops).
+Look for public drops with the prefix `demo-` that belong to the disabled system user
+`demo@dropshelf.invalid`.
 
 To remove one, delete it from its page in the dashboard, or run `rm` with its name:
 
@@ -269,7 +269,9 @@ To remove one, delete it from its page in the dashboard, or run `rm` with its na
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server rm demo-welcome --yes
 ```
 
-An upgrade does not bring a removed demo back. To reinstall the demos that are missing, run:
+Upgrades leave existing demos alone. To restore missing demos, including deleted ones,
+and repair links between them, run the following command in a server pod.
+It skips transferred drops and versions published by members.
 
 ```bash
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server demo install --again

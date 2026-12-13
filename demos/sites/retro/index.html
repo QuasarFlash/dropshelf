@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>Sprint 24 retro · Bayview</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./board.css">
+<script type="module" src="./board.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo"><svg aria-hidden="true" viewBox="0 0 40 40" width="36" height="36"><rect fill="#94d7c2" x="1" y="9" width="23" height="26" rx="3" transform="rotate(-10 12 24)"/><path fill="#f19678" d="M12 3h24v22l-6 6H12z" transform="rotate(9 25 15)"/><path d="m18 16 4 4 8-9" stroke="#332824" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Bayview <span>/</span> Product team</div>
+  <div class="tools">
+    <button id="export" title="Download meeting notes" aria-label="Download meeting notes"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></svg><span>Export notes</span></button>
+    <button class="solid" id="tasks" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none"><path d="m4 7 2.5 2.5L11 5m-7 11 2.5 2.5L11 14m3-7h7m-7 9h7"/></svg>Actions<span id="count"></span></button>
+  </div>
+</header>
+<main>
+  <div class="intro">
+    <div class="heading">
+      <div class="kicker"><span id="status">Connecting</span><span id="stats"></span></div>
+      <h1>Sprint 24 <em>retro<svg viewBox="0 0 180 23" preserveAspectRatio="none" aria-hidden="true"><path d="M3 16Q61-2 172 6 106 6 41 19" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke="#fa8659"/></svg></em><img src="spark.svg" alt=""></h1>
+      <p>How did the streaming launch go? What should we try next sprint?</p>
+    </div>
+    <div class="prefs">
+      <div id="votes"><span id="dots"></span><span id="balance">3 votes left</span></div>
+      <select aria-label="Sort notes" id="sort">
+        <option value="recent">Newest first</option><option value="top">Most votes</option>
+      </select>
+    </div>
+  </div>
+  <div id="board">
+    <section class="lane coast">
+      <div class="lane-head"><img alt="" src="sun.svg"><h2>Went well</h2><span id="n0"></span><button aria-label="Add note to Went well">+</button></div>
+      <div class="pile" id="lane0"></div>
+    </section>
+    <section class="lane coral">
+      <div class="lane-head"><img alt="" src="tangle.svg"><h2>Friction</h2><span id="n1"></span><button aria-label="Add note to Friction">+</button></div>
+      <div class="pile" id="lane1"></div>
+    </section>
+    <section class="lane lemon">
+      <div class="lane-head"><img alt="" src="rocket.svg"><h2>Try next</h2><span id="n2"></span><button aria-label="Add note to Try next">+</button></div>
+      <div class="pile" id="lane2"></div>
+    </section>
+  </div>
+  <footer>Sample notes and votes from the Bayview team. Your changes sync with everyone on this board.</footer>
+</main>
+<dialog id="edit">
+  <form id="editor">
+    <div class="dialog-head"><h2 id="editor-title">Add a note</h2><button class="close" type="button" aria-label="Close">×</button></div>
+    <label id="lane-label">Column<select id="lane"><option>Went well</option><option>Friction</option><option>Try next</option></select></label>
+    <label id="note-label" for="text">Your note</label>
+    <textarea id="text" placeholder="One idea per note…" maxlength="240" rows="4" required></textarea>
+    <div id="owner"></div>
+    <div class="dialog-foot">
+      <button id="remove" type="button" hidden>Delete</button>
+      <button id="save" type="submit" class="solid">Add note</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="actions" aria-labelledby="action-title">
+  <div class="dialog-head"><h2 id="action-title">Next sprint</h2><button class="close" aria-label="Close">×</button></div>
+  <p id="progress"></p>
+  <div id="list"></div>
+  <button id="create" class="solid">+ Add action</button>
+</dialog>
+<p role="alert" id="message" hidden></p>
+</body></html>

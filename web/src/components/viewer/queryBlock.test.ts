@@ -3,7 +3,7 @@ import { queryBlock } from './queryBlock'
 
 const file = `# the drop's queries
 queries:
-  signups_by_day:                     # demos/demo-signups
+  signups_by_day:                     # demos/sites/signups
     source: demo-warehouse
     sql: |
       SELECT day, sum(signups) AS signups
@@ -20,7 +20,7 @@ other: true
 `
 
 test('cuts a query’s own block, blank lines inside it kept, its indent taken off', () => {
-  expect(queryBlock(file, 'signups_by_day')).toBe(`signups_by_day:                     # demos/demo-signups
+  expect(queryBlock(file, 'signups_by_day')).toBe(`signups_by_day:                     # demos/sites/signups
   source: demo-warehouse
   sql: |
     SELECT day, sum(signups) AS signups

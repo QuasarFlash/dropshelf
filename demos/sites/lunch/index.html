@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>Lunch roulette · Bayview lunch club</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./lunch.css">
+<script type="module" src="./lunch.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 42 42" width="38"><circle cx="21" cy="21" r="20" fill="currentColor"/><g stroke="#fffbea" stroke-width="2.3" stroke-linecap="round" fill="none"><path d="M12 10v7a4 4 0 0 0 8 0v-7M16 10v22M28 32V10q-5 2-4 12h4"/></g></svg>Bayview lunch club</div>
+  <span id="date"></span>
+</header>
+<main>
+  <section class="left">
+    <div id="wheel" aria-label="Lunch draw">
+      <div id="plate"></div>
+      <div class="pin"><svg viewBox="0 0 82 90" aria-hidden="true"><path d="M7 26q0-23 34-23t34 23Q72 40 41 84 10 40 7 26Z" fill="#f35037" stroke="#411e15" stroke-width="4"/><circle cx="41" cy="29" r="11" fill="#fffbe9" stroke="#411e15" stroke-width="4"/></svg></div>
+      <div class="stamp"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M20 57q26 42 60 0" stroke="#173b31" stroke-width="6" fill="none" stroke-linecap="round"/><ellipse cx="36" cy="37" rx="4" ry="10" fill="#173b31"/><ellipse cx="64" cy="37" rx="4" ry="10" fill="#173b31"/></svg></div>
+    </div>
+    <div class="small" id="pool">Laying the table…</div>
+  </section>
+  <section class="right">
+    <div class="kicker">San Francisco, CA</div>
+    <h1>Lunch <em>roulette</em></h1>
+    <p class="lede">Meet someone new over lunch. One spin pairs everyone at the table.</p>
+    <div class="ticket">
+      <div class="receipt"><strong>BAYVIEW / SF</strong><span>12:30 PM PT</span></div>
+      <div id="order" role="status"></div>
+      <button id="spin" disabled><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M3 9a9 9 0 1 1 0 6M3 3v6h6"/></svg><span id="spin-label">Join and spin</span></button>
+      <div class="links">
+        <button id="join" disabled>Join without spinning</button>
+        <button id="list">See the table</button>
+      </div>
+    </div>
+    <div id="info"></div>
+  </section>
+</main>
+<dialog id="guestlist">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2>At the table</h2>
+  <p class="summary" id="summary"></p><div id="guestrows"></div>
+</dialog>
+<p role="alert" id="message" hidden></p>
+</body></html>

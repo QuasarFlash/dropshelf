@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>Incident room · TV pairing</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="incident.css"></head>
+<body>
+<header><div class="line"><svg width="30" height="24" viewBox="0 0 32 24" fill="#74e7c2"><path d="M0 22 13 2h8L8 22zm11 0L23 4l4 6-8 12zm11 0 6-9 4 9z"/></svg><b>Bayview</b><span class="sub">Incident room</span></div><div class="line"><span id="live">Connecting</span><a data-demo="welcome">All demos ↗</a></div></header>
+<main>
+<div class="head"><div><small class="meta"><strong>SEV 2</strong> INC-042 &nbsp; / &nbsp; FRI, DEC 4 &nbsp; / &nbsp; EXERCISE</small><h1>TV pairing timeouts</h1><p>US viewers have only 60 seconds to link a TV. The screen promises ten minutes.</p></div>
+<button class="replay" id="replay">▶ &nbsp; Replay incident</button>
+</div>
+<div class="grid">
+<section class="panel signals">
+<div class="line between"><h2>Pairing failures</h2><small>SIMULATION · PT</small></div>
+<div class="line"><b id="rate"></b><span id="period"></span></div>
+<svg id="trace" viewBox="0 0 670 145" preserveAspectRatio="none" role="img" aria-label="Simulated pairing failures over time"></svg>
+<div id="stages" class="line between"></div>
+<p id="caption"></p>
+</section>
+<section class="panel response">
+<div class="line between"><h2>Response</h2><span id="state">Investigating</span></div>
+<p class="lead">Work through the checklist with your team. Replay only changes your chart.</p>
+<div id="actions"></div><div class="line between"><small id="count"></small><button id="advance">Start monitoring</button></div>
+</section>
+<section class="panel log">
+<div class="line between"><h2>Timeline</h2><small id="clock">LATEST FIRST · PT</small></div>
+<form id="entry"><input id="message" autocomplete="off" placeholder="Add a shared update…" aria-label="Shared update" maxlength="350" required><button>Post update</button></form>
+<div role="status" id="error"></div><ol id="feed"></ol>
+</section>
+<section class="resources"><h2>Related drops</h2>
+<a data-demo="map"><em>01</em> Trace the pairing request <span>↗</span></a>
+<a data-demo="issues"><em>02</em> Check release issues <span>↗</span></a>
+<a data-demo="signups"><em>03</em> See the impact on signups <span>↗</span></a>
+<a data-demo="review"><em>04</em> Review the pairing screen <span>↗</span></a>
+</section>
+</div>
+</main><script src="incident.js" type="module"></script></body></html>

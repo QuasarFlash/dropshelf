@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Anchor } from '../../api/types'
+import { slugShape } from '../../lib/slug'
 import { MAX_SPOTS, placement, type Placement, type Spot } from './pinSpots'
 
 export type { Anchor }
@@ -43,6 +44,7 @@ export type PinBridge = {
   onPress: (fn: (() => void) | null) => void
   /** The frame moved to another page of the drop without loading again. */
   onNavigated: (fn: (() => void) | null) => void
+  onOpenDrop: (fn: ((slug: string) => void) | null) => void
   onKey: (fn: ((key: PinKey) => void) | null) => void
   /** The frame's onLoad: every load, a reload or a move to another page, starts the handshake again. */
   onFrameLoad: () => void
@@ -95,7 +97,8 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
     key: ((k: PinKey) => void) | null
     press: (() => void) | null
     navigated: (() => void) | null
-  }>({ picked: null, clicked: null, key: null, press: null, navigated: null })
+    openDrop: ((slug: string) => void) | null
+  }>({ picked: null, clicked: null, key: null, press: null, navigated: null, openDrop: null })
   const ready = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -139,7 +142,8 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
         setAvailable(false)
         return
       }
-      send({ type: 'od:hello', groups: true })
+      // Without a way to check the gesture, let the frame open links in a new tab.
+      send({ type: 'od:hello', groups: true, dropLinks: typeof navigator.userActivation?.isActive === 'boolean' })
       timer.current = setTimeout(hello, Math.min(HELLO_EVERY, GIVE_UP_AFTER - (Date.now() - t0)))
     }
     hello()
@@ -166,6 +170,12 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
           if (pinPage.current.origin !== origin || pinPage.current.path !== d.path) pins.current = []
           if (mode.current) send({ type: 'od:mode', on: true })
           if (pins.current.length) send({ type: 'od:pins', pins: pins.current })
+          break
+        case 'od:open-drop':
+          // A drop can send its own messages. Accept only a slug from the focused, live
+          // frame during a user gesture. The viewer chooses the route and checks access.
+          if (!ready.current || document.activeElement !== frame.current || !navigator.userActivation?.isActive) break
+          if (typeof d.slug === 'string' && slugShape(d.slug) === 'ok') handlers.current.openDrop?.(d.slug)
           break
         case 'od:navigated':
           if (typeof d.path === 'string') {
@@ -299,11 +309,12 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
   const onClicked = useCallback((fn: ((id: string, key: boolean) => void) | null) => void (handlers.current.clicked = fn), [])
   const onPress = useCallback((fn: (() => void) | null) => void (handlers.current.press = fn), [])
   const onNavigated = useCallback((fn: (() => void) | null) => void (handlers.current.navigated = fn), [])
+  const onOpenDrop = useCallback((fn: ((slug: string) => void) | null) => void (handlers.current.openDrop = fn), [])
   const onKey = useCallback((fn: ((k: PinKey) => void) | null) => void (handlers.current.key = fn), [])
 
   const available = settledFor === '' ? false : settled.value
   const groups = available === true && settled.groups
-  return { available, groups, path, located, draftTexts, hovered, tracked, setMode, setPins, focus, highlight, track, refocus, onPicked, onClicked, onPress, onNavigated, onKey, onFrameLoad }
+  return { available, groups, path, located, draftTexts, hovered, tracked, setMode, setPins, focus, highlight, track, refocus, onPicked, onClicked, onPress, onNavigated, onOpenDrop, onKey, onFrameLoad }
 }
 
 /** A page can supply one pick at a time. Only the viewer builds a group. The API checks the limits too. */

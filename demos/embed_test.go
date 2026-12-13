@@ -3,6 +3,8 @@ package demos
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
+	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
@@ -10,136 +12,177 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Every demo is a valid drop name with the demo- prefix, and zips with index.html at the top, which
-// is the shape POST /api/v1/drops takes (design section 12).
-func TestEveryDemoZipsWithIndexAtTheTop(t *testing.T) {
-	slugRe := regexp.MustCompile(`^demo-[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
-	require.Len(t, All, 5)
-	require.Equal(t, "demo-issues", All[4].Slug)
-	require.True(t, All[4].NeedsTracker)
-	require.False(t, All[4].NeedsConnectors, "the issues demo needs no warehouse")
-	require.Equal(t, "demo-signups", All[3].Slug)
-	require.True(t, All[3].NeedsConnectors)
-	require.False(t, All[3].NeedsDB)
-	require.Equal(t, "demo-welcome", All[0].Slug)
-	require.False(t, All[0].NeedsDB)
-	require.Equal(t, "demo-all-hands", All[1].Slug)
-	require.True(t, All[1].NeedsDB)
-	require.Equal(t, "demo-photo-wall", All[2].Slug)
-	require.True(t, All[2].NeedsDB)
-	require.True(t, All[2].NeedsAssets)
+func unpack(t *testing.T, b []byte) *zip.Reader {
+	t.Helper()
+	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	require.NoError(t, err)
+	return z
+}
+
+func read(t *testing.T, site fs.FS, name string) string {
+	t.Helper()
+	b, err := fs.ReadFile(site, name)
+	require.NoError(t, err)
+	return string(b)
+}
+
+func TestCatalogueAndStarters(t *testing.T) {
+	links := Links{Dashboard: "https://drop.example.com", Sites: make(map[string]string)}
+	slug := regexp.MustCompile(`^demo-[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
+	crossLink := regexp.MustCompile(`\bdata-demo\s*=\s*["']([^"']+)["']`)
 	for _, d := range All {
-		require.Regexp(t, slugRe, d.Slug)
+		require.Regexp(t, slug, d.Slug)
 		require.NotContains(t, d.Slug, "--")
 		require.LessOrEqual(t, len(d.Slug), 53)
-		b, err := Zip(d)
-		require.NoError(t, err, d.Slug)
-		zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-		require.NoError(t, err)
-		names := map[string]bool{}
-		for _, f := range zr.File {
-			names[f.Name] = true
-			require.False(t, f.FileInfo().IsDir(), "no directory entries: %s", f.Name)
+		require.NotContains(t, links.Sites, d.ID())
+		links.Sites[d.ID()] = "https://" + d.Slug + ".drop.example.com"
+	}
+	require.Len(t, links.Sites, 13)
+	require.Equal(t, "demo-welcome", All[len(All)-1].Slug)
+	for _, d := range All {
+		t.Run(d.Slug, func(t *testing.T) {
+			require.NotEmpty(t, d.Title)
+			require.NotEmpty(t, d.Guide.Prompt)
+			require.NotEmpty(t, d.Guide.TryIt)
+			require.NotEmpty(t, d.Guide.Intro)
+			b, err := Zip(d, links)
+			require.NoError(t, err)
+			again, err := Zip(d, links)
+			require.NoError(t, err)
+			require.True(t, bytes.Equal(b, again), "the archive must be reproducible")
+			z := unpack(t, b)
+			require.Contains(t, read(t, z, "index.html"), "./shelf.js")
+			require.Contains(t, read(t, z, "shelf.js"), d.Guide.TryIt)
+
+			starter := unpack(t, []byte(read(t, z, "starter.zip")))
+			page := read(t, starter, "index.html")
+			require.NotContains(t, page, "./shelf.js")
+			require.Contains(t, page, "links.js")
+			script := read(t, starter, "links.js")
+			require.Contains(t, script, links.Dashboard)
+			// Check the HTML before links.js removes any undeclared destinations.
+			for _, match := range crossLink.FindAllStringSubmatch(page, -1) {
+				id := match[1]
+				require.Contains(t, links.Sites, id)
+				require.Contains(t, script, links.Sites[id], "missing destination for %s", match[0])
+			}
+			for _, id := range d.Related {
+				require.Contains(t, links.Sites, id)
+				require.Contains(t, script, links.Sites[id])
+			}
+			for _, f := range z.File {
+				require.False(t, f.FileInfo().IsDir(), f.Name)
+				if strings.HasSuffix(f.Name, ".js") || strings.HasSuffix(f.Name, ".html") {
+					source := read(t, z, f.Name)
+					require.NotContains(t, source, "studio-")
+					require.NotContains(t, source, "localhost:8080")
+				}
+			}
+			for _, name := range []string{"starter.zip", "shelf.js"} {
+				_, err := starter.Open(name)
+				require.ErrorIs(t, err, fs.ErrNotExist)
+			}
+			for _, name := range append([]string{"fonts.txt", "fonts.css", "geist.woff2", "instrument.woff2"}, d.Shared...) {
+				require.NotEmpty(t, read(t, starter, name))
+			}
+			if d.ID() == "welcome" {
+				var prompts map[string]string
+				require.NoError(t, json.Unmarshal([]byte(read(t, starter, "prompts.json")), &prompts))
+				require.Len(t, prompts, len(All)-1)
+				for id := range prompts {
+					require.NotEmpty(t, read(t, starter, id+".webp"))
+				}
+			}
+			if d.NeedsConnectors || d.NeedsTracker {
+				queries := read(t, starter, "_dropshelf/queries.yaml")
+				require.Equal(t, queries, read(t, z, "_dropshelf/queries.yaml"))
+				if d.NeedsTracker {
+					require.Contains(t, queries, "source: demo-tracker")
+					require.Contains(t, queries, "tool: list_issues")
+					require.Contains(t, queries, "tool: issue_summary")
+				} else {
+					require.Contains(t, queries, "source: demo-warehouse")
+				}
+			}
+		})
+	}
+}
+
+func TestGeneratedFromLinksMatchesWhatChangesInWelcome(t *testing.T) {
+	welcome := All[len(All)-1]
+	links := Links{Dashboard: "https://drop.example.com", Sites: map[string]string{}}
+	before, err := Build(welcome, links)
+	require.NoError(t, err)
+	links.Sites["issues"] = "https://demo-issues.drop.example.com"
+	after, err := Build(welcome, links)
+	require.NoError(t, err)
+	require.Len(t, after, len(before))
+	for name, data := range before {
+		require.Contains(t, after, name)
+		require.Equal(t, !bytes.Equal(data, after[name]), GeneratedFromLinks(name), name)
+	}
+}
+
+func TestWelcomeOnlyOffersAvailableDemos(t *testing.T) {
+	links := Links{Dashboard: "https://example.com", Sites: map[string]string{
+		"map": "https://demo-map.drop.example.com", "welcome": "https://demo-welcome.drop.example.com",
+	}}
+	welcome := All[len(All)-1]
+	b, err := Zip(welcome, links)
+	require.NoError(t, err)
+	z := unpack(t, b)
+	var prompts map[string]string
+	require.NoError(t, json.Unmarshal([]byte(read(t, z, "prompts.json")), &prompts))
+	require.Len(t, prompts, 1)
+	require.NotEmpty(t, prompts["map"])
+	require.NotContains(t, read(t, z, "links.js"), "demo-issues")
+	page := read(t, z, "welcome.js")
+	require.Contains(t, page, ".me()")
+	require.NotContains(t, page, "dropshelf.db")
+}
+
+func TestDemoRequirements(t *testing.T) {
+	var db, assets, warehouse, tracker []string
+	for _, d := range All {
+		if d.NeedsDB {
+			db = append(db, d.ID())
 		}
-		require.True(t, names["index.html"], "%s: index.html at the top, got %v", d.Slug, names)
-	}
-}
-
-// The welcome page uses only what the platform base offers: me, and nothing under /_dropshelf/db/.
-func TestTheWelcomeDemoNeedsOnlyTheBase(t *testing.T) {
-	b, err := files.ReadFile("welcome/index.html")
-	require.NoError(t, err)
-	require.Contains(t, string(b), "dropshelf.me()")
-	require.NotContains(t, string(b), "/_dropshelf/db")
-	require.NotContains(t, string(b), "innerHTML")
-}
-
-// The Q&A board puts every name and every question into the page as text, and stores no name in a
-// document: names come from users(), looked up by createdBy.
-func TestTheQADemoWritesOnlyText(t *testing.T) {
-	b, err := files.ReadFile("all-hands/index.html")
-	require.NoError(t, err)
-	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "srcdoc", "createContextualFragment"} {
-		require.NotContains(t, string(b), sink)
-	}
-	require.Contains(t, string(b), "dropshelf.users(")
-	// A ballot lives under the member's own id, which the server reserves for that member.
-	require.Contains(t, string(b), "upvotes.put(me.id,")
-}
-
-// The photo wall puts every name and caption into the page as text, stores no name in a document,
-// and ships its seed photos beside the page.
-func TestThePhotoWallWritesOnlyText(t *testing.T) {
-	b, err := files.ReadFile("photo-wall/index.html")
-	require.NoError(t, err)
-	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "srcdoc", "createContextualFragment"} {
-		require.NotContains(t, string(b), sink)
-	}
-	require.Contains(t, string(b), "dropshelf.users(")
-	require.Contains(t, string(b), "dropshelf.assets.upload(")
-	zb, err := Zip(All[2])
-	require.NoError(t, err)
-	zr, err := zip.NewReader(bytes.NewReader(zb), int64(len(zb)))
-	require.NoError(t, err)
-	seeds := 0
-	for _, f := range zr.File {
-		if strings.HasPrefix(f.Name, "seed/") && strings.HasSuffix(f.Name, ".jpg") {
-			seeds++
+		if d.NeedsAssets {
+			assets = append(assets, d.ID())
+		}
+		if d.NeedsConnectors {
+			warehouse = append(warehouse, d.ID())
+		}
+		if d.NeedsTracker {
+			tracker = append(tracker, d.ID())
 		}
 	}
-	require.Equal(t, 12, seeds)
+	require.ElementsMatch(t, []string{"all-hands", "photo-wall", "quiz", "review", "incident", "lunch", "retro"}, db)
+	require.Equal(t, []string{"photo-wall"}, assets)
+	require.Equal(t, []string{"signups"}, warehouse)
+	require.Equal(t, []string{"issues"}, tracker)
 }
 
-// The signups demo ships its queries file, which a plain embed pattern would leave out, and puts every
-// value into the page as text.
-func TestTheSignupsDemoCarriesItsQueries(t *testing.T) {
-	b, err := Zip(All[3])
-	require.NoError(t, err)
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	require.NoError(t, err)
-	names := map[string]bool{}
-	for _, f := range zr.File {
-		names[f.Name] = true
-	}
-	require.True(t, names["_dropshelf/queries.yaml"], "got %v", names)
-	page, err := files.ReadFile("demo-signups/index.html")
-	require.NoError(t, err)
-	require.Contains(t, string(page), "dropshelf.connect(")
-	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
-		require.NotContains(t, string(page), sink)
-	}
-	q, err := files.ReadFile("demo-signups/_dropshelf/queries.yaml")
-	require.NoError(t, err)
-	require.Contains(t, string(q), "source: demo-warehouse")
-}
-
-// The issues demo carries its tool calls on the demo tracker, and its page builds every node with
-// the DOM, never by parsing HTML from the answer.
-func TestTheIssuesDemoCallsTheTracker(t *testing.T) {
-	var d Demo
-	for _, x := range All {
-		if x.Slug == "demo-issues" {
-			d = x
+// Member names, questions, captions and MCP answers must be written as text.
+func TestVisitorDataAsText(t *testing.T) {
+	for _, path := range []string{"all-hands/index.html", "photo-wall/index.html", "issues/desk.js"} {
+		page := read(t, files, "sites/"+path)
+		for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "srcdoc", "createContextualFragment"} {
+			require.NotContains(t, page, sink, path)
 		}
 	}
-	b, err := Zip(d)
-	require.NoError(t, err)
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
-	require.NoError(t, err)
-	names := map[string]bool{}
-	for _, f := range zr.File {
-		names[f.Name] = true
+	qa := read(t, files, "sites/all-hands/index.html")
+	require.Contains(t, qa, "dropshelf.users(")
+	require.Contains(t, qa, "upvotes.put(me.id,")
+	wall := read(t, files, "sites/photo-wall/index.html")
+	require.Contains(t, wall, "dropshelf.users(")
+	require.Contains(t, wall, "dropshelf.assets.upload(")
+	for _, collection := range []string{"board", "photos", "notes", "edits"} {
+		require.Contains(t, wall, "dropshelf.db.collection('"+collection+"')")
 	}
-	require.True(t, names["_dropshelf/queries.yaml"], "got %v", names)
-	page, err := files.ReadFile("demo-issues/index.html")
+	seeds, err := fs.Glob(files, "sites/photo-wall/seed/*.jpg")
 	require.NoError(t, err)
-	require.Contains(t, string(page), "dropshelf.connect('demo-tracker')")
-	for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"} {
-		require.NotContains(t, string(page), sink)
-	}
-	q, err := files.ReadFile("demo-issues/_dropshelf/queries.yaml")
-	require.NoError(t, err)
-	require.Contains(t, string(q), "source: demo-tracker")
-	require.Contains(t, string(q), "tool: list_issues")
-	require.Contains(t, string(q), "tool: issue_summary")
+	require.Len(t, seeds, 12)
+	require.Contains(t, read(t, files, "sites/issues/desk.js"), "dropshelf.connect('demo-tracker')")
+	require.Contains(t, read(t, files, "sites/signups/growth.js"), "dropshelf.connect('demo-warehouse')")
 }

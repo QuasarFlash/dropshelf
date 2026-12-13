@@ -1,0 +1,407 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: light dark;
+  --paper: #f7f7f5;
+  --lift: white;
+  --ink: #142125;
+  --muted: #57646c;
+  --line: #172a3221;
+  --teal: #087767;
+  --well: #172a320c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #11151a;
+    --lift: #232b32;
+    --ink: #f0f6f9;
+    --muted: #a1afb3;
+    --line: #e0f9ff26;
+    --teal: #53e0be;
+    --well: #e0f9ff0e;
+  }
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    15px/1.45 'Instrument Sans',
+    system-ui,
+    sans-serif;
+}
+button {
+  cursor: pointer;
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: none;
+  padding: 0;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+button:focus-visible {
+  outline: 3px solid #289c96;
+  outline-offset: 4px;
+}
+header,
+.brand,
+button,
+.foot,
+.tools,
+.seg,
+.notes,
+.results,
+h3,
+.stage {
+  display: flex;
+  align-items: center;
+}
+header {
+  padding: 0 max(4%, calc((100% - 1400px) / 2));
+  height: 66px;
+  gap: 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 500;
+}
+.brand {
+  color: var(--ink);
+  font-size: 23px;
+  letter-spacing: -0.055em;
+  gap: 0.28em;
+  font-weight: 700;
+}
+.brand svg {
+  width: 1.2em;
+  height: 0.96em;
+  color: var(--teal);
+}
+.sep {
+  opacity: 0.45;
+}
+.stage {
+  margin-left: auto;
+  font:
+    12px 'Geist Mono',
+    monospace;
+  gap: 7px;
+}
+.stage:before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: #9aa1a5;
+}
+.stage.on:before {
+  background: #17b38e;
+}
+main {
+  width: min(92%, 1400px);
+  margin: clamp(22px, 4.5vh, 66px) auto 74px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: clamp(32px, 3.6vw, 58px);
+  line-height: 1.1;
+  font-weight: 620;
+  letter-spacing: -0.05em;
+}
+p {
+  color: var(--muted);
+  margin-top: 10px;
+  font-size: clamp(15px, 1.2vw, 18px);
+}
+.tools,
+.foot {
+  justify-content: space-between;
+}
+.tools {
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: clamp(20px, 3.7vh, 46px) 0 18px;
+}
+.seg {
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--well);
+  gap: 1px;
+}
+.seg button,
+.vote {
+  font-size: 14px;
+  padding: 7px 14px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.seg svg {
+  width: 16px;
+  margin-right: 7px;
+}
+.seg [aria-pressed='true'],
+.vote {
+  box-shadow: 0 1px 4px #10181a1c;
+  background: var(--lift);
+  color: var(--ink);
+}
+.seg button:hover {
+  color: var(--teal);
+}
+.screens {
+  display: flex;
+  justify-content: center;
+  gap: clamp(22px, 2vw, 34px);
+}
+.screens section {
+  flex: 1;
+  min-width: 0;
+  max-width: 1050px;
+}
+.tv {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 16px;
+  aspect-ratio: 16/9;
+  box-shadow: 0 12px 28px -16px #0b20364a;
+  background: #101c34;
+  color: #fff;
+}
+.scene,
+.scene svg,
+.interface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.scene {
+  z-index: -1;
+}
+.interface {
+  padding: 5cqw 6.5cqw;
+}
+.tv .brand {
+  font-size: 3.6cqw;
+  color: white;
+  line-height: 1;
+}
+.tv .brand svg {
+  color: inherit;
+}
+.tv .action {
+  position: absolute;
+  top: 51%;
+  transform: translateY(-40%);
+  font-size: 2.55cqw;
+  line-height: 1.4;
+}
+h2 {
+  letter-spacing: -0.05em;
+  line-height: 1.08;
+  font-size: 5.7cqw;
+  font-weight: 610;
+  margin-bottom: 2.1cqw;
+}
+.code {
+  display: flex;
+  margin: 3.6cqw 0 1.7cqw;
+  gap: 0.7cqw;
+  font-size: 5cqw;
+  line-height: 1;
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+}
+.code i {
+  display: grid;
+  place-items: center;
+  width: 5.4cqw;
+  height: 7cqw;
+  font-style: normal;
+  background: #fff;
+  border-radius: 0.88cqw;
+  color: #17213c;
+}
+.code i:nth-child(4) {
+  margin-left: 1cqw;
+}
+.expiry {
+  font-size: 2.1cqw;
+  color: #f2f4ff;
+}
+.aurora .brand {
+  justify-content: center;
+}
+.aurora .action {
+  left: 0;
+  width: 100%;
+  text-align: center;
+  transform: translateY(-48%);
+}
+.aurora h2 {
+  font-size: 3.45cqw;
+  font-weight: 450;
+  letter-spacing: -0.024em;
+}
+.aurora .code {
+  justify-content: center;
+  font-size: 13cqw;
+  letter-spacing: 0.035em;
+  font-weight: 580;
+  gap: 4.7cqw;
+  margin: 1.8cqw 0;
+}
+.aurora .expiry {
+  font-size: 2.4cqw;
+}
+.foot {
+  margin-top: 22px;
+  gap: 8px;
+}
+h3 {
+  gap: 10px;
+  font-size: clamp(16px, 1.4vw, 22px);
+  letter-spacing: -0.032em;
+  font-weight: 610;
+}
+h3 span {
+  font:
+    600 14px 'Geist Mono',
+    monospace;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--well);
+  border-radius: 8px;
+}
+.vote {
+  font-size: 14px;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 1px 3px #101f2410;
+  color: var(--teal);
+  min-height: 38px;
+}
+.vote:hover {
+  box-shadow: 0 0 0 1px var(--teal);
+}
+.vote[aria-pressed='true'] {
+  color: white;
+  background: #087767;
+}
+.results {
+  margin-top: 14px;
+  gap: 12px;
+  font:
+    12px 'Geist Mono',
+    monospace;
+  color: var(--muted);
+}
+.results div {
+  flex: 1;
+  background: var(--well);
+  height: 5px;
+  border-radius: 4px;
+}
+.results i {
+  display: block;
+  background: var(--teal);
+  height: 100%;
+  width: 0;
+  border-radius: 4px;
+  transition: width 0.25s;
+}
+.notes {
+  gap: 10px;
+  margin-top: 30px;
+  padding-top: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+}
+.notes svg {
+  flex: none;
+}
+#message {
+  font-size: 14px;
+  color: var(--teal);
+}
+@media (max-width: 850px) {
+  .screens {
+    flex-direction: column;
+    gap: 28px;
+  }
+  .screens section {
+    flex: auto;
+  }
+  .foot {
+    margin-top: 14px;
+  }
+  .tools {
+    margin-bottom: 12px;
+  }
+  .seg button {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+  header {
+    font-size: 13px;
+    height: 56px;
+    gap: 10px;
+  }
+  .stage {
+    font-size: 11px;
+  }
+  .brand {
+    font-size: 20px;
+  }
+  .tv {
+    border-radius: 12px;
+  }
+}
+@media (max-width: 530px) {
+  .seg {
+    flex: 1 0 100%;
+  }
+  .seg button {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+  .vote {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+}
+
+.aurora .expiry {
+  display: inline-block;
+  background: #041627c9;
+  border-radius: 99px;
+  padding: 0.6cqw 2cqw;
+  color: white;
+  font-weight: 600;
+}
+@media (max-width: 375px) {
+  header {
+    gap: 7px;
+    font-size: 12px;
+  }
+  .brand {
+    font-size: 18px;
+  }
+  .stage {
+    font-size: 10px;
+  }
+}

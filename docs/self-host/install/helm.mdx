@@ -138,12 +138,20 @@ demo:
   install: true
 ```
 
-The demos you get depend on the features you turn on:
+Open `demo-welcome` for a gallery with guided tours and downloadable starters.
+The installer skips names already in use and demos that need features you have turned off.
 
-- `demo-welcome`, a page that greets the visitor by name, always.
-- `demo-all-hands`, a live Q&A board, with `config.platform.db.enabled`.
-- `demo-photo-wall`, a shared photo wall, with `config.platform.assets.enabled` as well.
-- `demo-signups`, signups per channel, with `config.connectors.enabled` and `demo.warehouseURL` set.
+| Feature | Demo drops | What to set |
+| --- | --- | --- |
+| Gallery and reports | `demo-welcome`, `demo-map`, `demo-deploys`, `demo-year` | Only `demo.install` |
+| Live updates | `demo-all-hands`, `demo-quiz`, `demo-lunch`, `demo-retro`, `demo-incident`, `demo-review` | `config.platform.db.enabled` |
+| Photo uploads | `demo-photo-wall` | Both `config.platform.db.enabled` and `config.platform.assets.enabled` |
+| Postgres | `demo-signups` | `config.connectors.enabled`, `demo.warehouseURL` and the password in `DROPSHELF_CONNECTOR_DEMO` |
+| MCP | `demo-issues` | `config.connectors.enabled` and the demo tracker's URL in `DROPSHELF_DEMO_TRACKER_URL` |
+
+For either data demo, [turn on connectors](/docs/self-host/configure/features#connectors) and
+add the demo's environment variable to the Secret named by `secrets.existingSecret`.
+Keep the password out of `demo.warehouseURL`.
 
 The demos need an object store, so the chart refuses `demo.install` with the `fs` storage driver. An
 admin deletes a demo from its page in the dashboard, and a deleted demo stays deleted.

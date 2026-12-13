@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./links.js"></script>
+<title>A year in motion · Bayview 2026</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="year.css">
+<svg style="display:none" aria-hidden="true">
+  <symbol id="crest" viewBox="0 0 36 26"><path fill="currentColor" d="M0 24 12 2h7L7 24zm11 0L23 2h7L18 24zm11 0 7-13 7 13z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<header id="top"><a href="#top" class="logo"><svg aria-hidden="true"><use href="#crest"/></svg> Bayview</a>
+  <nav aria-label="Chapters"><a href="#audience">Audience</a><a href="#originals">Originals</a><a href="#markets">Markets</a></nav>
+  <span class="mono">2026</span>
+</header>
+<section class="cover" aria-labelledby="title">
+  <div id="land" aria-hidden="true"></div>
+  <div class="intro"><div class="mono">Year in review &nbsp; / &nbsp; 2026</div>
+    <h1 id="title">A year in<br><em>motion.</em></h1>
+    <p>From California to Alaska, a million households found something to watch together.</p>
+  </div>
+  <a class="scroll" href="#audience"><svg aria-hidden="true"><use href="#arrow"/></svg>Explore the year</a>
+  <span class="coordinates mono">Yosemite Valley, CA</span>
+</section>
+<main>
+  <section id="audience">
+    <div class="chapter mono"><span>01 &nbsp; / &nbsp; Audience</span>Active households</div>
+    <div class="duo">
+      <div><h2>A bigger<br> <em>living room.</em></h2>
+        <p>In January we were on phones and laptops. In November, Bayview arrived on TV. By then, a million households were watching each month.</p>
+      </div>
+      <div id="history">
+        <div id="numbers" aria-live="polite"><span id="number"></span><span id="month"></span></div>
+        <div id="bars" role="group" aria-label="Active households by month"></div>
+        <div class="key"><i></i>November · TV launch</div>
+      </div>
+    </div>
+  </section>
+  <section id="originals">
+    <div class="chapter mono"><span>02 &nbsp; / &nbsp; Originals</span>Three premieres</div>
+    <h2>Stories from <em>home.</em></h2>
+    <div class="duo">
+      <div class="poster" aria-hidden="true"><div id="picture"></div><span class="mono" id="genre"></span><strong id="film"></strong></div>
+      <div>
+        <div class="mono" id="sequence"></div>
+        <div aria-live="polite"><h3 id="name"></h3>
+        <p id="synopsis"></p></div>
+        <div class="metric"><b id="viewers"></b> viewers in the first 30 days</div>
+        <div class="controls">
+          <button aria-label="Previous premiere" id="prev"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+          <button aria-label="Next premiere" id="next"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+          <div id="steps" role="group" aria-label="Select a premiere"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="markets">
+    <div class="chapter mono"><span>03 &nbsp; / &nbsp; Markets</span>Hours watched</div>
+    <div class="duo">
+      <div><h2>Five states,<br> <em>one screen.</em></h2>
+      <p>Viewers across five Pacific states spent 42 million hours with Bayview in 2026. Select a state to explore its share.</p>
+      <div id="countries" role="group" aria-label="Choose a state"></div></div>
+      <div class="record">
+        <svg id="rings" viewBox="-170 -170 340 340" aria-hidden="true"></svg>
+        <div aria-live="polite"><span id="country"></span><b id="hours"></b><span>million hours</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer><a class="logo" href="#top"><svg aria-hidden="true"><use href="#crest"/></svg> Bayview</a><div>San Francisco, CA · All figures and films are fictional.</div><a href="#top">Back to top ↑</a></footer>
+<script src="land.js"></script>
+<script src="year.js"></script>
+</html>

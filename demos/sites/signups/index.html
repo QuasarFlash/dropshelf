@@ -1,0 +1,26 @@
+<!doctype html><html lang="en-US">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script src="./links.js"></script>
+<title>Signups by channel · Bayview</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="growth.css"></head>
+<body>
+<header><div class="brand"><svg width="32" height="24" viewBox="0 0 32 24" fill="#07746b"><path d="M0 22 13 2h8L8 22zm11 0L23 4l4 6-8 12zm11 0 6-9 4 9z"/></svg>Bayview</div><span class="subtitle">Growth</span><a data-demo="welcome">All demos ↗</a></header>
+<main>
+<div class="top"><div><h1>Signups by channel</h1><div id="origin" role="status">Reading the demo warehouse…</div></div>
+<div id="seg"><button id="scenario">Launch story</button><button id="raw">Warehouse</button></div></div>
+<section class="actions"><div class="ranges"><button data-n="7">7 days</button><button data-n="30">30 days</button><button data-n="90">90 days</button></div><div class="dates"><input id="from" type="date" aria-label="From"> to <input id="to" type="date" aria-label="To"></div></section>
+<p id="error" hidden></p>
+<section id="stats" aria-label="Select a channel"></section>
+<div class="grid">
+<section class="chart"><div class="heading"><h2 id="series">Daily signups</h2><label><input type="checkbox" id="compare"> Previous period</label></div>
+<div id="plot"><svg role="img" id="graph" aria-label="Daily signups by channel"></svg></div>
+<div id="inspect"></div><input id="scrub" type="range" min="0" aria-label="Inspect day" value="0"></section>
+<aside><div class="art"><svg viewBox="0 0 320 140" aria-hidden="true">
+<defs><pattern id="line" width="5" height="5" patternUnits="userSpaceOnUse"><path stroke="#0d4144" opacity=".14" d="M0 .5h5"/></pattern></defs>
+<path d="M-10 101 37 65 62 77 91 43 134 80 156 71 190 84 237 56 270 67 306 30 340 44V160H-10" fill="#70b6ab"/>
+<circle fill="#ffce74" cx="242" cy="51" r="38"/><path d="M-10 108 55 84 97 94 127 62 156 95 178 82 200 94 248 65 263 72 325 50V150H-10" fill="#287f77"/>
+<path d="M-10 82 48 99 75 98 129 123 168 119 185 126 320 87V160H-10" fill="#0b4d4b"/>
+<g transform="translate(93 20)rotate(-5 69 54)"><path d="M61 10 41 -7m20 17 27-19M24 91v13m84-13v13" stroke="#142f32" stroke-width="5" stroke-linecap="round"/><rect width="139" height="88" y="9" rx="11" fill="#163e42"/><rect width="134" height="83" y="5" rx="11" fill="#ffe8ae" stroke="#163e42" stroke-width="3"/><rect x="10" y="14" width="92" height="64" rx="13" fill="#ff8c71" stroke="#163e42" stroke-width="3"/><rect x="10" y="14" width="92" height="64" rx="13" fill="url(#line)"/><path d="M46 29 72 46 46 63z" fill="#fffae4"/><g fill="#163e42"><circle cx="118" cy="25" r="7"/><circle cx="118" cy="45" r="7"/><path d="M111 61h14v3h-14zm0 7h14v3h-14z"/></g></g></svg></div>
+<div class="copy"><small id="tag"></small><h2 id="story"></h2><p id="explain"></p>
+<a id="follow" data-demo="incident">Replay the incident ↗</a></div></aside>
+</div>
+<footer id="source"></footer>
+</main><script type="module" src="growth.js"></script></body></html>

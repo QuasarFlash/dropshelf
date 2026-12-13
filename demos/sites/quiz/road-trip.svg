@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 340" fill="none">
+<defs>
+  <linearGradient id="sky" x2="0" y2="1">
+    <stop stop-color="#8f7bf2"/><stop offset=".55" stop-color="#ff989e"/><stop offset="1" stop-color="#ffda8d"/>
+  </linearGradient>
+  <linearGradient id="rock" x2="0" y2="1">
+    <stop stop-color="#ad3f4a"/><stop offset=".74" stop-color="#f1633f"/><stop offset="1" stop-color="#ff9b4a"/>
+  </linearGradient>
+  <linearGradient id="plain" x2="0" y2="1">
+    <stop stop-color="#ffbd60"/><stop offset="1" stop-color="#fc7752"/>
+  </linearGradient>
+  <path id="spark" d="M0-13 3-3 12 0 3 3 0 13-3 3-12 0-3-3Z" fill="#fff9de"/>
+  <path id="wheel" fill="#17182f" fill-rule="evenodd" d="M0 12a12 12 0 1 0 0-24 12 12 0 0 0 0 24zM0 5a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"/>
+  <path id="cactus" d="M0 0v-79a5 5 0 0 1 10 0v44c7 0 9-3 9-10v-12a4 4 0 0 1 8 0v13q0 17-17 17V0ZM0-42q-19 0-19-19v-8a4 4 0 0 1 8 0v8q0 10 11 10Z" fill="#392245"/>
+</defs>
+<!-- Sunset through sandstone mesas -->
+<path d="M43 223a202 202 0 1 1 404 0Z" fill="url(#sky)"/>
+<circle cx="223" cy="144" r="80" fill="#fff18e"/>
+<path d="M111 146h101l-39 4h-66zm152 7h76v8h-61l18-5zm-119 20h161v6H144z" fill="#ffa475"/>
+<use href="#spark" x="145" y="58"/><use href="#spark" x="348" y="45"/><use href="#spark" x="193" y="27"/>
+<path d="m144 201 64-11 17-11 15 4 19-15 11-5 25-2 21-24 41 15 46-20 38-5v99H50Z" fill="#e46f65"/>
+<path d="m162 212 13-9 15-1 10-11 5-21h11l5 18 27 13 13-2 15-7 13-17 39-1 43 24 52-25 20 7v51H138Z" fill="#ae4e60"/>
+<path d="m225 207 43-23 20-47h11l8-34h14l6-15h38l4 9h9l8 48 16 15 16-8 24-8v84H219Z" fill="url(#rock)"/>
+<path d="m303 181 24-42 5-43 10 37-4 18 10 6 6-43 6 18 5-44 5 10h9l8 47 14 9 8 21-26-12-8-17-6 29-20 4-12 14Z" fill="#84344b"/>
+<path d="m2 217 32-24 14-35h9l20-53h9l2-21h43l6 22h10l4 42h11l6 31 44 28v13Z" fill="url(#rock)"/>
+<path d="m15 230 11-42 20-28 10-3 19-53h10l3-20h31l-6 28-6 10 2 29-22 22 30-13-6 18 17 4-21 18 73 6 33 27Z" fill="#85324a"/>
+<path d="m120 91 7 51 10 6-4-43zm24 77 19 25-11-5z" fill="#b13c47"/>
+<path d="M0 203q111-6 216 5l37-4 44-12 143-8v160H0Z" fill="url(#plain)"/>
+<path d="m64 219 116 1-59 6zm201-5 133-12-60 8zm54 21 119-12v43l-89 2-20-10-78-7 132-11zM0 264l174-10-34 14 78 4 43 14-138-9-8 11L0 296Z" fill="#e56246"/>
+<!-- The road -->
+<path d="M241 206c-87 22 97 19-1 35S130 262 413 340H81c10-36-34-77 129-100s-69-9 28-34Z" fill="#392f56"/>
+<path d="M240 207c-93 21 111 16-16 34S133 272 242 340" stroke="#ffedab" stroke-width="2.8" stroke-dasharray="6 6 9 6"/>
+<path d="m234 341-21-19h7l28 19z" fill="#ffedab"/>
+<path d="M0 255 82 278l69 62H0zm440 37-49-1-81 13 75 36h55Z" fill="#302141"/>
+<use href="#cactus" x="65" y="246"/>
+<use href="#cactus" transform="translate(412,241) scale(.74)"/>
+<path d="m0 239 42-4 59 9-25 9 48 8-124 4zm440 17-81 10 41 8-45 10 85 8Z" fill="#6f2b49"/>
+<!-- Highway marker -->
+<g transform="translate(343 174) rotate(4)">
+  <path d="M-5 32h10v103H-5z" fill="#2c2849"/>
+  <path d="M-50-33-27-49Q-13-40 0-50q13 10 27 1l23 16C26 7 78 30 0 52-78 30-26 7-50-33Z" fill="#fffae8" stroke="#282443" stroke-width="4"/>
+  <path d="M-39-31-26-41Q-14-34 0-42q14 8 26 1l13 10C20 7 70 22 0 44-70 22-20 7-39-31Z" stroke="#272241" stroke-width="2"/>
+  <path d="M-33-14H33" stroke="#272241" stroke-width="2"/>
+  <text text-anchor="middle" fill="#272241" y="-18" font-family="Arial,sans-serif" font-size="15" font-weight="bold" letter-spacing="1">ROUTE</text>
+  <text text-anchor="middle" fill="#272241" y="25" font-family="Arial,sans-serif" font-size="45" font-weight="bold">66</text>
+</g>
+<!-- Two-tone camper van and rooftop luggage -->
+<g transform="translate(180 269) rotate(9)">
+  <ellipse cx="1" cy="32" rx="75" ry="7" fill="#15172d" opacity=".65"/>
+  <path d="M-41-30v-8m49 8v-8" stroke="#1e223e" stroke-width="4"/>
+  <rect x="-51" y="-44" width="69" height="11" rx="5" fill="#f36a45" stroke="#201f3c" stroke-width="3"/>
+  <path d="M-40-44v10m42-10v10" stroke="#232342" stroke-width="4"/>
+  <path d="M-65-21q0-9 10-9H39q9 0 12 10l12 27v19H-65Z" fill="#fff5cc" stroke="#282443" stroke-width="3"/>
+  <path d="M-64-1H60l5 8v19H-64Z" fill="#59e2c9"/>
+  <path d="M-62 26H65" stroke="#232342" stroke-width="4"/>
+  <path fill="#283158" d="M-56-22h22v17h-22zm27 0h23v17h-23zm27 0h24v17H-2zm31 0h15l9 17H29z"/>
+  <path fill="#85d5df" d="M-55-21h11l-11 14zm27 0h11l-11 14zm27 0h11L-1-7zm31 0h10L30-7z"/>
+  <path stroke="#fff5c8" stroke-width="3" d="M-63 4H62"/>
+  <rect x="53" y="7" width="12" height="8" rx="2" fill="#ffed72"/>
+  <path fill="#e95841" d="M-65 6h8v9h-8Z"/>
+  <path stroke="#aaf8db" stroke-width="5" d="M-69 21h10m114 0h14"/>
+  <g fill="#ffebad"><circle cx="-40" cy="25" r="6"/><circle cx="39" cy="25" r="6"/></g>
+  <use href="#wheel" x="-40" y="25"/><use href="#wheel" x="39" y="25"/>
+</g>
+</svg>

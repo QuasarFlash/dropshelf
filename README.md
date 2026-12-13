@@ -100,15 +100,14 @@ git clone https://github.com/dropshelf/dropshelf && cd dropshelf
 make compose-dex
 ```
 
-The first run builds the image. Then:
+The first run builds the image and installs the demo drops.
 
 1. **Sign in.** Go to <http://drop.localhost:8080> and sign in as `admin@example.com` with the
    password `123`.
-2. **Open the demo drops.** Your **Home** lists them:
-   - `demo-all-hands`, a Q&A board that updates live in every open tab.
-   - `demo-photo-wall`, a wall of photos everyone pins to.
-   - `demo-signups`, signups per channel, read live from a sample database through a connector.
-   - `demo-issues`, an issues overview read live from an MCP server.
+2. **Explore the demos.** Open [the demo gallery](http://drop.localhost:8080/drops/demo-welcome)
+   to try 12 drops from Bayview, a fictional streaming company. Vote in a live Q&A, trace a TV
+   pairing request or play a team quiz. Select **Build your own** to download a starter or copy a
+   prompt for your agent.
 3. **Publish a drop.** Drag the folder `test/fixtures/site` onto the dashboard and select
    **Publish**. A few seconds later it is live at its own address.
 4. **Hand it to your agent.** Select **Connect** in the dashboard for the commands, then ask your
