@@ -74,8 +74,8 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
   // What the handshake settled, and for which drop: a new origin, or the bridge turned off and on,
   // is unknown again until its frame answers.
   const settledFor = enabled && origin ? origin : ''
-  const [settled, setSettled] = useState<{ for: string; value: boolean | null; groups: boolean }>({ for: settledFor, value: null, groups: false })
-  const setAvailable = useCallback((value: boolean | null, groups = false) => setSettled({ for: settledFor, value, groups }), [settledFor])
+  const [settled, setSettled] = useState<{ for: string; value: boolean | null; pinGroups: boolean }>({ for: settledFor, value: null, pinGroups: false })
+  const setAvailable = useCallback((value: boolean | null, pinGroups = false) => setSettled({ for: settledFor, value, pinGroups }), [settledFor])
   if (settled.for !== settledFor) setAvailable(null)
   const [path, setPath] = useState<string | null>(null)
   const currentPath = useRef<string | null>(null)
@@ -313,7 +313,7 @@ export function usePinBridge(frame: RefObject<HTMLIFrameElement | null>, dropUrl
   const onKey = useCallback((fn: ((k: PinKey) => void) | null) => void (handlers.current.key = fn), [])
 
   const available = settledFor === '' ? false : settled.value
-  const groups = available === true && settled.groups
+  const groups = available === true && settled.pinGroups
   return { available, groups, path, located, draftTexts, hovered, tracked, setMode, setPins, focus, highlight, track, refocus, onPicked, onClicked, onPress, onNavigated, onOpenDrop, onKey, onFrameLoad }
 }
 
