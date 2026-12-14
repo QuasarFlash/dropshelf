@@ -236,7 +236,7 @@ func checkDropAddress(ctx context.Context, d *doctorEnv) doctor.Result {
 	if res.StatusCode != http.StatusOK {
 		return fail(fmt.Sprintf("answered %d, not 200", res.StatusCode))
 	}
-	return doctor.Result{Status: doctor.OK, Summary: "a drop address under *.<base domain> does too", Detail: host}
+	return doctor.Result{Status: doctor.OK, Summary: "a drop address under *.<base domain> answers", Detail: host}
 }
 
 // checkVersions reads the version headers every control-plane answer carries, refusals included,
@@ -309,8 +309,12 @@ func checkSignedIn(ctx context.Context, d *doctorEnv) doctor.Result {
 			notSignedIn.Detail = "no sign-in stored for " + d.instance
 			return notSignedIn
 		}
+		// An expired sign-in is renewed by the next command, and only the renewal shows whether the
+		// instance still accepts it. The doctor writes nothing, so it does not renew it, and it says
+		// so rather than calling the sign-in good.
 		if !cred.PAT && cred.RefreshToken != "" && !a.env.Now().Add(30*time.Second).Before(cred.ExpiresAt) {
-			return doctor.Result{Status: doctor.OK, Summary: "signed in", Detail: "on " + d.instance + ": the sign-in renews itself at the next command"}
+			return doctor.Result{Status: doctor.Note, Summary: "the sign-in has expired and renews at the next command: not checked",
+				Fix: "run dropshelf whoami, then the doctor again", Detail: "on " + d.instance}
 		}
 	}
 	// The client is built on the instance this run chose and reports, never on one chosen again,

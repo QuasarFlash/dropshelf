@@ -10,7 +10,8 @@ cluster or from the [REST API](/docs/reference/rest).
 ## Prerequisites
 
 - You are an admin on the instance, or you can change its configuration.
-- For the toolbox commands: `kubectl` access to the `dropshelf` namespace.
+- For the toolbox commands: `kubectl` access to the `dropshelf` namespace, or Docker Compose on a
+  single host.
 - For the API calls: a personal access token that belongs to an admin, in `DROPSHELF_TOKEN`.
 
 The operator toolbox is the server binary itself, run inside a running pod. It acts with operator
@@ -19,6 +20,9 @@ authority and needs no token:
 ```bash
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server users list
 ```
+
+On a single host with Docker Compose, run each toolbox command in the dropshelf service instead,
+such as `docker compose exec dropshelf /dropshelf-server users list`.
 
 `/dropshelf-server` with no command lists the toolbox commands. Each one exits 0 when it succeeds, 1 on a
 failure, 2 on a usage error and 4 on a conflict with the state of the instance.

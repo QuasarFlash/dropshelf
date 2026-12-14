@@ -9,7 +9,8 @@ says what to put in it, and what to send only when a maintainer asks.
 
 ## Prerequisites
 
-- For a problem with the instance: `kubectl` access to the `dropshelf` namespace.
+- For a problem with the instance: `kubectl` access to the `dropshelf` namespace, or Docker
+  Compose on a single host.
 - For a problem with the CLI or an agent: the `dropshelf` command on the machine where it happens.
 
 ## Paste the doctor's report
@@ -18,6 +19,12 @@ For a problem with the instance, run the server's doctor and paste its whole out
 
 ```bash
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server doctor
+```
+
+On a single host, run it in the dropshelf service from the folder with your Compose file:
+
+```bash
+docker compose exec dropshelf /dropshelf-server doctor
 ```
 
 The report names no hostname, address, email address, drop or secret, so it is safe in a public
@@ -37,6 +44,13 @@ To make a bundle on your machine:
 
 ```bash
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server support-bundle > dropshelf-support.tar.gz
+```
+
+On a single host, add `-T`. Without it, Compose runs the command on a terminal, which damages the
+archive:
+
+```bash
+docker compose exec -T dropshelf /dropshelf-server support-bundle > dropshelf-support.tar.gz
 ```
 
 Making a bundle changes nothing on the instance. With `--probe`, the doctor inside it also writes

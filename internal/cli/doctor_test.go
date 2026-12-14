@@ -109,7 +109,7 @@ func TestDoctorAllGood(t *testing.T) {
 	i, j, k := strings.Index(out, "\nInstance (<instance>)\n"), strings.Index(out, "\nSign-in\n"), strings.Index(out, "\nAgents\n")
 	require.True(t, i > 0 && j > i && k > j, out)
 	require.Contains(t, out, "plain http: development mode")
-	require.Contains(t, out, "a drop address under *.<base domain> does too")
+	require.Contains(t, out, "a drop address under *.<base domain> answers")
 	require.Contains(t, out, "server v1.2.0 supports this CLI")
 	require.Contains(t, out, "signed in")
 	require.Contains(t, out, "Claude Code: MCP server not registered (not needed while the skill is installed)")
@@ -223,7 +223,7 @@ func TestDoctorDropAddress(t *testing.T) {
 	_, r := e.doctorJSON("--instance", instance)
 	c := r.check("instance.drop_address")
 	require.Equal(t, "ok", c.Status, c)
-	require.Equal(t, "a drop address under *.<base domain> does too", c.Summary)
+	require.Equal(t, "a drop address under *.<base domain> answers", c.Summary)
 	asked := s.HealthHosts()
 	require.Contains(t, asked, "drop.example.com:"+portOf(t, s.URL), "the instance's own health")
 	var drop string
@@ -338,6 +338,24 @@ func TestDoctorNeverRenewsTheSignIn(t *testing.T) {
 	got, err := e.creds.Get(s.URL)
 	require.NoError(t, err)
 	require.Equal(t, stored, got)
+}
+
+func TestDoctorSaysAnExpiredSignInIsNotChecked(t *testing.T) {
+	e := newTEnv(t)
+	s := doctorServer(t, e)
+	stored := &Credentials{AccessToken: "pat-alice", RefreshToken: "rt-9", ExpiresAt: e.now.Add(-time.Hour)}
+	require.NoError(t, e.creds.Put(s.URL, stored))
+	code, r := e.doctorJSON("--instance", s.URL)
+	require.Equal(t, ExitOK, code)
+	// Whether the instance would renew it is not known without renewing it, so it is not called ok.
+	c := r.check("signin.signed_in")
+	require.Equal(t, "note", c.Status)
+	require.Equal(t, "the sign-in has expired and renews at the next command: not checked", c.Summary)
+	require.Equal(t, "run dropshelf whoami, then the doctor again", c.Fix)
+	require.NotContains(t, s.SawURLs(), "/oauth/token")
+	got, err := e.creds.Get(s.URL)
+	require.NoError(t, err)
+	require.Equal(t, stored, got, "the stored sign-in is left as it was")
 }
 
 func TestDoctorVersionsItCannotRead(t *testing.T) {
