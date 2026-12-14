@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,7 +60,8 @@ func TestSupportBundleToStdout(t *testing.T) {
 	require.Contains(t, files, "database.json")
 	last := strings.TrimSpace(errs)
 	last = last[strings.LastIndex(last, "\n")+1:]
-	require.True(t, strings.HasPrefix(last, "Wrote 8 files, "), last)
+	// The count is what the archive holds, however many files are registered.
+	require.True(t, strings.HasPrefix(last, "Wrote "+strconv.Itoa(len(files))+" files, "), last)
 	require.True(t, strings.HasSuffix(last, "Read MANIFEST.txt before you send it."), last)
 }
 
