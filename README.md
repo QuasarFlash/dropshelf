@@ -164,6 +164,13 @@ tests.
 
 If dropshelf is useful to you, a star helps other teams find it.
 
+## Report a problem
+
+Paste the output of `dropshelf-server doctor`, or `dropshelf doctor` for a CLI or agent problem,
+into the issue. Make a support bundle only when a maintainer asks for one, and never attach it to a
+public issue. [Report a problem](https://dropshelf.ai/docs/self-host/operate/report-a-problem)
+explains both.
+
 ## License
 
 [Apache-2.0](LICENSE).

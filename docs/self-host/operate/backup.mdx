@@ -124,11 +124,25 @@ To restore an instance on Kubernetes:
    kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server list
    ```
 
-3. Open a few drops, among them one published shortly before the backup. A drop that opens proves
-   its files are in the bucket, which readiness does not.
+3. Check that the bucket holds every file the restored database records.
+
+   ```bash
+   kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server verify-storage
+   ```
+
+   It reads each version's manifest and checks that each file is in the bucket at its recorded size.
+   It prints every file that is missing or has another size, and exits `1` if it finds one. It
+   changes nothing.
+
+4. Open a few drops, among them one published shortly before the backup.
 
 To trust a backup, restore it now and then into a separate database and namespace, and run the same
-checks there.
+checks there. For that drill, add `--deep`, which also downloads every file and compares its SHA-256
+with the record, so it finds a file whose content changed and whose size did not. It is slow on a
+large bucket, and your provider charges for the bytes it reads.
+
+`verify-storage` also counts the objects that belong to no version, such as those of a deleted drop
+that cleanup has not removed yet. They are a note, not a failure.
 
 ## Next steps
 

@@ -8,6 +8,7 @@ members start publishing. Each check links to the page that explains it.
 
 ## Release and data
 
+- [ ] `dropshelf-server doctor` reports no failure. See [Troubleshoot an instance](/docs/self-host/operate/troubleshooting#run-the-doctor).
 - [ ] The chart is installed with a fixed `--version`, and `image.tag` is empty or names a release. See [Helm chart values: image](/docs/reference/helm-values#image).
 - [ ] `migrations.mode` is chosen: `startup` in every pod, or `job` before each install and upgrade. See [Install with Helm](/docs/self-host/install/helm).
 - [ ] `storage.driver` is `s3`, `gcs` or `azure`. On the chart, the `fs` driver loses every file with the pod. See [Object storage](/docs/self-host/configure/storage).

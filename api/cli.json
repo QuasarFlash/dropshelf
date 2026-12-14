@@ -311,6 +311,18 @@
       "flags": []
     },
     {
+      "name": "doctor",
+      "summary": "check this machine's setup for the instance, your sign-in and your agents",
+      "synopsis": "dropshelf doctor [--full]",
+      "flags": [
+        {
+          "name": "--full",
+          "value": false,
+          "usage": "show each check's detail, which names the instance, your email and the files read"
+        }
+      ]
+    },
+    {
       "name": "fetch",
       "summary": "request a path on the drop's own address, signed in as you",
       "synopsis": "dropshelf fetch [path] [-X METHOD] [--data TEXT | --file PATH] [--version N] [-i]",

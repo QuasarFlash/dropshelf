@@ -196,7 +196,7 @@ test-unit:
 #
 # The package list is a variable because integration-strict below runs the same packages, and two
 # lists that could disagree would make the strict variant check a suite the plain one does not.
-INTEGRATION_PKGS := ./internal/store/postgres/ ./internal/blob/s3/ ./internal/connector/ ./internal/connector/postgres/
+INTEGRATION_PKGS := ./internal/store/postgres/ ./internal/blob/s3/ ./internal/connector/ ./internal/connector/postgres/ ./internal/storagecheck/
 
 # The packages holding the lifecycle interleaving tests, which live beside the code each finding is
 # in rather than in a suite of their own. They are a second variable because they are a different

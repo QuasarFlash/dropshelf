@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	iofs "io/fs"
 	"os"
 	"slices"
 	"strconv"
@@ -36,13 +37,16 @@ import (
 const usageToolbox = `usage: dropshelf-server list [--type site] [--owner EMAIL] [--expiring 7d] [--larger 100MB] | get <slug> | versions <slug>
                            | publish <slug> <version> [--force] | retention <slug> <7d|forever> | visibility <slug> <public|restricted|private>
                            | transfer <slug> <email> | rm <slug> --yes | backfill-names [--dry-run]
+                           | verify-storage [--deep] [--drop <slug>]
        dropshelf-server users  list | disable <email> | enable <email> | transfer <from-email> <to-email>
        dropshelf-server tokens list [--user EMAIL] | revoke <id>
        dropshelf-server connectors list | show <name> | delete <name> | reseal
        dropshelf-server queries list [--state pending|approved|denied|blocked] [--source NAME]
                              | approve <slug> <source> <hash> | deny <slug> <source> <hash> [--reason TEXT]
        dropshelf-server demo   install [--again]
-       every verb takes --config path and --json`
+       every verb takes --config path and --json
+       dropshelf-server doctor [--config path] [--json] [--full]
+       dropshelf-server support-bundle [--config path] [-o PATH] [--probe]`
 
 // slugCacheBound is how stale another replica's view of a drop row can be after a toolbox write:
 // the toolbox runs in its own process and has no replica's slug cache to invalidate, so every
@@ -101,7 +105,8 @@ func (w teeWriter) Write(p []byte) (int, error) {
 type toolFlags struct {
 	owner, expiring, larger, user, typ string
 	state, source, reason              string
-	dryRun, force                      bool
+	dryRun, force, deep                bool
+	drop                               string
 }
 
 // toolVerb is one verb: how many positional arguments it takes, which of the flags above it
@@ -139,6 +144,9 @@ var toolVerbs = map[string]toolVerb{
 	}},
 	"backfill-names": {0, []string{"dry-run"}, func(t *tool, ctx context.Context, _ []string, f toolFlags) error {
 		return t.backfillNames(ctx, f.dryRun)
+	}},
+	"verify-storage": {0, []string{"deep", "drop"}, func(t *tool, ctx context.Context, _ []string, f toolFlags) error {
+		return t.verifyStorage(ctx, f.deep, f.drop)
 	}},
 	"users list": {0, nil, func(t *tool, ctx context.Context, _ []string, _ toolFlags) error {
 		return t.usersList(ctx)
@@ -182,14 +190,19 @@ var toolVerbs = map[string]toolVerb{
 }
 
 type tool struct {
-	cfg    *config.Config
-	st     store.Store
-	admin  *admin.Service
-	actor  admin.Actor
-	json   bool
-	stdout io.Writer
-	stderr io.Writer
+	cfg     *config.Config
+	st      store.Store
+	objects blob.Store
+	admin   *admin.Service
+	actor   admin.Actor
+	json    bool
+	stdout  io.Writer
+	stderr  io.Writer
 }
+
+// errReported is a failure the verb's own output has already reported, which exits 1 and prints
+// nothing more.
+var errReported = errors.New("reported")
 
 // usageError is a value the verb cannot use: a bad flag value, or one the services refuse as
 // malformed rather than as conflicting with the state of the instance. It exits 2 with its own
@@ -197,6 +210,13 @@ type tool struct {
 type usageError struct{ error }
 
 func usagef(format string, a ...any) error { return usageError{fmt.Errorf(format, a...)} }
+
+// visited is the names of the flags given on the command line.
+func visited(fs *flag.FlagSet) []string {
+	var names []string
+	fs.Visit(func(fl *flag.Flag) { names = append(names, fl.Name) })
+	return names
+}
 
 // toolbox parses "<verb> [args] [--config p] [--json]" for a drop verb and "<noun> <verb> [args] ..." for
 // users and tokens. The flags may come after the
@@ -221,6 +241,8 @@ func toolbox(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.reason, "reason", "", "")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "")
 	fs.BoolVar(&f.force, "force", false, "")
+	fs.BoolVar(&f.deep, "deep", false, "")
+	fs.StringVar(&f.drop, "drop", "", "")
 	var pos []string
 	rest := args[1:]
 	for len(rest) > 0 {
@@ -258,6 +280,10 @@ func toolbox(args []string, stdout, stderr io.Writer) int {
 			stray = append(stray, "--"+fl.Name)
 		}
 	})
+	if f.drop == "" && slices.Contains(visited(fs), "drop") {
+		_, _ = fmt.Fprintln(stderr, "--drop needs a slug: leave it out to check every drop")
+		return 2
+	}
 	if len(stray) > 0 {
 		_, _ = fmt.Fprintf(stderr, "%s does not take %s\n", name, strings.Join(stray, " "))
 		_, _ = fmt.Fprintln(stderr, usageToolbox)
@@ -299,6 +325,14 @@ func toolbox(args []string, stdout, stderr io.Writer) int {
 		events = teeWriter{primary: stderr, second: cl}
 	}
 	eventLog := obs.NewLogger(cfg.Log.Level, cfg.Log.Format, events)
+	// Opening the fs driver makes its root. A root that is not there is a volume that did not
+	// mount, and verify-storage would then report an empty bucket as every object missing.
+	if name == "verify-storage" && cfg.Storage.Driver == "fs" {
+		if _, err := os.Stat(cfg.Storage.FS.Root); errors.Is(err, iofs.ErrNotExist) {
+			_, _ = fmt.Fprintf(stderr, "storage.fs.root %s does not exist: create it, or mount its volume there\n", cfg.Storage.FS.Root)
+			return 1
+		}
+	}
 	// The deploy service is here for Publish and Delete. Publish reads the manifests of the versions
 	// it compares (design 2026-11-11 section 6.6), so the store's objects are opened too; nothing is
 	// uploaded from here, so there is no uploader or spool. The limits are the instance's so that the
@@ -320,7 +354,7 @@ func toolbox(args []string, stdout, stderr io.Writer) int {
 		Log:                 log.With("component", "deploy"),
 	}
 	dep.Init()
-	t := &tool{cfg: cfg, st: st, json: *asJSON, stdout: stdout, stderr: stderr,
+	t := &tool{cfg: cfg, st: st, objects: objects, json: *asJSON, stdout: stdout, stderr: stderr,
 		// OnUserChange is nil: this process has no session cache, and every replica's own cache
 		// expires within the 30 seconds the v0 design gives (design 2026-09-25 section 6.1).
 		admin: &admin.Service{Store: st, Deploys: dep, Log: eventLog.With("component", "admin"), Now: time.Now, Rechecks: &admin.Rechecks{}},
@@ -380,6 +414,8 @@ func (t *tool) exit(err error) int {
 	switch {
 	case err == nil:
 		return 0
+	case errors.Is(err, errReported):
+		return 1
 	case errors.As(err, &ue), errors.Is(err, admin.ErrSameOwner),
 		errors.Is(err, deploy.ErrInvalidVisibility), errors.Is(err, retention.ErrInvalid):
 		_, _ = fmt.Fprintln(t.stderr, err)

@@ -202,7 +202,12 @@ func Run(ctx context.Context, env Env, args []string) int {
 		return ExitUsage
 	}
 	err := cmd.run(a, args[1:])
-	if args[0] != "version" && args[0] != "upgrade" {
+	// A report already printed is the whole answer, a failure in it included.
+	var rep reported
+	if errors.As(err, &rep) {
+		return rep.code
+	}
+	if args[0] != "version" && args[0] != "upgrade" && args[0] != "doctor" {
 		a.versionHint(err)
 	}
 	if err != nil {
@@ -238,7 +243,7 @@ var helpGroups = []struct {
 	{"Look at a drop", []string{"list", "get", "versions", "ls", "cat", "open", "fetch"}},
 	{"Share it and answer feedback", []string{"share", "comments", "set", "rename", "rm"}},
 	{"A drop's data", []string{"db", "assets", "sources", "connections"}},
-	{"Guides and setup", []string{"guide", "types", "skills", "login", "logout", "whoami", "version", "upgrade", "completion"}},
+	{"Guides and setup", []string{"guide", "types", "skills", "login", "logout", "whoami", "doctor", "version", "upgrade", "completion"}},
 }
 
 func (a *app) help(w io.Writer) {

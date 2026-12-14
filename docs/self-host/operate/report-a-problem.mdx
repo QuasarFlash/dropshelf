@@ -1,0 +1,81 @@
+---
+title: Report a problem
+description: What to send the dropshelf maintainers when an instance or the CLI misbehaves, and how to keep it free of anything private.
+---
+
+When dropshelf misbehaves and [Troubleshoot an instance](/docs/self-host/operate/troubleshooting)
+does not fix it, open an issue on [GitHub](https://github.com/dropshelf/dropshelf/issues). This page
+says what to put in it, and what to send only when a maintainer asks.
+
+## Prerequisites
+
+- For a problem with the instance: `kubectl` access to the `dropshelf` namespace.
+- For a problem with the CLI or an agent: the `dropshelf` command on the machine where it happens.
+
+## Paste the doctor's report
+
+For a problem with the instance, run the server's doctor and paste its whole output into the issue:
+
+```bash
+kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server doctor
+```
+
+The report names no hostname, address, email address, drop or secret, so it is safe in a public
+issue. Leave out `--full`: its detail names your hosts.
+
+For a problem with the CLI or an agent, paste the output of `dropshelf doctor` from the machine
+where it happens. It checks the instance from there, your sign-in and each coding agent's setup,
+and names no host, email address or path either.
+
+## Make a support bundle when a maintainer asks
+
+A support bundle holds more than the report: the configuration with its secrets redacted, counts
+from the database, the server's metrics and the doctor's detail. Make one only when a maintainer
+asks for it.
+
+To make a bundle on your machine:
+
+```bash
+kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server support-bundle > dropshelf-support.tar.gz
+```
+
+Making a bundle changes nothing on the instance. With `--probe`, the doctor inside it also writes
+one small object to the bucket and deletes it again.
+
+## Read MANIFEST.txt first
+
+Unpack the bundle and read `MANIFEST.txt` before you send it:
+
+```bash
+tar -xzf dropshelf-support.tar.gz
+```
+
+The manifest lists each file and what it holds, and the files that could not be made, with the
+reason. The bundle holds your real hostnames and the names your admins gave connector sources,
+because a diagnosis needs them. Every file is plain text, so you can edit or delete what you do not
+want to share, and pack the folder again.
+
+The bundle never holds:
+
+- drop files, document data or query text
+- member email addresses, drop names or drop addresses
+- tokens, secrets or logs
+
+## Send the bundle privately
+
+Send the bundle to the address the maintainer gives you in the issue.
+
+<Callout type="warn">Never attach a support bundle to a public issue. It names your hosts.</Callout>
+
+Logs are not in the bundle. If the maintainer asks for them, send the last hour of the server's log
+with the bundle, and read it first, since logs name hosts and members:
+
+```bash
+kubectl -n dropshelf logs deploy/dropshelf --since=1h > dropshelf.log
+```
+
+## Next steps
+
+- [Troubleshoot an instance](/docs/self-host/operate/troubleshooting)
+- [Monitor](/docs/self-host/operate/monitor)
+- [Back up and restore](/docs/self-host/operate/backup)

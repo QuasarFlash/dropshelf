@@ -40,7 +40,7 @@ Three tabs on the site. A new page fits one group; if it fits none, ask before a
   - *Configure*: identity provider, object storage, domains and TLS, turning features on, limits and
     retention presets.
   - *Operate*: administration, upgrade, back up and restore, rotate secrets, monitor, troubleshoot,
-    uninstall.
+    report a problem, uninstall.
 - **Reference**: configuration, Helm chart values, CLI commands, REST API, MCP, in-page JavaScript
   API, limits, glossary.
 - **Project** pages (linked from the footer and home): how dropshelf works, security model,

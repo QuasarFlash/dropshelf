@@ -738,7 +738,7 @@ func expand(text []byte, lookupEnv func(string) (string, bool)) ([]byte, error) 
 		return m
 	})
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("config: unset environment variables referenced: %s", strings.Join(missing, ", "))
+		return nil, problem(ProblemUnsetEnv, fmt.Errorf("config: unset environment variables referenced: %s", strings.Join(missing, ", ")))
 	}
 	return out, nil
 }
@@ -750,16 +750,16 @@ func Parse(text []byte, lookupEnv func(string) (string, bool)) (*Config, error) 
 		return nil, err
 	}
 	if err := checkRenamed(expanded, lookupEnv); err != nil {
-		return nil, err
+		return nil, problem(ProblemRenamed, err)
 	}
 	c := Default()
 	dec := yaml.NewDecoder(strings.NewReader(string(expanded)))
 	dec.KnownFields(true)
 	if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, problem(ProblemParse, fmt.Errorf("config: %w", err))
 	}
 	if err := applyEnv(c, lookupEnv); err != nil {
-		return nil, err
+		return nil, problem(ProblemEnvValue, err)
 	}
 	if err := Validate(c); err != nil {
 		return nil, err
@@ -773,7 +773,7 @@ func Load(path string, lookupEnv func(string) (string, bool)) (*Config, error) {
 	if path != "" {
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("config: read %s: %w", path, err)
+			return nil, problem(ProblemRead, fmt.Errorf("config: read %s: %w", path, err))
 		}
 		text = b
 	}

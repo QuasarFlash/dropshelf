@@ -31,7 +31,7 @@ func main() {
 // whole output rather than a message about it, and is checked.
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: dropshelf-server <serve|migrate|openapi|version|demo|list|get|versions|publish|retention|visibility|transfer|rm|users|tokens|connectors> [--config path] [args]")
+		_, _ = fmt.Fprintln(stderr, "usage: dropshelf-server <serve|migrate|doctor|support-bundle|openapi|version|demo|list|get|versions|publish|retention|visibility|transfer|rm|verify-storage|users|tokens|connectors> [--config path] [args]")
 		return 2
 	}
 	switch args[0] {
@@ -53,10 +53,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if args[0] == "migrate" {
 			return migrate(cfg, stdout, stderr)
 		}
-		return serve(cfg, obs.NewLogger(cfg.Log.Level, cfg.Log.Format, stderr), stderr)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return serveCommand(ctx, cfg, *path, obs.NewLogger(cfg.Log.Level, cfg.Log.Format, stderr), stderr)
+	case "doctor":
+		return doctorCommand(args[1:], stdout, stderr)
+	case "support-bundle":
+		return supportBundleCommand(args[1:], stdout, stderr)
 	case "demo":
 		return demoCommand(args, stdout, stderr)
-	case "list", "get", "versions", "publish", "retention", "visibility", "transfer", "rm", "backfill-names", "users", "tokens", "connectors", "queries":
+	case "list", "get", "versions", "publish", "retention", "visibility", "transfer", "rm", "backfill-names", "verify-storage", "users", "tokens", "connectors", "queries":
 		return toolbox(args, stdout, stderr)
 	case "openapi":
 		// The server URL is a placeholder: the served /openapi.json substitutes the instance's own.
@@ -132,11 +138,26 @@ func memoryLimitFields(limit int64, src string, current func() int64) ([]any, bo
 	}
 }
 
-// serve runs until SIGINT or SIGTERM, then drains. The store is closed after Run returns, which is
-// after the listeners have drained and every background deploy has finished.
-func serve(cfg *config.Config, log *slog.Logger, stderr io.Writer) int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+// serveCommand is serve, followed by the doctor's report when the server could not be built. A
+// start that was stopped gets no report: the stop asks for an exit, not for more work.
+func serveCommand(ctx context.Context, cfg *config.Config, path string, log *slog.Logger, stderr io.Writer) int {
+	code := serve(ctx, cfg, log, stderr)
+	if code != exitBuildFailed {
+		return code
+	}
+	if ctx.Err() == nil {
+		failedStartReport(ctx, cfg, path, stderr)
+	}
+	return 1
+}
+
+// exitBuildFailed is serve's answer when the server could not be built: the process exits 1, after
+// the doctor's report.
+const exitBuildFailed = -1
+
+// serve runs until ctx ends, then drains. The store is closed after Run returns, which is after the
+// listeners have drained and every background deploy has finished.
+func serve(ctx context.Context, cfg *config.Config, log *slog.Logger, stderr io.Writer) int {
 	limit, src := obs.ApplyMemoryLimit(os.LookupEnv, os.ReadFile)
 	if fields, ok := memoryLimitFields(limit, src, runtimeMemoryLimit); ok {
 		log.Info("memory limit", fields...)
@@ -144,7 +165,7 @@ func serve(cfg *config.Config, log *slog.Logger, stderr io.Writer) int {
 	app, err := server.Build(ctx, cfg, log)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
-		return 1
+		return exitBuildFailed
 	}
 	log.Info("effective configuration", "config", fmt.Sprintf("%+v", cfg.Redacted()))
 	runErr := app.Run(ctx)

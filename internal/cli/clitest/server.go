@@ -88,6 +88,15 @@ type Server struct {
 	}
 	// Archives counts archive downloads.
 	Archives int
+	// healthHosts is the Host of every health request, which any host answers, as the server does.
+	healthHosts []string
+}
+
+// HealthHosts is the Host of every GET /healthz the fake answered.
+func (s *Server) HealthHosts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.healthHosts...)
 }
 
 // setupDrops mounts the drop routes; drops.go sets it.
@@ -132,6 +141,12 @@ func New(t *testing.T) *Server {
 	s.Mux.HandleFunc("GET /oauth/authorize", s.authorize)
 	s.Mux.HandleFunc("POST /oauth/token", s.token)
 	s.Mux.HandleFunc("POST /oauth/revoke", s.revoke)
+	s.Mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.healthHosts = append(s.healthHosts, r.Host)
+		s.mu.Unlock()
+		_, _ = w.Write([]byte("ok"))
+	})
 	s.Mux.HandleFunc("GET /api/v1/instance", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.Member(r); !ok {
 			Problem(w, http.StatusUnauthorized, "Unauthorized", "Log in or present a bearer token.", nil)

@@ -110,5 +110,6 @@ func TestBackupIsNoLongerACommand(t *testing.T) {
 	require.Contains(t, errb.String(), `unknown command "backup"`)
 	errb.Reset()
 	require.Equal(t, 2, run(nil, &out, &errb))
-	require.Contains(t, errb.String(), "usage: dropshelf-server <serve|migrate|openapi|version|demo|list|get|versions|publish|retention|visibility|transfer|rm|users|tokens|connectors>")
+	require.Contains(t, errb.String(), "usage: dropshelf-server <serve|migrate|doctor|support-bundle|openapi|version|demo|list|get|versions|publish|retention|visibility|transfer|rm|verify-storage|users|tokens|connectors>")
+	require.NotContains(t, errb.String(), "backup")
 }

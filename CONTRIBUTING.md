@@ -4,6 +4,11 @@ Issues and pull requests are welcome. For anything larger than a small fix, open
 we can agree on the shape before you write the code. Security problems go through
 [SECURITY.md](SECURITY.md), not a public issue.
 
+To report a bug, paste the output of `dropshelf-server doctor`, or `dropshelf doctor` for a CLI or
+agent problem, into the issue. Make a support bundle only when a maintainer asks for one, and never
+attach it to a public issue. [Report a problem](https://dropshelf.ai/docs/self-host/operate/report-a-problem)
+explains both.
+
 For documentation changes, follow the [docs guide](contributing/docs-style/README.md).
 For versions, changelog entries and tags, follow the [release guide](contributing/release/README.md).
 

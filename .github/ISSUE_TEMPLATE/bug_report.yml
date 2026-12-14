@@ -58,6 +58,12 @@ body:
       placeholder: v0.1.0
     validations:
       required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor output
+      description: Paste the output of `dropshelf-server doctor`. For a CLI or agent problem, paste `dropshelf doctor`. It holds no secrets, addresses or names.
+      render: text
   - type: input
     id: agent
     attributes:
@@ -67,5 +73,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Relevant server or CLI output. Remove tokens, addresses and anything private first.
+      description: "Relevant server or CLI output. Remove tokens, addresses and anything private first. A support bundle is never attached here: see [Report a problem](https://dropshelf.ai/docs/self-host/operate/report-a-problem)."
       render: text

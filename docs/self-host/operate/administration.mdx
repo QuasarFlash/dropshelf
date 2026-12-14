@@ -284,10 +284,35 @@ the demos were installed once.
 
 `list` no longer prints the demo, and its address answers `404`.
 
+## Check the instance
+
+To check the configuration, database, bucket, sign-in and clock in one go, run the doctor:
+
+```bash
+kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server doctor
+```
+
+It prints one line per check, with a fix under most failures. [Troubleshoot an
+instance](/docs/self-host/operate/troubleshooting#run-the-doctor) explains the output.
+
+To check that the bucket holds every file the database records, run `verify-storage`. Add
+`--drop <slug>` to check one drop:
+
+```bash
+kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server verify-storage
+```
+
+[Back up and restore](/docs/self-host/operate/backup#confirm-it-worked) explains when to run it
+with `--deep`.
+
+When a maintainer asks for more than the doctor's report, `support-bundle` writes an archive of
+the instance's configuration, counts and metrics. [Report a problem](/docs/self-host/operate/report-a-problem)
+explains what it holds and how to send it.
+
 ## Next steps
 
+- [Troubleshoot an instance](/docs/self-host/operate/troubleshooting)
 - [Identity provider](/docs/self-host/configure/identity-provider)
 - [Monitor](/docs/self-host/operate/monitor)
 - [Rotate secrets](/docs/self-host/operate/rotate-secrets)
 - [CLI commands](/docs/reference/cli)
-- [REST API](/docs/reference/rest)

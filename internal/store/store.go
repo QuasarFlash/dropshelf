@@ -1052,6 +1052,25 @@ type NotificationRepo interface {
 	MarkReadFrom(ctx context.Context, kind, dropID, actorID string, at time.Time) error
 }
 
+// ServerInfo is the database server's version and clock.
+type ServerInfo struct {
+	Version string    // the server's version number, "16.4"
+	Now     time.Time // the database's clock
+}
+
+// Diagnostics is what Store.Diagnostics counts.
+type Diagnostics struct {
+	DatabaseBytes     int64
+	TableRows         map[string]int64 // per table, from the database's statistics: estimates
+	Members           int
+	MembersDisabled   int
+	DropsByType       map[string]int // drops that are not deleted
+	DropsByVisibility map[string]int
+	Versions          int // kept versions: live, ready or superseded, not purged or being purged, of a drop that is not deleted
+	Assets            int // ready, of a drop that is not deleted
+	FailedDeploys7d   int // versions that failed in the 7 days before now
+}
+
 // Store is the root. Tx runs fn against a transaction-scoped Store; returning an error rolls back.
 type Store interface {
 	Users() UserRepo
@@ -1089,6 +1108,11 @@ type Store interface {
 	// it takes no migration lock and creates nothing, so a process that must not migrate can ask
 	// whether the schema is the one it was built for.
 	SchemaVersion(ctx context.Context) (applied, known int, err error)
+	// ServerInfo reads the database server's version and its clock. It only reads.
+	ServerInfo(ctx context.Context) (ServerInfo, error)
+	// Diagnostics counts what the instance holds, for a report an operator can share: counts only,
+	// never a name, an address or anything a member wrote. now is what "the last 7 days" ends at.
+	Diagnostics(ctx context.Context, now time.Time) (*Diagnostics, error)
 	Ping(ctx context.Context) error
 	Close() error
 }

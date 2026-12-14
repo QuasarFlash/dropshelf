@@ -1,1 +1,1 @@
-{ "pages": ["administration", "upgrade", "backup", "rotate-secrets", "monitor", "troubleshooting", "uninstall"] }
+{ "pages": ["administration", "upgrade", "backup", "rotate-secrets", "monitor", "troubleshooting", "report-a-problem", "uninstall"] }

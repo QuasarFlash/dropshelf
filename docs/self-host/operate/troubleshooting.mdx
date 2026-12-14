@@ -3,10 +3,94 @@ title: Troubleshoot an instance
 description: Symptoms and errors an operator meets when running dropshelf, what causes each, and how to fix it.
 ---
 
-When you run a dropshelf instance, you might see the following problems. Most of them show first in
-the answer of `/readyz`, the readiness probe, so read it before you search the logs.
+When you run a dropshelf instance, you might see the following problems. Start with the doctor: it
+checks the instance from inside and says how to fix what it finds.
 
-To read `/readyz` from a pod, forward its port and ask:
+## Run the doctor
+
+The doctor checks the configuration, the database and its schema, the bucket, the spool and cache
+directories, sign-in, connector credentials and the clock. To run it in a running pod:
+
+```bash
+kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server doctor
+```
+
+Each check prints one line, and most failures and warnings have a `fix:` line under them:
+
+```text
+dropshelf v0.2.0, linux/amd64
+
+Config
+  ok    loads, no problems
+  ok    storage.driver is s3
+  ok    https
+  ok    2 admins are named
+Database (postgres 16)
+  ok    reachable
+  ok    schema is current
+Storage (s3)
+  ok    bucket answers
+  ok    wrote, read and deleted a probe object
+  ok    spool directory writable, 18 GiB free
+  ok    cache directory writable
+Sign-in (oidc)
+  ok    discovery document loads from <issuer>
+  skip  auth.provider is oidc
+Connectors (on)
+  FAIL  1 of 3 sealed credentials cannot be opened with the current secrets
+        fix: put the retired secret back in connectors.secrets and run
+             dropshelf-server connectors reseal, or enter the credential again
+  ok    no source names an environment variable
+Clock
+  ok    within 1s of the database
+
+1 failure, 0 warnings.
+Not checked here (replicas, ingress limits, backups): https://dropshelf.ai/docs/self-host/install/production-checklist
+```
+
+Each line starts with what the check found:
+
+- `ok`: the check passed.
+- `warn`: it works, but needs your attention.
+- `FAIL`: the check failed, and the command exits `1`.
+- `note`: worth knowing, and not a problem.
+- `skip`: the check did not run, because a check it needs failed or it does not apply.
+
+The output names no hostname, address, email address or secret, so you can paste it into an issue.
+`--json` prints the same report as one object.
+
+To see the hostnames, paths and errors behind each line, add `--full`, and keep that output to
+yourself. An error that may quote a secret, such as a configuration message, shows only on a
+terminal, so run the command with `-it`:
+
+```bash
+kubectl exec -it -n dropshelf deploy/dropshelf -- /dropshelf-server doctor --full
+```
+
+Output that goes to a file or a pipe, and `--json`, leave those errors out and say so on their
+`detail:` line.
+
+The doctor writes one small object to the bucket and deletes it again, to check that it can. It
+changes nothing else.
+
+If neither the doctor nor this page shows the cause, open an issue and paste the doctor's output
+into it, or the output of `dropshelf doctor` for a CLI or agent problem. Make a support bundle only
+when a maintainer asks for one, and never attach it to a public issue.
+[Report a problem](/docs/self-host/operate/report-a-problem) explains both.
+
+The server can load its configuration and then fail to start, for example when the database or the
+bucket does not answer. It then prints its own error, and the doctor's report after it. That report
+writes no probe object, and you can paste it into an issue. The error above it can name hosts. The
+pod's previous log holds both:
+
+```bash
+kubectl -n dropshelf logs deploy/dropshelf --previous
+```
+
+## Read the readiness probe
+
+Most of the problems below also show in the answer of `/readyz`, the readiness probe. To read it from
+a pod, forward its port and ask:
 
 ```bash
 kubectl -n dropshelf port-forward pod/<pod> 8080:8080
