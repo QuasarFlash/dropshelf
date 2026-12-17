@@ -197,3 +197,13 @@ func TestPreviewURL(t *testing.T) {
 	// Nothing to build an address from is not an address.
 	require.Empty(t, ServerConfig{PublicBaseURL: "", BaseDomain: "drop.example.com"}.PreviewURL("foo", 1))
 }
+
+func TestListedQueriesAreOnUnlessSwitchedOff(t *testing.T) {
+	const base = "server:\n  baseDomain: drop.example.com\n  publicBaseURL: https://drop.example.com\ndatabase: { url: \"postgres://dropshelf@localhost/dropshelf\" }\nstorage: { driver: fs }\nauth: { provider: none }\n"
+	c, err := Parse([]byte(base), noEnv)
+	require.NoError(t, err)
+	require.True(t, c.Connectors.ListedQueries, "a file that does not name it leaves it on")
+	c, err = Parse([]byte(base+"connectors: { listedQueries: false }\n"), noEnv)
+	require.NoError(t, err)
+	require.False(t, c.Connectors.ListedQueries)
+}

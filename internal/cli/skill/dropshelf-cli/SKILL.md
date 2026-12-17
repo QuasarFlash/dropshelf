@@ -162,6 +162,11 @@ line when there are sources.
   token in the chat, and never look for one in files or config.
 - When no source holds what the person asks for, or a tool they need is not allowed, say so: an admin
   adds sources and decides which tools a drop may call.
+- A query can also answer other members' agents, apart from the page: add `listed: true` and a
+  one-line `description` of what it answers (at most 200 characters), and optionally a `note` on how
+  to read the answer. Members who can open the drop then find and ask it. List a query when the
+  person asks for that, not on your own. A listed query on an MCP server may call only a tool that
+  says it only reads.
 - The patterns file's "Live company data" is a whole example. For a query's parameter types and
   viewer parameters, read the section "Read company data" of `dropshelf guide platform`.
 

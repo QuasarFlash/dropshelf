@@ -177,3 +177,15 @@ func TestFillBoundsItsOutput(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "too large")
 }
+
+// A listing is no part of a call's hash: the same tool, args and params hash the same with a
+// description beside them, so listing a call keeps its approval and its stats.
+func TestListingStaysOutOfTheCallHash(t *testing.T) {
+	const call = "queries:\n  notes:\n    source: tracker\n    tool: list_notes\n    args: { tag: \"{{tag}}\" }\n    params:\n      tag: { type: string }\n"
+	hash := func(file string) string {
+		qs, err := connector.ParseQueryFile([]byte(file))
+		require.NoError(t, err)
+		return Hash("src1", qs[0].Tool, qs[0].Args, qs[0].Params)
+	}
+	require.Equal(t, hash(call), hash(call+"    listed: true\n    description: Notes by tag.\n    note: Newest first.\n"))
+}

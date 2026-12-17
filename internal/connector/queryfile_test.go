@@ -233,3 +233,75 @@ func TestParseCallReadsAnEmptyArgsAsNone(t *testing.T) {
 	require.NoError(t, err, "an empty args is no args, on a statement too")
 	require.Empty(t, qs[0].Args)
 }
+
+func listingFile(fields string) []byte {
+	return []byte("queries:\n  churn:\n    source: sales\n    sql: SELECT 1\n" + fields)
+}
+
+func TestParseListing(t *testing.T) {
+	one := func(t *testing.T, fields string) QueryDef {
+		t.Helper()
+		qs, err := ParseQueryFile(listingFile(fields))
+		require.NoError(t, err)
+		require.Len(t, qs, 1)
+		return qs[0]
+	}
+	t.Run("listed with a description", func(t *testing.T) {
+		q := one(t, "    listed: true\n    description: \"  Churn per month.  \"\n")
+		require.True(t, q.Listed)
+		require.Equal(t, "Churn per month.", q.Description, "trimmed")
+		require.Empty(t, q.Note)
+	})
+	t.Run("a note keeps its own line breaks", func(t *testing.T) {
+		q := one(t, "    listed: true\n    description: Churn per month.\n    note: |\n      Trials are left out.\n      Status is given.\n\n")
+		require.Equal(t, "Trials are left out.\nStatus is given.", q.Note)
+	})
+	t.Run("a description without listed is a draft", func(t *testing.T) {
+		q := one(t, "    description: Churn per month.\n")
+		require.False(t, q.Listed)
+		require.Equal(t, "Churn per month.", q.Description)
+	})
+	t.Run("neither is today's query", func(t *testing.T) {
+		q := one(t, "")
+		require.False(t, q.Listed)
+		require.Empty(t, q.Description)
+		require.Empty(t, q.Note)
+	})
+	t.Run("lengths count characters, not bytes", func(t *testing.T) {
+		q := one(t, "    listed: true\n    description: \""+strings.Repeat("å", 200)+"\"\n    note: \""+strings.Repeat("ø", 2000)+"\"\n")
+		require.Len(t, []rune(q.Description), 200)
+		require.Len(t, []rune(q.Note), 2000)
+	})
+	for name, c := range map[string]struct{ fields, want string }{
+		"listed without a description": {"    listed: true\n", "listed: true needs a description"},
+		"listed with a blank one":      {"    listed: true\n    description: \"   \"\n", "listed: true needs a description"},
+		"a description of two lines":   {"    description: \"Churn\\nper month\"\n", "description is one line"},
+		"a line separator":             {"    description: \"Churn\\Lper month\"\n", "description is one line"},
+		"a next line":                  {"    description: \"Churn\\Nper month\"\n", "description is one line"},
+		"a description too long":       {"    description: \"" + strings.Repeat("a", 201) + "\"\n", "description may be at most 200 characters"},
+		"a note too long":              {"    note: \"" + strings.Repeat("a", 2001) + "\"\n", "note may be at most 2000 characters"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ParseQueryFile(listingFile(c.fields))
+			require.ErrorContains(t, err, "query churn: ")
+			require.ErrorContains(t, err, c.want)
+		})
+	}
+}
+
+// A listing is no part of what a query is: the hash that approvals and stats are kept under reads
+// the statement and its parameters, and a description beside them changes neither.
+func TestListingStaysOutOfTheHash(t *testing.T) {
+	const listing = "    listed: true\n    description: Churn per month.\n    note: Trials are left out.\n"
+	body := "    params:\n      month: { type: date }\n"
+	sql := "queries:\n  churn:\n    source: sales\n    sql: SELECT :month\n" + body
+	hash := func(file string) string {
+		qs, err := ParseQueryFile([]byte(file))
+		require.NoError(t, err)
+		p, _, err := Prepare(qs[0], BindNumbered, nil)
+		require.NoError(t, err)
+		return Hash("src1", p)
+	}
+	require.Equal(t, hash(sql), hash(sql+listing))
+	require.NotEqual(t, hash(sql), hash(strings.Replace(sql, "SELECT :month", "SELECT :month, 1", 1)), "the statement is in it")
+}

@@ -201,6 +201,17 @@ func brief(s string) string {
 // JSON, else that text as a JSON string. An answer over maxBytes is connector.ErrTooLarge, a
 // context that ran out of time connector.ErrTimeout. The call is made once.
 func (c *Client) Call(ctx context.Context, src *store.ConnectorSource, userID, tool string, args json.RawMessage, maxBytes int64) (json.RawMessage, error) {
+	return c.call(ctx, src, userID, tool, args, maxBytes, false)
+}
+
+// CallReadOnly is Call for a call nobody is watching, such as one a member's agent asked for: the
+// tool's own word that it only reads is read first, whatever the source lets a page call, and a
+// tool that does not say so, or whose word cannot be read, is not called.
+func (c *Client) CallReadOnly(ctx context.Context, src *store.ConnectorSource, userID, tool string, args json.RawMessage, maxBytes int64) (json.RawMessage, error) {
+	return c.call(ctx, src, userID, tool, args, maxBytes, true)
+}
+
+func (c *Client) call(ctx context.Context, src *store.ConnectorSource, userID, tool string, args json.RawMessage, maxBytes int64, mustRead bool) (json.RawMessage, error) {
 	cfg, err := StoredConfig(src.Config)
 	if err != nil {
 		return nil, err
@@ -220,8 +231,8 @@ func (c *Client) Call(ctx context.Context, src *store.ConnectorSource, userID, t
 	if !cfg.Allows(tool) {
 		return nil, fmt.Errorf("%w: %s is not one of source %s's tools", connector.ErrToolNotAllowed, tool, src.Name)
 	}
-	if cfg.Allow == AllowReadOnly {
-		// The source takes the tool's own word that it only reads, so the word is read now, from
+	if cfg.Allow == AllowReadOnly || mustRead {
+		// The source, or the caller, takes the tool's own word that it only reads, so the word is read now, from
 		// the server that is about to be called: a tool that stops saying so stops running.
 		offered, err := toolsOf(ctx, s, g)
 		if err != nil {

@@ -128,6 +128,7 @@ var dropPathRoutes = []call{
 	{method: "GET", path: "/api/v1/drops/%s/assets"},
 	{method: "DELETE", path: "/api/v1/drops/%s/assets/" + gatedCommentID},
 	{method: "GET", path: "/api/v1/drops/%s/queries"},
+	{method: "POST", path: "/api/v1/drops/%s/queries/signups/ask", contentType: "application/json"},
 	{method: "GET", path: "/api/v1/drops/%s/access"},
 	{method: "POST", path: "/api/v1/drops/%s/browser-links", contentType: "application/json"},
 }
@@ -143,7 +144,8 @@ const gatedCollection = "votes"
 func TestEveryStopRouteIsGated(t *testing.T) {
 	// Files on, so the files routes reach their drop check rather than the switch's 404.
 	f := newFixture(t).withAssets().withBrowserLinks()
-	withConnectors(t, f)
+	// Listed queries on, so the ask route reaches its drop check too.
+	withListed(t, f)
 	f.deployDrop(t, "alice", "secret")
 	rr, _ := f.do(t, call{method: "PATCH", path: "/api/v1/drops/secret", user: "alice", body: `{"visibility":"restricted"}`})
 	require.Equal(t, 200, rr.Code, rr.Body.String())
@@ -163,7 +165,7 @@ func TestEveryStopRouteIsGated(t *testing.T) {
 		}
 	}
 	var covered []string
-	replace := strings.NewReplacer("%s", "{slug}", "x%%40example.com", "{email}", gatedDeployID, "{id}", gatedCommentID, "{id}", "/db/"+gatedCollection, "/db/{collection}", "/reactions/heart", "/reactions/{emoji}", "/files/index.html", "/files/{path...}")
+	replace := strings.NewReplacer("%s", "{slug}", "/queries/signups/ask", "/queries/{name}/ask", "x%%40example.com", "{email}", gatedDeployID, "{id}", gatedCommentID, "{id}", "/db/"+gatedCollection, "/db/{collection}", "/reactions/heart", "/reactions/{emoji}", "/files/index.html", "/files/{path...}")
 	for _, c := range dropPathRoutes {
 		covered = append(covered, c.method+" "+replace.Replace(c.path))
 	}

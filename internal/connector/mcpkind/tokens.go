@@ -303,3 +303,38 @@ func (c *Client) tokenRequest(ctx context.Context, endpoint string, form url.Val
 	}
 	return ts, "", nil
 }
+
+// What Availability answers.
+const (
+	Ready             = "ready"
+	ConnectRequired   = "connect_required"
+	ReconnectRequired = "reconnect_required"
+)
+
+// Availability is whether userID could call src now, as far as what is stored says: Ready on a
+// server that asks nobody to sign in or with a connection in use, ConnectRequired with no
+// connection, or for nobody, and ReconnectRequired with one the server stopped accepting. It reads
+// the store alone and asks the server nothing, so a Ready call can still be refused.
+func (c *Client) Availability(ctx context.Context, src *store.ConnectorSource, userID string) (string, error) {
+	cfg, err := StoredConfig(src.Config)
+	if err != nil {
+		return "", err
+	}
+	if cfg.NoSignIn() {
+		return Ready, nil
+	}
+	if userID == "" {
+		return ConnectRequired, nil
+	}
+	conn, err := c.Store.Connectors().GetConnection(ctx, src.ID, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return ConnectRequired, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if conn.State != store.ConnConnected {
+		return ReconnectRequired, nil
+	}
+	return Ready, nil
+}

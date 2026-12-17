@@ -54,6 +54,9 @@ type PlatformRepr struct {
 // queries and the dashboard shows the Connectors page.
 type PlatformConnectorsRepr struct {
 	Enabled bool `json:"enabled"`
+	// ListedQueries is whether a query a drop lists can be found and asked by members' agents. It is
+	// left out when they cannot, as an instance built before it leaves it out.
+	ListedQueries bool `json:"listedQueries,omitempty"`
 }
 
 // PlatformAssetsRepr is uploaded assets (design 2026-10-04 section 14): whether they are on, and the
@@ -139,7 +142,7 @@ func InstanceFromConfig(cfg *config.Config, version string) InstanceRepr {
 		presets = append(presets, p.String())
 	}
 	platform := PlatformRepr{DB: PlatformDBRepr{Enabled: cfg.Platform.DB.Enabled}, Assets: PlatformAssetsRepr{Enabled: cfg.Platform.Assets.Enabled},
-		Connectors: PlatformConnectorsRepr{Enabled: cfg.Connectors.Enabled}}
+		Connectors: PlatformConnectorsRepr{Enabled: cfg.Connectors.Enabled, ListedQueries: cfg.Connectors.Enabled && cfg.Connectors.ListedQueries}}
 	if fl := cfg.Platform.Assets; fl.Enabled {
 		platform.Assets.Limits = &PlatformAssetsLimitsRepr{MaxFileBytes: int64(fl.MaxFileBytes), MaxBytesPerDrop: int64(fl.MaxBytesPerDrop),
 			WritesPerMinutePerMember: fl.WritesPerMinutePerMember}

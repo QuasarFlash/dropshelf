@@ -44,11 +44,10 @@ func (p *Platform) connect(w http.ResponseWriter, r *http.Request) {
 	notFound := func() {
 		WriteProblem(w, r, http.StatusNotFound, "No such query", fmt.Sprintf("This version of the drop has no query %s on source %s.", name, sourceName))
 	}
-	if pr.deployID == "" {
-		notFound()
-		return
-	}
-	q, err := p.Store.Connectors().DeployQuery(ctx, pr.deployID, name)
+	// The query as it stands now: its source, the approval read now and never the one the version
+	// was deployed under (Review Focus 5), blocked when its source no longer allows it, and whose
+	// connection serves it, as the access resolver answers.
+	sq, err := connector.Served(ctx, p.Store, connector.ServedInput{Drop: pr.drop, DeployID: pr.deployID, Name: name, VisitorID: pr.principal.UserID, SourceName: sourceName})
 	if errors.Is(err, store.ErrNotFound) {
 		notFound()
 		return
@@ -57,45 +56,8 @@ func (p *Platform) connect(w http.ResponseWriter, r *http.Request) {
 		p.storeFailure(w, r, err)
 		return
 	}
-	src, err := p.Store.Connectors().GetSource(ctx, q.SourceID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && src.Name != sourceName) {
-		notFound()
-		return
-	}
-	if err != nil {
-		p.storeFailure(w, r, err)
-		return
-	}
-
-	// The approval now, never the one the version was deployed under (Review Focus 5).
-	state := store.QueryPending
-	reason := ""
-	a, err := p.Store.Connectors().GetApproval(ctx, pr.drop.ID, src.ID, q.SQLHash)
-	switch {
-	case err == nil:
-		state, reason = a.State, a.Reason
-	case !errors.Is(err, store.ErrNotFound):
-		p.storeFailure(w, r, err)
-		return
-	}
+	q, src, state, reason, ra, own := sq.Query, sq.Source, sq.State, sq.Reason, sq.RunAs, sq.Own
 	manager := pr.preview && pr.editor
-	// What the source itself no longer allows runs for nobody, whatever the query's state says:
-	// the re-check that writes the state comes after the source's change, and may fail.
-	if kindOwn(src) && !connector.OwnAccessAllowed(q, src) && state != store.QueryDenied {
-		state, reason = store.QueryBlocked, ""
-	}
-	// Whose connection a query that signs each member in runs on, as the access resolver answers:
-	// the visitor's own unless a resolver says otherwise, and none on a server that asks nobody to
-	// sign in.
-	ra := connector.RunAs{}
-	if kindOwn(src) {
-		if ra, err = connector.ResolveAccess(ctx, p.Store, connector.Call{DropID: pr.drop.ID, Source: src, Query: q, VisitorID: pr.principal.UserID}); err != nil {
-			p.storeFailure(w, r, err)
-			return
-		}
-	}
-	// A call on the visitor's own connection, or on none for a visitor who is not signed in.
-	own := ra.Access != "" && ra.Access != "none" && ra.Member == pr.principal.UserID
 	switch state {
 	case store.QueryApproved:
 	case store.QueryPending:
@@ -242,15 +204,4 @@ func (p *Platform) connectFailure(w http.ResponseWriter, r *http.Request, manage
 		detail += " " + err.Error()
 	}
 	WriteProblemCode(w, r, http.StatusBadGateway, "source_failed", "Source failed", detail)
-}
-
-// kindOwn reports whether src's kind signs each member in, so that its queries run on a member's
-// own connection.
-func kindOwn(src *store.ConnectorSource) bool {
-	k, err := connector.KindOf(src)
-	if err != nil {
-		return false
-	}
-	_, ok := k.(connector.OwnAccessKind)
-	return ok
 }

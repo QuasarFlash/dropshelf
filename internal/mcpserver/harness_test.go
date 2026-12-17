@@ -55,6 +55,10 @@ type harness struct {
 	api  http.Handler
 	srv  *httptest.Server
 	now  time.Time
+	// admin is the admin service, set where connectors are on, for a test that changes a source.
+	admin *admin.Service
+	// fake is the test MCP server behind the source company-mcp, set with the mcp switch.
+	fake *mcptest.Server
 }
 
 func newHarness(t *testing.T) *harness {
@@ -130,8 +134,10 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 		LeaseTTL: 2 * time.Minute, Retention: rules, Slugs: checker, MaxDropsPerUser: 10, SpoolDir: t.TempDir(),
 		Now: func() time.Time { return now }, Log: log}
 	var adminSvc *admin.Service
+	var fakeMCP *mcptest.Server
 	if o.connectors {
 		inst.Platform.Connectors.Enabled = true
+		inst.Platform.Connectors.ListedQueries = true
 		rt, err := connector.NewRuntime(connector.RuntimeConfig{CacheBytes: 1 << 20, RunsPerMinutePerDrop: 100, Secrets: []string{"0123456789abcdef0123456789abcdef"}},
 			db.Connectors(), func() time.Time { return now }, log, nil)
 		require.NoError(t, err)
@@ -144,7 +150,7 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 			return u.Groups, nil
 		}}
 		adminSvc = &admin.Service{Store: db, Deploys: svc, Log: log, Now: func() time.Time { return now }, Connectors: rt,
-			ConnectorDefaults: config.Default().Connectors.Defaults, Rechecks: &admin.Rechecks{}}
+			ConnectorDefaults: config.Default().Connectors.Defaults, Rechecks: &admin.Rechecks{}, ListedQueries: true}
 		u := connectortest.PostgresFixture(t)
 		secret := "reader"
 		_, err = adminSvc.CreateSource(ctx, admin.Actor{Kind: obs.ActorUser, UserID: "ADMIN", Source: obs.SourceAPI}, admin.SourceInput{Name: "sales", Driver: "postgres",
@@ -154,6 +160,7 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 		t.Cleanup(adminSvc.WaitRechecks)
 		if o.mcp {
 			fake := mcptest.New()
+			fakeMCP = fake
 			hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fake.Handler().ServeHTTP(w, r) }))
 			t.Cleanup(hs.Close)
 			fake.Base = hs.URL
@@ -190,7 +197,7 @@ func newHarnessOpts(t *testing.T, o harnessOpts) *harness {
 		PublicOrigin: "https://drop.example.com", MaxZipBytes: inst.Limits.MaxZipBytes, LongPollMax: 2 * time.Second, UploadTimeout: time.Minute, MaxCommentBytes: 4096,
 		Now: func() time.Time { return now }, Log: log, TokenDefaultTTL: 24 * time.Hour, TokenMaxTTL: 48 * time.Hour,
 		Instance: inst, Admin: adminSvc, BrowserLinkTTL: linkTTL(o.links), BrowserLinkSessionTTL: linkTTL(o.links)})
-	h := &harness{st: db, svc: svc, held: objects, api: apiHandler, now: now}
+	h := &harness{st: db, svc: svc, held: objects, api: apiHandler, now: now, admin: adminSvc, fake: fakeMCP}
 	// The MCP handler under test sits behind the same bearer check the wiring gives it, so a call
 	// without a token is refused before the SDK sees it.
 	mcpAPI := apiHandler

@@ -1,0 +1,150 @@
+---
+title: Let agents ask a drop's queries
+description: List a query from a dropshelf drop so every member's agent can find it and get the answer the drop's page shows.
+---
+
+A dropshelf drop that shows company data already holds the queries behind its figures. This page is
+for the member who builds such a drop. It explains how to list a query so that other members' agents
+can find it and ask it, and what those agents get back.
+
+## Prerequisites
+
+- The drop reads a connector source through `_dropshelf/queries.yaml`, as
+  [Use company data in a drop](/docs/use/company-data) describes.
+- You are the drop's owner or one of its editors.
+- Listed queries are on. They are on wherever connectors are, unless an admin switched them off, as
+  [Turn on optional features](/docs/self-host/configure/features#listed-queries) describes.
+
+## List a query
+
+To list a query, add `listed` and a `description` to its entry and publish the drop:
+
+1. In `_dropshelf/queries.yaml`, set `listed: true` on the query and describe what it answers:
+
+   ```yaml
+   queries:
+     signups_by_channel:
+       source: warehouse
+       sql: |
+         SELECT channel, sum(signups) AS signups
+         FROM marketing.daily_signups
+         WHERE day >= :from
+         GROUP BY channel
+       params:
+         from: { type: date }
+       listed: true
+       description: Sign-ups per channel since a date you give.
+       note: |
+         Counts are final after two days.
+         Brand and generic search are one channel, "search".
+   ```
+
+2. Publish the drop. The query is listed from the moment the version is live.
+
+The fields are these:
+
+| Field | Limit | What it is for |
+| --- | --- | --- |
+| `listed` | `true` or `false` | Whether members' agents can find and ask the query. |
+| `description` | One line, at most 200 characters | What the query answers. A search matches these words, and an agent reads them to choose. Required with `listed: true`. |
+| `note` | At most 2,000 characters | How to read the answer. It comes back with every answer. |
+
+A tool call on an MCP server is listed the same way:
+
+```yaml
+queries:
+  open_tickets:
+    source: tickets
+    tool: search_tickets
+    args:
+      status: open
+      team: "{{team}}"
+    params:
+      team: { type: enum, values: [support, sales], default: support }
+    listed: true
+    description: Open support tickets for one team.
+    note: |
+      A ticket is open until its requester confirms the fix.
+      Status is given. Do not recompute it from the rows.
+```
+
+Write the description in the words a colleague would ask with. Put what a reader gets wrong in the
+note: a unit, a cut-off, a status that must not be recomputed.
+
+Changing a description or a note needs a new version, like any change to the file. Publishing checks
+every query in the file again, under your own access to its source.
+
+## Who can find and ask
+
+A listed query is found and asked by any member who can open the drop, and by nobody else. A member
+who cannot open the drop gets the same answer as for a query that does not exist.
+
+Members' agents use two tools on the instance's MCP server:
+
+- `find_queries` takes a question in a few plain words and answers at most 10 matches, at most 3
+  from one drop. With a drop's slug in place of a question, it answers everything that drop lists.
+- `ask_query` runs one match and answers what the drop's page gets, with the description, the note,
+  the drop's address and version, and when the figures were read.
+
+An ask runs as the page's own call does. A query on a database runs under the access of the member
+who published it, so every asker gets the figures the page shows. A query on an MCP server runs with
+the asker's own connection to that server. An asker who is not connected is told where to connect.
+
+The drop's page is not touched: listing a query changes nothing for its visitors.
+
+## What an ask can call
+
+A listed query on an MCP server may call only a tool that says of itself that it only reads.
+Publishing refuses a listed query whose tool does not say so.
+
+Publishing can read a tool's marking only when the server needs no sign-in or you are connected to
+it. When it cannot, the version is published, and the check on each ask is the one that holds. An
+ask that reaches the server checks the marking first, and is refused when the tool does not say it
+only reads or when the marking cannot be read. So a query you published can still be refused when
+it is asked. An answer that comes from the cache calls nothing and is not checked.
+
+That marking is the server's own word, and dropshelf cannot check it. Where a write would matter,
+ask the admin to give the source a credential that cannot write.
+
+A query on a database is one `SELECT`, checked when you publish.
+
+## Large answers
+
+An answer to an agent is kept small. What happens to a large one depends on what it is:
+
+| Answer | What the agent gets |
+| --- | --- |
+| Rows from a database | At most 200 rows and at most 64 KB. `leftOut.rows` counts the rows left out. |
+| A list from a tool | Whole items up to 64 KB. `leftOut.items` counts the items left out. |
+| Text from a tool | The first 64 KB, cut between characters. `leftOut.bytes` counts the bytes left out. |
+| Anything else from a tool, over 64 KB | No part of it. The ask fails with the code `too_large` and asks for narrower inputs. |
+
+Every answer has `complete`. It is `false` when the answer was cut, so the agent does not add up a
+partial result. Give a query parameters that narrow it, such as a date or a channel, when its full
+answer is larger than that.
+
+## See how often a query is asked
+
+To see a listed query's asks:
+
+1. Open the drop, and select the **Settings** tab in its panel.
+2. Under **Data**, open **Connected sources** and select the query.
+
+The line under the query's entry counts the asks of the last seven days. It also counts the asks
+that stopped because the asker was not connected to the query's MCP server.
+
+An admin can stop a single listing, with a reason, on **Admin > Connectors > Queries**. The same
+line then says so. The query still runs on the drop's page.
+
+## Confirm it worked
+
+Open **Connected sources** again and select the query. The line under its entry starts with
+**Listed for agents**. Then ask your agent for the drop's listed queries: over MCP it calls
+`find_queries` with the drop's name, and the query is in the answer with its description.
+
+## Next steps
+
+- [Use company data in a drop](/docs/use/company-data)
+- [Use an MCP server's data in a drop](/docs/use/mcp-data)
+- [Connect an agent](/docs/agents/connect)
+- [MCP server](/docs/reference/mcp)

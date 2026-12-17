@@ -884,6 +884,13 @@
       "description": "How many queries one drop may run against its sources per minute on one replica. Answers served from the cache do not count."
     },
     {
+      "key": "connectors.listedQueries",
+      "env": "DROPSHELF_CONNECTORS_LISTED_QUERIES",
+      "type": "boolean",
+      "default": true,
+      "description": "Whether a query that a drop lists (`listed: true` in its queries file) can be found and asked by members' agents, through the API and the MCP server. While it is off a query may still be marked as listed, and nothing offers it."
+    },
+    {
       "key": "connectors.defaults.cache",
       "env": "DROPSHELF_CONNECTORS_DEFAULTS_CACHE",
       "type": "duration",

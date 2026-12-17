@@ -77,8 +77,10 @@ type Service struct {
 	Invalidate        func(ctx context.Context, inv connector.Invalidation) error
 	// MCP makes calls on sources that are MCP servers and holds members' connections to them; nil
 	// when connectors are off. PublicURL is the dashboard's address.
-	MCP       *mcpkind.Client
-	PublicURL string
+	MCP *mcpkind.Client
+	// ListedQueries is whether a query a drop lists can be found and asked through the API.
+	ListedQueries bool
+	PublicURL     string
 	// Rechecks is the scope re-check bookkeeping, shared by copies of the service; nil makes one.
 	Rechecks *Rechecks
 	// RetryDelay is how long a re-check that blocked queries it could not check waits before it tries

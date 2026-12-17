@@ -282,6 +282,28 @@ connectors:
 Members' tokens are sent to an `http://` address unencrypted, so leave this off for any server
 reached over a network you do not control.
 
+### Listed queries
+
+With connectors on, a drop's owner or editor can list a query for members' agents. An agent then
+finds the query and gets the answer the drop's page shows, through two tools on the MCP server,
+`find_queries` and `ask_query`. [Let agents ask a drop's queries](/docs/use/listed-queries) explains
+what members see.
+
+Listed queries are on by default. To turn them off for the whole instance, set
+`connectors.listedQueries`:
+
+```yaml
+connectors:
+  enabled: true
+  listedQueries: false
+```
+
+While they are off, the two tools are not served and nothing is found or asked. Drops still publish
+with `listed` in their queries file, and their pages are not affected.
+
+To stop one listing and leave the rest, open the query on **Admin > Connectors > Queries** and
+select **Deny listing…**. The drop's owner and editors see the reason you give.
+
 ## Confirm it worked
 
 Open **Admin > Settings**. Its **Configuration** shows the effective settings, with `enabled: true`

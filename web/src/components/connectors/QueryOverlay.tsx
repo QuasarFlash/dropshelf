@@ -2,10 +2,10 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { detailOf } from '../../api/client'
-import { useDecideQuery, useQueryNote, useRecheck } from '../../api/connectors'
+import { useDecideQuery, useListingDenial, useQueryNote, useRecheck } from '../../api/connectors'
 import type { ConnectorSource, QueryApproval } from '../../api/types'
 import { relative } from '../../lib/expiry'
-import { NOTE_MAX, bindingSentence, listWords, noteLength, plural, queryKey, refKey, runsWith, shortMs, sourcePath, whoName } from '../../lib/connectors'
+import { NOTE_MAX, bindingSentence, listWords, mcpConfigOf, noteLength, plural, queryKey, refKey, runsWith, shortMs, sourcePath, whoName } from '../../lib/connectors'
 import { policyUI } from '../../lib/extend'
 import Button from '../ui/Button'
 import CopyButton from '../ui/CopyButton'
@@ -22,9 +22,123 @@ const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeri
 type Pending = null | { then: () => void }
 
 /**
+ * Listed is what a drop tells members' agents of a query it lists for them, how often they asked
+ * it, and the admin's switch for the listing alone: the query and the drop's page are not touched.
+ */
+function Listed({ query: q, signsIn }: { query: QueryApproval; signsIn: boolean }) {
+  const ids = useId()
+  const change = useListingDenial()
+  const [denying, setDenying] = useState(false)
+  const [reason, setReason] = useState('')
+  const [failure, setFailure] = useState('')
+  const reasonRef = useRef<HTMLTextAreaElement>(null)
+  const denyRef = useRef<HTMLButtonElement>(null)
+  // The reason takes the focus when it opens, and gives it back to its button when Escape closes it:
+  // the button is not mounted until the reason is gone.
+  const escaped = useRef(false)
+  useEffect(() => {
+    if (denying) reasonRef.current?.focus()
+    else if (escaped.current) denyRef.current?.focus()
+    escaped.current = false
+  }, [denying])
+  const l = q.listing
+  if (!l) return null
+
+  async function set(deny: boolean) {
+    setFailure('')
+    try {
+      // By the name the live version gives it: the row keeps the name the query first had.
+      await change.mutateAsync({ slug: q.drop.slug, name: l!.name, deny, reason: reason.trim() })
+      setDenying(false)
+      setReason('')
+    } catch (e) {
+      setFailure(`The listing of ${q.name} could not be ${deny ? 'denied' : 'allowed'}. ${detailOf(e as Error)}`)
+    }
+  }
+
+  return (
+    <section aria-labelledby={`${ids}-listed`} className="space-y-2">
+      <h3 id={`${ids}-listed`} className="text-label font-semibold">
+        Listed for agents
+      </h3>
+      {l.denied && (
+        <>
+          <p className="text-sm">An admin stopped this listing. Members' agents no longer find it or ask it. The drop's page runs the query as before.</p>
+          {l.deniedReason ? <blockquote className="rounded-card bg-sunken px-3.5 py-2.5 text-sm">{l.deniedReason}</blockquote> : <p className="text-label text-text-muted">No reason was given.</p>}
+        </>
+      )}
+      <dl className="grid grid-cols-[minmax(0,160px)_minmax(0,1fr)] gap-x-6 gap-y-1.5 text-label [&_dt]:text-text-muted">
+        <dt>Description</dt>
+        <dd>{l.description}</dd>
+        {l.note && (
+          <>
+            <dt>Note</dt>
+            <dd className="whitespace-pre-wrap">{l.note}</dd>
+          </>
+        )}
+        <dt>Asks, last 7 days</dt>
+        <dd className="font-mono tabular-nums">{q.stats7d.asks}</dd>
+        {signsIn && (
+          <>
+            <dt>Stopped, no connection</dt>
+            <dd className="font-mono tabular-nums">{q.stats7d.asksStopped}</dd>
+          </>
+        )}
+      </dl>
+      {failure && (
+        <Note tone="danger" role="alert">
+          <p>{failure}</p>
+        </Note>
+      )}
+      {denying ? (
+        <div className="grid gap-1.5">
+          <label htmlFor={`${ids}-listing-reason`} className="text-label font-medium">
+            Reason
+            <Opt />
+          </label>
+          <Textarea
+            ref={reasonRef}
+            id={`${ids}-listing-reason`}
+            rows={3}
+            className="w-full"
+            value={reason}
+            data-escape-stays=""
+            onChange={(e) => setReason(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                escaped.current = true
+                setDenying(false)
+              }
+            }}
+          />
+          <p className="text-xs text-text-muted">The drop's owner and editors see this.</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDenying(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={change.isPending} disabled={[...reason.trim()].length > 500} onClick={() => void set(true)}>
+              Deny listing
+            </Button>
+          </div>
+        </div>
+      ) : l.denied ? (
+        <Button size="sm" variant="secondary" loading={change.isPending} onClick={() => void set(false)}>
+          Allow listing
+        </Button>
+      ) : (
+        <Button ref={denyRef} size="sm" variant="secondary" onClick={() => setDenying(true)}>
+          Deny listing…
+        </Button>
+      )}
+    </section>
+  )
+}
+
+/**
  * QueryOverlay is one query in a drop (design connectors.md, Query overlay): its state and why, the
- * decision at hand, the admins' note with its own Save, the SQL, its last seven days and what it runs
- * under. Previous and Next walk the table's order, so a queue of waiting queries is quick to work
+ * decision at hand, the admins' note with its own Save, the SQL, its last seven days, what the drop
+ * tells members' agents of it when it is listed for them, and what it runs under. Previous and Next walk the table's order, so a queue of waiting queries is quick to work
  * through; the window stays open after a decision. Leaving with an unsaved note asks first.
  */
 export default function QueryOverlay({
@@ -376,6 +490,9 @@ export default function QueryOverlay({
             )}
           </dl>
         </section>
+
+        {/* The key remounts it for the next query, so a half-written reason is not carried over. */}
+        <Listed key={queryKey(q)} query={q} signsIn={!!q.tool && !!source && mcpConfigOf(source).auth !== 'none'} />
 
         <section className="space-y-1 text-label">
           {q.tool ? (

@@ -91,6 +91,9 @@ func (c *Checker) Check(ctx context.Context, p auth.Principal, dropID, visibilit
 		if err != nil {
 			return nil, err
 		}
+		// The listing is the file's word about the query, the same for every kind, and no part of
+		// what the kind checked or hashed.
+		q.Listed, q.Description, q.Note = def.Listed, def.Description, def.Note
 		out = append(out, CheckedQuery{Query: q, Source: src})
 	}
 	return out, nil

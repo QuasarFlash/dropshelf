@@ -275,6 +275,31 @@ These rules hold for every call:
 [Use an MCP server's data in a drop](/docs/use/mcp-data) explains connecting and what each visitor
 sees.
 
+## List a query for agents
+
+A query can also answer members' agents, apart from the page. Add `listed: true` and a one-line
+`description` to its entry, and optionally a `note` on how to read the answer:
+
+```yaml
+queries:
+  daily_signups:
+    source: sales
+    sql: |
+      SELECT day, channel, signups
+      FROM marketing.daily_signups
+      WHERE day >= :from
+      ORDER BY day
+    params:
+      from: { type: date }
+    listed: true
+    description: Sign-ups per day and channel since a date you give.
+    note: Counts are final after two days.
+```
+
+Any member who can open the drop then has an agent that finds the query with `find_queries` and
+gets its answer with `ask_query`. [Let agents ask a drop's queries](/docs/use/listed-queries) explains
+the limits and what an ask may call.
+
 ## Confirm it worked
 
 Open the drop's address while signed in. The page greets you by name. With drop data on, open the

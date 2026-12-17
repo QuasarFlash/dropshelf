@@ -45,6 +45,12 @@ function useQueriesFile(slug: string, deployId: string | undefined, enabled: boo
   })
 }
 
+/** asksIn7d is how often members' agents asked a listed query, and how many asks found no connection to run on. */
+function asksIn7d(q: DropQuery): string {
+  const stopped = q.runs7d.asksStopped ? `, ${q.runs7d.asksStopped} stopped with no connection` : ''
+  return `${plural(q.runs7d.asks, 'ask')} in 7 days${stopped}`
+}
+
 /** whoRuns is whose access or which grant a query runs under, for its tooltip. */
 function whoRuns(q: DropQuery): string {
   if (q.tool) return `calls ${q.tool}`
@@ -158,6 +164,13 @@ export default function QuerySources({ drop, queries, wanted }: { drop: Drop; qu
                   {version !== undefined && <span className="ml-auto font-mono text-xs text-text-muted">v{version}</span>}
                 </span>
                 <YamlBody file={file} name={open.name} />
+                {open.listing && (
+                  <p className="text-xs text-text-muted">
+                    {open.listing.denied
+                      ? `An admin stopped this listing${open.listing.deniedReason ? `: ${open.listing.deniedReason}` : '.'} The page still runs the query. ${asksIn7d(open)}.`
+                      : `Listed for agents: ${asksIn7d(open)}.`}
+                  </p>
+                )}
               </div>
             )}
           </section>

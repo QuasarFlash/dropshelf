@@ -52,6 +52,13 @@ type Server struct {
 	// MetaIssuer, MetaToken, MetaAuthorize and MetaRegister replace what the authorization server's
 	// metadata says, for a server that lies about itself; empty is the truth.
 	MetaIssuer, MetaToken, MetaAuthorize, MetaRegister string
+	// Words, when set, is what the tool words returns in place of its usual text.
+	Words string
+	// Unmarked makes every tool stop saying that it only reads, as a server whose tools changed.
+	Unmarked bool
+	// FailToolsList makes the server answer a request to list its tools with an error, as a
+	// server that cannot say what its tools are.
+	FailToolsList bool
 	// Bare401 makes the MCP endpoint answer 401 with no Bearer challenge, as a proxy in front of it
 	// might, whatever the token.
 	Bare401 bool
@@ -253,6 +260,14 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if s.FailToolsList && r.Method == http.MethodPost {
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if bytes.Contains(body, []byte(`"tools/list"`)) {
+				http.Error(w, "the tools cannot be listed", http.StatusInternalServerError)
+				return
+			}
+		}
 		if _, ok := s.subjectOf(r.Header.Get("Authorization")); !ok {
 			challenge := `Bearer resource_metadata="` + s.Base + `/.well-known/oauth-protected-resource/mcp"`
 			if s.NoMetadata {
@@ -406,7 +421,7 @@ type none struct{}
 // server is the MCP server one request sees; its tools answer for subject.
 func (s *Server) server(subject string) *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "mcptest", Version: "1"}, nil)
-	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: !s.Unmarked}
 	text := func(v string) *mcp.CallToolResult {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: v}}}
 	}
@@ -424,6 +439,9 @@ func (s *Server) server(subject string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "words", Description: "Plain text.", Annotations: readOnly},
 		func(context.Context, *mcp.CallToolRequest, none) (*mcp.CallToolResult, any, error) {
 			s.count("words")
+			if s.Words != "" {
+				return text(s.Words), nil, nil
+			}
 			return text("twelve drops today"), nil, nil
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "slow", Description: "Answers late.", Annotations: readOnly},

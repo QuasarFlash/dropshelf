@@ -397,6 +397,50 @@ const res = await dropshelf.connect('tickets').run('open_tickets', { team: 'sale
 - A visitor connects with `dropshelf connections connect <source>`, or on **Connections** in the
   dashboard's account menu. **Data** in the dashboard's toolbar lists the servers a drop calls.
 
+### List a query for agents
+
+A query can also answer members' agents. Mark it `listed` and say what it answers, and any member
+who can open the drop has an agent that finds it (`find_queries` over MCP) and gets the answer the
+page gets (`ask_query`). The page itself is not changed.
+
+```yaml
+queries:
+  signups_by_channel:
+    source: sales
+    sql: |
+      SELECT channel, sum(signups) AS signups
+      FROM marketing.daily_signups
+      WHERE day >= :from
+      GROUP BY channel
+    params:
+      from: { type: date }
+    listed: true
+    description: Sign-ups per channel since a date you give.
+    note: |
+      Counts are final after two days.
+```
+
+- `listed: true` needs a `description`: one line, at most 200 characters. It is what a search
+  matches and what an agent reads to choose, so write it in the words someone would ask with.
+- `note` is optional, at most 2,000 characters: how to read the answer. It comes back with every
+  answer. Put a unit, a cut-off or a status that must not be recomputed there.
+- An ask runs as the page's call does: SQL under the grant the query was published with, a tool
+  with the asker's own connection. Only members who can open the drop find or ask the query.
+- A listed query on an MCP server may call only a tool that says it only reads, on every kind of
+  source, `allow: all` included. A publish refuses one that does not. It can read the marking only
+  when the server needs no sign-in or the publisher is connected; otherwise the publish goes through
+  and the ask decides. An ask that reaches the server checks the marking first and is refused when
+  the tool does not say it only reads, or when the marking cannot be read. An answer from the cache
+  is not checked.
+- An answer to an agent is kept small, and `complete: false` with `leftOut` says what was cut: SQL
+  rows at 200 rows and 64 KB (`leftOut.rows`), a tool's list at whole items up to 64 KB
+  (`leftOut.items`), a tool's text at 64 KB (`leftOut.bytes`). Any other tool result over 64 KB is
+  refused with the code `too_large`. Give a query that answers more a parameter that narrows it.
+- The three fields are not part of what a query is: changing them keeps its state and its cached
+  answers. A publish still checks every query in the file.
+- An admin can switch listed queries off for the instance, or deny one listing with a reason. The
+  page's own calls go on working either way.
+
 ## Routes behind the calls
 
 Every call of `dropshelf.js` is one request to the drop's own address. A page uses the module. The

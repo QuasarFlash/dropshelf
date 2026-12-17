@@ -156,7 +156,7 @@ func TestEveryToolSchemaPassesThePortabilityLint(t *testing.T) {
 	s := h.session(t, "alice")
 	res, err := s.ListTools(context.Background(), nil)
 	require.NoError(t, err)
-	all := &server{cfg: Config{Instance: api.InstanceRepr{Platform: api.PlatformRepr{Connectors: api.PlatformConnectorsRepr{Enabled: true}}}}}
+	all := &server{cfg: Config{Instance: api.InstanceRepr{Platform: api.PlatformRepr{Connectors: api.PlatformConnectorsRepr{Enabled: true, ListedQueries: true}}}}}
 	require.Len(t, res.Tools, len(all.tools()), "every registered tool is served")
 	var findings []string
 	for _, tool := range res.Tools {

@@ -481,6 +481,10 @@ type ConnectorsConfig struct {
 	// How many queries one drop may run against its sources per minute on one replica. Answers served
 	// from the cache do not count.
 	RunsPerMinutePerDrop int `yaml:"runsPerMinutePerDrop"`
+	// Whether a query that a drop lists (`listed: true` in its queries file) can be found and asked by
+	// members' agents, through the API and the MCP server. While it is off a query may still be marked
+	// as listed, and nothing offers it.
+	ListedQueries bool `yaml:"listedQueries"`
 	// The settings a new source starts with. An admin changes them per source, never above 100,000
 	// rows, `50MB`, a `5m` timeout or 32 connections.
 	Defaults ConnectorDefaults `yaml:"defaults"`
@@ -615,7 +619,7 @@ func Default() *Config {
 			Heartbeat: Duration(25 * time.Second), ReplayBufferBytes: Bytes(32 << 20), SubscriberQueue: 256,
 		},
 			Assets: PlatformAssetsConfig{MaxFileBytes: Bytes(25 << 20), MaxBytesPerDrop: Bytes(500 << 20), WritesPerMinutePerMember: 30}},
-		Connectors: ConnectorsConfig{CacheBytes: Bytes(64 << 20), RunsPerMinutePerDrop: 120, Defaults: ConnectorDefaults{
+		Connectors: ConnectorsConfig{CacheBytes: Bytes(64 << 20), RunsPerMinutePerDrop: 120, ListedQueries: true, Defaults: ConnectorDefaults{
 			Cache: Duration(15 * time.Minute), MinCache: Duration(time.Minute), Timeout: Duration(30 * time.Second),
 			MaxRows: 10000, MaxConcurrent: 4, MaxBytes: Bytes(5 << 20)}},
 		Slugs: SlugsConfig{Reserved: []string{

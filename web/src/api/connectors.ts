@@ -139,6 +139,19 @@ export function useQueryNote() {
   })
 }
 
+/**
+ * useListingDenial stops a listed query being offered to members' agents, or offers it again. The
+ * denial is the drop's and the query's name's, so it is addressed by slug and name.
+ */
+export function useListingDenial() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ slug, name, deny, reason }: { slug: string; name: string; deny: boolean; reason?: string }) =>
+      api<void>(`/api/v1/admin/drops/${enc(slug)}/queries/${enc(name)}/listing-denial`, deny ? { method: 'PUT', body: { reason: reason ?? '' } } : { method: 'DELETE' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: connectorKeys.all }),
+  })
+}
+
 /** useDropQueries is a drop's live queries for its Data section. */
 export function useDropQueries(slug: string, enabled = true) {
   return useQuery({

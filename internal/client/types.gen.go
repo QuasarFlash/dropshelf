@@ -90,6 +90,31 @@ type AnchorSpotPoint struct {
 	Y float64 `json:"y"`
 }
 
+type AskAnswer struct {
+	// False when result is a leading part of the answer.
+	Complete bool `json:"complete"`
+	// What the query answers, in its writer's one line.
+	Description string        `json:"description"`
+	Drop        AskAnswerDrop `json:"drop"`
+	// When the source gave this answer; earlier than now when it comes from the cache.
+	FetchedAt time.Time `json:"fetchedAt"`
+	// Present when complete is false: how much was dropped, as rows, items or bytes.
+	LeftOut map[string]int `json:"leftOut,omitempty"`
+	// How to read the answer, in its writer's words; empty when there is none.
+	Note string `json:"note"`
+	// For a statement, {columns, rows} as the drop's page gets them. For a call on an MCP server, what the tool returned.
+	Result json.RawMessage `json:"result"`
+}
+
+type AskAnswerDrop struct {
+	// The drop's slug.
+	Slug string `json:"slug"`
+	// Where the drop is read as a page.
+	URL string `json:"url"`
+	// The live version, whose query answered.
+	Version int `json:"version"`
+}
+
 type BrowserLink struct {
 	// When the link stops working if nobody has opened it.
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -459,10 +484,12 @@ type DropQuery struct {
 	// The query's own cache time, empty for the source's default.
 	Cache   string             `json:"cache"`
 	Columns []DropQueryColumns `json:"columns"`
-	Name    string             `json:"name"`
-	Reason  string             `json:"reason"`
-	Runs7d  QueryStats         `json:"runs7d"`
-	Source  string             `json:"source"`
+	// Present for a query the live version lists for members' agents.
+	Listing *QueryListing `json:"listing,omitempty"`
+	Name    string        `json:"name"`
+	Reason  string        `json:"reason"`
+	Runs7d  QueryStats    `json:"runs7d"`
+	Source  string        `json:"source"`
 	// One of: approved, pending, denied, blocked.
 	State string `json:"state"`
 	// For a query that calls an MCP server: the tool it calls.
@@ -654,6 +681,8 @@ type InstancePlatformAssets struct {
 type InstancePlatformConnectors struct {
 	// Whether a drop may read company data through connector sources: a deploy may carry _dropshelf/queries.yaml and drop hosts serve /_dropshelf/connect. Off means the queries file is refused and the routes answer 404.
 	Enabled bool `json:"enabled"`
+	// Whether a query that a drop lists can be found and asked by members' agents. Left out when they cannot, which is always so with connectors off.
+	ListedQueries *bool `json:"listedQueries,omitempty"`
 }
 
 type InstancePlatformDB struct {
@@ -661,6 +690,50 @@ type InstancePlatformDB struct {
 	Enabled bool `json:"enabled"`
 	// Present when enabled is true.
 	Limits *PlatformDBLimits `json:"limits,omitempty"`
+}
+
+type ListedQuery struct {
+	// Whether the caller could ask it now, as far as their stored connection to the source says; the source itself is not asked. A database is always ready. One of: ready, connect_required, reconnect_required.
+	Availability string `json:"availability"`
+	// Where the caller connects to the source. Present unless availability is ready.
+	ConnectURL *string `json:"connectUrl,omitempty"`
+	// What the query answers, in its writer's one line.
+	Description string          `json:"description"`
+	Drop        ListedQueryDrop `json:"drop"`
+	// The parameters an ask may pass. One with a default may be left out.
+	Inputs []ListedQueryInput `json:"inputs"`
+	// sql for a statement on a database, mcp for a call on an MCP server. One of: sql, mcp.
+	Kind string `json:"kind"`
+	// The query's name within its drop.
+	Query string `json:"query"`
+	// The source it reads.
+	Source string `json:"source"`
+}
+
+type ListedQueryDrop struct {
+	// Its owner's name.
+	Owner string `json:"owner"`
+	// The drop's slug.
+	Slug string `json:"slug"`
+	// Its title; empty when it has none.
+	Title string `json:"title"`
+}
+
+type ListedQueryInput struct {
+	// The value used when the ask leaves it out.
+	Default *string `json:"default,omitempty"`
+	// The parameter's name.
+	Name string `json:"name"`
+	// Its type: string, int, number, bool, date, timestamp or enum.
+	Type string `json:"type"`
+	// For an enum, the values it takes.
+	Values []string `json:"values,omitempty"`
+}
+
+type ListedQueryMatches struct {
+	// With no matches: what to pass instead.
+	Hint    *string       `json:"hint,omitempty"`
+	Matches []ListedQuery `json:"matches"`
 }
 
 type LiveMoved struct {
@@ -967,6 +1040,8 @@ type QueryApproval struct {
 	Drop       QueryApprovalDrop `json:"drop"`
 	// What approval is keyed on, with the drop and source.
 	Hash string `json:"hash"`
+	// Present for a query the drop's live version lists for members' agents.
+	Listing *QueryListing `json:"listing,omitempty"`
 	// The query's name when it was first deployed.
 	Name string `json:"name"`
 	// The admins' own words on the query; empty for none.
@@ -995,6 +1070,19 @@ type QueryApprovalSource struct {
 	Name string `json:"name"`
 }
 
+type QueryListing struct {
+	// Whether an admin stopped it being offered to members' agents.
+	Denied bool `json:"denied"`
+	// The admin's reason, when one was given.
+	DeniedReason *string `json:"deniedReason,omitempty"`
+	// What the query answers, in its writer's one line.
+	Description string `json:"description"`
+	// The query's name in the live version, which denyListing and allowListing take. It differs from an admins' row's name after a rename.
+	Name string `json:"name"`
+	// How to read the answer; empty for none.
+	Note string `json:"note"`
+}
+
 type QueryState struct {
 	// What it runs under: the grant it was deployed with.
 	BoundTo []GrantRef `json:"boundTo"`
@@ -1007,9 +1095,13 @@ type QueryState struct {
 }
 
 type QueryStats struct {
-	AvgMs     int `json:"avgMs"`
-	CacheHits int `json:"cacheHits"`
-	Errors    int `json:"errors"`
+	// Asks of a listed query by members' agents, counted apart from the runs they started.
+	Asks int `json:"asks"`
+	// Asks that found no connection to run on.
+	AsksStopped int `json:"asksStopped"`
+	AvgMs       int `json:"avgMs"`
+	CacheHits   int `json:"cacheHits"`
+	Errors      int `json:"errors"`
 	// The newest failure's words.
 	LastError *string    `json:"lastError,omitempty"`
 	LastRunAt *time.Time `json:"lastRunAt"`

@@ -511,7 +511,8 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, err
 	}
 	instance := api.InstanceFromConfig(cfg, version.Version)
 	adminSvc := &admin.Service{Store: st, Deploys: svc, Log: log.With("component", "admin"), Now: now,
-		Connectors: connectors, ConnectorDefaults: cfg.Connectors.Defaults, Rechecks: &admin.Rechecks{}}
+		Connectors: connectors, ConnectorDefaults: cfg.Connectors.Defaults, Rechecks: &admin.Rechecks{},
+		ListedQueries: cfg.Connectors.ListedQueries}
 	if mcpClient != nil {
 		adminSvc.MCP, adminSvc.PublicURL = mcpClient, cfg.Server.PublicBaseURL
 		// A run that finds a member's connection refused forgets what it was known to offer.

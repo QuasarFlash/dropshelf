@@ -71,6 +71,7 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 		"testConnectorFields":    "signs in with typed fields and reads the catalog; it stores nothing",
 		"probeConnectorServer":   "asks an address how it signs members in; it stores nothing",
 		"runQuery":               "a read; it is counted in the query stats, not the event log",
+		"askListedQuery":         "a read, as the drop's page is; it is counted in the query stats, not the event log",
 		"recheckConnectorSource": "its events are per query it blocks or restores (query.block, query.unblock), none when nothing changes",
 	}
 	drop := zipOf(t, map[string]string{"index.html": "<h1>hi</h1>"})
@@ -199,6 +200,15 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 		{op: "denyQuery", call: func() call {
 			return call{method: "POST", path: decidePath + "/deny", user: "admin", body: `{"reason":"no"}`, contentType: "application/json"}
 		}, event: "query.deny", target: func() string { return "dash" }},
+		{op: "denyListing", setup: func() {
+			f.deps.Admin.ListedQueries = true
+			f.h = New(f.deps)
+		}, call: func() call {
+			return call{method: "PUT", path: "/api/v1/admin/drops/dash/queries/q/listing-denial", user: "admin", body: `{"reason":"no"}`, contentType: "application/json"}
+		}, event: "query.listing.deny", target: func() string { return "dash" }},
+		{op: "allowListing", call: func() call {
+			return call{method: "DELETE", path: "/api/v1/admin/drops/dash/queries/q/listing-denial", user: "admin"}
+		}, event: "query.listing.allow", target: func() string { return "dash" }},
 		{op: "deleteConnectorSource", call: func() call {
 			return call{method: "DELETE", path: "/api/v1/admin/connectors/" + sourceID, user: "admin"}
 		}, event: "connector.source.delete", target: func() string { return "ev-src" }},

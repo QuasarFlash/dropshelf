@@ -558,3 +558,19 @@ func TestMixedFileSQLAndCall(t *testing.T) {
 	_, err = e.c.Check(ctx, e.owner, d.ID, d.Visibility, []byte("queries:\n  q: { source: company-mcp, sql: SELECT 1 }\n"))
 	require.ErrorContains(t, err, "sql")
 }
+
+// A listing travels with the checked query, so the version that stores it stores the listing too.
+func TestCheckerKeepsTheListing(t *testing.T) {
+	e := newCheckEnv(t)
+	qs, err := e.c.Check(context.Background(), e.owner, "", store.VisibilityPublic,
+		[]byte(signups+"    listed: true\n    description: Signups per day and channel.\n    note: Email channels only.\n"))
+	require.NoError(t, err)
+	require.Len(t, qs, 1)
+	require.True(t, qs[0].Query.Listed)
+	require.Equal(t, "Signups per day and channel.", qs[0].Query.Description)
+	require.Equal(t, "Email channels only.", qs[0].Query.Note)
+
+	plain, err := e.c.Check(context.Background(), e.owner, "", store.VisibilityPublic, []byte(signups))
+	require.NoError(t, err)
+	require.Equal(t, plain[0].Query.SQLHash, qs[0].Query.SQLHash, "and is no part of its hash")
+}

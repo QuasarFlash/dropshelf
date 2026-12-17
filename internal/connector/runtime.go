@@ -62,6 +62,10 @@ type RunRequest struct {
 	CacheFor time.Duration
 	Manager  bool
 	Info     RunInfo
+	// Ask marks a run started by a member's agent asking a listed query, with nobody looking at a
+	// page: a kind that calls tools then runs only a tool that says it only reads. It is no part
+	// of the cache key, so an ask is served by what the page fetched, which runs nothing.
+	Ask bool
 	// As is the member whose connection the run uses, for a kind whose sources sign each member
 	// in; it is part of the cache key. Empty for a source with a credential of its own.
 	As string
@@ -389,20 +393,46 @@ func (rt *Runtime) Run(ctx context.Context, req RunRequest) (*Answer, error) {
 		}
 		return rt.runOnce(ctx, req, key)
 	}
+	return rt.fly(ctx, req, key, key)
+}
+
+// askFailed is the failure of a run an ask started, as those who joined the run receive it.
+type askFailed struct{ err error }
+
+func (e *askFailed) Error() string { return e.err.Error() }
+func (e *askFailed) Unwrap() error { return e.err }
+
+// fly runs the query once for everyone who asks for it under flight at the same moment, and fills
+// the cache under key.
+func (rt *Runtime) fly(ctx context.Context, req RunRequest, key, flight string) (*Answer, error) {
 	var mine atomic.Bool
 	// Only the request that runs the query spends the drop's budget: one that joins a run in
 	// flight costs the source nothing, as a cache hit does (spec 9 step 6).
-	ch := rt.sf.DoChan(key, func() (any, error) {
+	ch := rt.sf.DoChan(flight, func() (any, error) {
 		mine.Store(true)
 		if err := rt.spend(req.DropID); err != nil {
 			return nil, err
 		}
-		return rt.runOnce(context.WithoutCancel(ctx), req, key)
+		a, err := rt.runOnce(context.WithoutCancel(ctx), req, key)
+		if err != nil && req.Ask {
+			return nil, &askFailed{err}
+		}
+		return a, err
 	})
 	select {
 	case res := <-ch:
 		if res.Err != nil {
-			return nil, res.Err
+			var af *askFailed
+			if !errors.As(res.Err, &af) {
+				return nil, res.Err
+			}
+			if req.Ask || mine.Load() {
+				return nil, af.err
+			}
+			// A page's run joined one an ask started, and the ask's failed. An ask is held to
+			// more than a page is (its tool must say it only reads), so the failure is not the
+			// page's: it runs for itself, with the other page runs of this moment.
+			return rt.fly(ctx, req, key, key+"|page")
 		}
 		a := res.Val.(*Answer)
 		if !mine.Load() {
@@ -546,18 +576,37 @@ func (rt *Runtime) sweep() {
 	closeAll(closing)
 }
 
-// count adds a run or a hit to this replica's counters.
-func (rt *Runtime) count(req RunRequest, took time.Duration, hit bool, err error) {
-	now := rt.now().UTC()
+// counterLocked is the day's counters for req's query, made when there are none. rt.mu is held.
+func (rt *Runtime) counterLocked(req RunRequest, now time.Time) *store.QueryStat {
 	k := statKey{drop: req.DropID, source: req.Source.ID, hash: req.Query.SQLHash, day: now.Format("2006-01-02")}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
 	s := rt.counters[k]
 	if s == nil {
 		day, _ := time.Parse("2006-01-02", k.day)
 		s = &store.QueryStat{DropID: k.drop, SourceID: k.source, SQLHash: k.hash, Day: day}
 		rt.counters[k] = s
 	}
+	return s
+}
+
+// CountAsk adds one ask of req's query to this replica's counters, and one stopped ask when the
+// ask found no connection to run on. An ask is counted apart from the run or the hit it may have
+// been, which Run counts as it does for a page.
+func (rt *Runtime) CountAsk(req RunRequest, stopped bool) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	s := rt.counterLocked(req, rt.now().UTC())
+	s.Asks++
+	if stopped {
+		s.AsksStopped++
+	}
+}
+
+// count adds a run or a hit to this replica's counters.
+func (rt *Runtime) count(req RunRequest, took time.Duration, hit bool, err error) {
+	now := rt.now().UTC()
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	s := rt.counterLocked(req, now)
 	if hit {
 		s.CacheHits++
 		return
@@ -611,6 +660,8 @@ func (rt *Runtime) flush(ctx context.Context) {
 			if cur := rt.counters[k]; cur != nil {
 				s.Runs += cur.Runs
 				s.CacheHits += cur.CacheHits
+				s.Asks += cur.Asks
+				s.AsksStopped += cur.AsksStopped
 				s.Errors += cur.Errors
 				s.TotalMS += cur.TotalMS
 				s.MaxMS = max(s.MaxMS, cur.MaxMS)

@@ -188,12 +188,15 @@ func TestInstanceReportsConnectors(t *testing.T) {
 	c.Server.BaseDomain = "drop.example.com"
 	c.Auth.Provider = "none"
 	require.False(t, InstanceFromConfig(c, "1").Platform.Connectors.Enabled)
+	require.False(t, InstanceFromConfig(c, "1").Platform.Connectors.ListedQueries, "nothing is listed with connectors off")
 	c.Connectors.Enabled = true
 	got := InstanceFromConfig(c, "1")
 	require.True(t, got.Platform.Connectors.Enabled)
 	b, err := json.Marshal(got.Platform)
 	require.NoError(t, err)
-	require.Contains(t, string(b), `"connectors":{"enabled":true}`)
+	require.Contains(t, string(b), `"connectors":{"enabled":true,"listedQueries":true}`, "listed queries are on unless switched off")
+	c.Connectors.ListedQueries = false
+	require.False(t, InstanceFromConfig(c, "1").Platform.Connectors.ListedQueries)
 }
 
 // The dashboard builds the line a member pastes into their agent from the instance's own address,

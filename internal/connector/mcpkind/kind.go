@@ -124,7 +124,43 @@ func (kind) Check(ctx context.Context, c *connector.Checker, in connector.CheckI
 			return none, err
 		}
 	}
+	if def.Listed {
+		if err := lookAtListed(ctx, src, cfg, def, in.Principal.UserID); err != nil {
+			return none, err
+		}
+	}
 	return q, nil
+}
+
+// lookAtListed holds a listed call to a tool that says it only reads, whatever the source lets a
+// page call: a listed call is run for a member's agent, with nobody looking at a page. The tool's
+// word is read with no credential on a server that asks nobody to sign in, and with the writer's
+// own connection on one that does. Like lookAt it only tells a mistake early: a writer with no
+// connection, or a server that does not answer just now, stops nothing, and the run holds the rule.
+func lookAtListed(ctx context.Context, src *store.ConnectorSource, cfg Config, def connector.QueryDef, userID string) error {
+	c := opts().Client
+	if c == nil {
+		return nil
+	}
+	if cfg.NoSignIn() {
+		userID = ""
+	} else if userID == "" {
+		return nil
+	}
+	tools, ok := looked(ctx, c, src, userID)
+	if !ok {
+		return nil
+	}
+	for _, t := range tools {
+		if t.Name != def.Tool {
+			continue
+		}
+		if !t.ReadOnly {
+			return refuse(def.Name, "query %s is listed and calls tool %s, which does not say that it only reads; a listed query may call only a tool that does", def.Name, def.Tool)
+		}
+		return nil
+	}
+	return refuse(def.Name, "query %s is listed and calls tool %s, which source %s does not have", def.Name, def.Tool, src.Name)
 }
 
 // lookAt reads the tools of a server that asks nobody to sign in, on a source that takes every tool
@@ -136,7 +172,7 @@ func lookAt(ctx context.Context, src *store.ConnectorSource, cfg Config, def con
 	if (cfg.Allow != AllowReadOnly && cfg.Allow != AllowAll) || c == nil {
 		return nil
 	}
-	tools, ok := looked(ctx, c, src)
+	tools, ok := looked(ctx, c, src, "")
 	if !ok {
 		return nil
 	}
@@ -177,9 +213,10 @@ func ForgetLooks() {
 	clear(looks.m)
 }
 
-// looked is the tools of src, read with no credential at most once in a while.
-func looked(ctx context.Context, c *Client, src *store.ConnectorSource) ([]ToolInfo, bool) {
-	key := src.ID + "|" + src.UpdatedAt.String()
+// looked is the tools of src, read at most once in a while: with no credential when userID is
+// empty, else with that member's connection, and kept for that member alone.
+func looked(ctx context.Context, c *Client, src *store.ConnectorSource, userID string) ([]ToolInfo, bool) {
+	key := src.ID + "|" + src.UpdatedAt.String() + "|" + userID
 	now := c.now()
 	looks.Lock()
 	if l, hit := looks.m[key]; hit && now.Sub(l.at) < lookKept {
@@ -189,7 +226,12 @@ func looked(ctx context.Context, c *Client, src *store.ConnectorSource) ([]ToolI
 	looks.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, lookTimeout)
 	defer cancel()
-	tools, err := c.Tools(ctx, src, "")
+	tools, err := c.Tools(ctx, src, userID)
+	if errors.Is(err, connector.ErrNotConnected) || errors.Is(err, connector.ErrNeedsReauth) {
+		// The member has no connection to read with. That is not a reading of the server, and it
+		// ends the moment they connect: it is not kept.
+		return nil, false
+	}
 	looks.Lock()
 	defer looks.Unlock()
 	if len(looks.m) > 256 {
@@ -291,7 +333,11 @@ func (kind) Run(ctx context.Context, rt *connector.Runtime, req connector.RunReq
 	defer release()
 	cctx, cancel := context.WithTimeout(ctx, req.Source.Timeout)
 	defer cancel()
-	out, err := c.Call(cctx, req.Source, req.As, req.Query.Tool, args, req.Source.MaxBytes)
+	call := c.Call
+	if req.Ask {
+		call = c.CallReadOnly
+	}
+	out, err := call(cctx, req.Source, req.As, req.Query.Tool, args, req.Source.MaxBytes)
 	rt.Observe(req, start, err)
 	if err != nil {
 		return nil, err

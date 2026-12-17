@@ -253,3 +253,15 @@ func TestConnectorsOffIs404(t *testing.T) {
 	rr := f.platform("GET", "dash", "/_dropshelf/connect/sales/q", "ALICE", "", nil)
 	require.Equal(t, http.StatusNotFound, rr.Code)
 }
+
+// An admin who stops a query being offered to agents leaves the drop's page as it was.
+func TestADeniedListingLeavesThePage(t *testing.T) {
+	f, src := connectFixture(t)
+	f.query(t, f.live.ID, src, "signups", "SELECT count(*) AS n FROM marketing.daily_signups", store.QueryApproved)
+	require.NoError(t, f.st.Connectors().DenyListing(context.Background(), f.drop.ID, "signups", "ADMIN", "Not for agents.", f.now))
+	rr := f.platform("GET", "dash", "/_dropshelf/connect/sales/signups", "ALICE", "", nil)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), `"rows":[[`)
+	rr = f.platform("GET", "dash", "/_dropshelf/connect/another/signups", "ALICE", "", nil)
+	require.Equal(t, http.StatusNotFound, rr.Code, "the query's own source, as before")
+}

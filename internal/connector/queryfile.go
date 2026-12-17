@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -41,7 +43,19 @@ type QueryDef struct {
 	As     string
 	Params []Param
 	Cache  time.Duration
+	// Listed offers the query to be found and asked by a member who may open the drop, under
+	// Description, the one line that says what it answers; Note is how to read its answer. None of
+	// the three is part of what the query is: its hash does not read them.
+	Listed      bool
+	Description string
+	Note        string
 }
+
+// The most a listed query's description and note may hold, in characters.
+const (
+	MaxDescriptionChars = 200
+	MaxNoteChars        = 2000
+)
 
 var (
 	queryName = regexp.MustCompile(`^[a-z0-9][a-z0-9_]{0,63}$`)
@@ -53,13 +67,16 @@ type fileYAML struct {
 }
 
 type queryYAML struct {
-	Source string               `yaml:"source"`
-	SQL    string               `yaml:"sql"`
-	Tool   string               `yaml:"tool"`
-	Args   yaml.Node            `yaml:"args"`
-	Params map[string]paramYAML `yaml:"params"`
-	Cache  *string              `yaml:"cache"`
-	As     *string              `yaml:"as"`
+	Source      string               `yaml:"source"`
+	SQL         string               `yaml:"sql"`
+	Tool        string               `yaml:"tool"`
+	Args        yaml.Node            `yaml:"args"`
+	Params      map[string]paramYAML `yaml:"params"`
+	Cache       *string              `yaml:"cache"`
+	As          *string              `yaml:"as"`
+	Listed      *bool                `yaml:"listed"`
+	Description *string              `yaml:"description"`
+	Note        *string              `yaml:"note"`
 }
 
 type paramYAML struct {
@@ -163,6 +180,27 @@ func (q queryYAML) def(name string) (QueryDef, error) {
 		d.Params = append(d.Params, param)
 	}
 	d.Params = canonicalParams(d.Params)
+	if q.Description != nil {
+		d.Description = strings.TrimSpace(*q.Description)
+		if strings.ContainsAny(d.Description, "\r\n\v\f\u0085\u2028\u2029") {
+			return fail("description is one line; how to read the answer goes in note")
+		}
+		if n := utf8.RuneCountInString(d.Description); n > MaxDescriptionChars {
+			return fail("description may be at most %d characters; this one is %d", MaxDescriptionChars, n)
+		}
+	}
+	if q.Note != nil {
+		d.Note = strings.TrimRightFunc(*q.Note, unicode.IsSpace)
+		if n := utf8.RuneCountInString(d.Note); n > MaxNoteChars {
+			return fail("note may be at most %d characters; this one is %d", MaxNoteChars, n)
+		}
+	}
+	if q.Listed != nil && *q.Listed {
+		if d.Description == "" {
+			return fail("listed: true needs a description, the one line that says what the query answers")
+		}
+		d.Listed = true
+	}
 	return d, nil
 }
 

@@ -27,7 +27,7 @@ const blocked = approval({
   priorState: 'approved',
   boundTo: [{ id: 'G2', kind: 'crew', value: 'data-analytics' }],
 })
-const approved = approval({ hash: 'H3', name: 'revenue', state: 'approved', decidedBy: 'admin@example.com', note: 'In the board pack every month.', stats7d: { runs: 0, cacheHits: 0, errors: 0, avgMs: 0, maxMs: 0, lastRunAt: null } })
+const approved = approval({ hash: 'H3', name: 'revenue', state: 'approved', decidedBy: 'admin@example.com', note: 'In the board pack every month.', stats7d: { runs: 0, cacheHits: 0, errors: 0, avgMs: 0, maxMs: 0, lastRunAt: null, asks: 0, asksStopped: 0 } })
 
 test('the Queries tab lists what needs attention first, with what each runs under and its numbers', async () => {
   connectorServer({ queries: [approved, blocked, approval()] })
@@ -272,4 +272,97 @@ test('a source\'s Queries tab is that source\'s queries, filtered in its own add
   await user.click(within(dialog).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(within(screen.getByRole('tablist', { name: 'tickets' })).getByRole('tab', { name: 'Queries' })).toHaveAttribute('aria-selected', 'true')
+})
+
+const asked = { runs: 40, cacheHits: 30, errors: 0, avgMs: 180, maxMs: 2400, lastRunAt: '2026-10-26T09:00:00Z', asks: 17, asksStopped: 4 }
+const listing = { name: 'daily_signups', description: 'Sign-ups per channel on one day.', note: 'Email channels only.', denied: false }
+
+test('a query that is not listed has no section for agents', async () => {
+  const user = userEvent.setup()
+  connectorServer({ queries: [approval({ state: 'approved' })] })
+  page()
+  await user.click(await screen.findByRole('button', { name: 'daily_signups' }))
+  const dialog = await screen.findByRole('dialog', { name: 'daily_signups' })
+  expect(within(dialog).queryByRole('heading', { name: 'Listed for agents' })).not.toBeInTheDocument()
+  expect(within(dialog).queryByText('Asks, last 7 days')).not.toBeInTheDocument()
+  expect(within(dialog).queryByRole('button', { name: /listing/ })).not.toBeInTheDocument()
+})
+
+test('a listed query shows its description, its note and its asks, and an admin denies the listing with a reason', async () => {
+  const user = userEvent.setup()
+  const s = connectorServer({ queries: [approval({ state: 'approved', stats7d: asked, listing })] })
+  page()
+  await user.click(await screen.findByRole('button', { name: 'daily_signups' }))
+  const dialog = await screen.findByRole('dialog', { name: 'daily_signups' })
+  const section = within(dialog).getByRole('region', { name: 'Listed for agents' })
+  expect(within(section).getByText('Sign-ups per channel on one day.')).toBeInTheDocument()
+  expect(within(section).getByText('Email channels only.')).toBeInTheDocument()
+  expect(within(section).getByText('Asks, last 7 days').nextElementSibling).toHaveTextContent('17')
+  // A database runs under its grant: no ask is stopped for want of a connection.
+  expect(within(section).queryByText('Stopped, no connection')).not.toBeInTheDocument()
+  expect(within(section).queryByRole('button', { name: 'Allow listing' })).not.toBeInTheDocument()
+
+  await user.click(within(section).getByRole('button', { name: 'Deny listing…' }))
+  const reason = within(section).getByLabelText(/^Reason/)
+  expect(reason).toHaveFocus()
+  await user.type(reason, 'Not for agents yet.')
+  await user.click(within(section).getByRole('button', { name: 'Deny listing' }))
+  await waitFor(() => expect(s.find('PUT', '/api/v1/admin/drops/sales-dashboard/queries/daily_signups/listing-denial')).toHaveLength(1))
+  expect(s.find('PUT', '/api/v1/admin/drops/')[0].body).toEqual({ reason: 'Not for agents yet.' })
+  expect(await within(section).findByText(/Members' agents no longer find it or ask it/)).toBeInTheDocument()
+  expect(within(section).getByText('Not for agents yet.')).toBeInTheDocument()
+  // The query itself is as it was: only its listing is stopped.
+  expect(within(dialog).getByText('Approved')).toBeInTheDocument()
+
+  await user.click(within(section).getByRole('button', { name: 'Allow listing' }))
+  await waitFor(() => expect(s.find('DELETE', '/api/v1/admin/drops/sales-dashboard/queries/daily_signups/listing-denial')).toHaveLength(1))
+  expect(await within(section).findByRole('button', { name: 'Deny listing…' })).toBeInTheDocument()
+  expect(within(section).queryByText('Not for agents yet.')).not.toBeInTheDocument()
+})
+
+test('a listed call on a server that signs members in counts the asks it stopped', async () => {
+  const user = userEvent.setup()
+  const call = (source: { id: string; name: string }) =>
+    approval({ name: 'open_tickets', hash: 'H9', sql: '', tool: 'list_tickets', state: 'approved', source, boundTo: [], stats7d: asked, listing: { ...listing, note: '' } })
+  connectorServer({ sources: [mcpSource(), mcpSource({ id: 'MCP2', name: 'wiki' }, { auth: 'none' })], queries: [call({ id: 'MCP1', name: 'tickets' }), { ...call({ id: 'MCP2', name: 'wiki' }), name: 'pages', hash: 'H8' }] })
+  page()
+  await user.click(await screen.findByRole('button', { name: 'open_tickets' }))
+  let section = within(await screen.findByRole('dialog', { name: 'open_tickets' })).getByRole('region', { name: 'Listed for agents' })
+  expect(within(section).getByText('Stopped, no connection').nextElementSibling).toHaveTextContent('4')
+  expect(within(section).queryByText('Note')).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  // A server that asks for no sign-in has no connection to miss.
+  await user.click(await screen.findByRole('button', { name: 'pages' }))
+  section = within(await screen.findByRole('dialog', { name: 'pages' })).getByRole('region', { name: 'Listed for agents' })
+  expect(within(section).getByText('Asks, last 7 days')).toBeInTheDocument()
+  expect(within(section).queryByText('Stopped, no connection')).not.toBeInTheDocument()
+})
+
+test('a refused denial says so and keeps the reason', async () => {
+  const user = userEvent.setup()
+  connectorServer({ listingRefused: true, queries: [approval({ state: 'approved', stats7d: asked, listing })] })
+  page()
+  await user.click(await screen.findByRole('button', { name: 'daily_signups' }))
+  const section = within(await screen.findByRole('dialog', { name: 'daily_signups' })).getByRole('region', { name: 'Listed for agents' })
+  await user.click(within(section).getByRole('button', { name: 'Deny listing…' }))
+  await user.type(within(section).getByLabelText(/^Reason/), 'Why')
+  await user.click(within(section).getByRole('button', { name: 'Deny listing' }))
+  expect(await within(section).findByRole('alert')).toHaveTextContent('The listing of daily_signups could not be denied. A reason is at most 500 characters.')
+  expect(within(section).getByLabelText(/^Reason/)).toHaveValue('Why')
+})
+
+test('a renamed query denies its listing by the name the live version gives it, and Escape leaves the reason', async () => {
+  const user = userEvent.setup()
+  const s = connectorServer({ queries: [approval({ state: 'approved', stats7d: asked, listing: { ...listing, name: 'joined' } })] })
+  page()
+  await user.click(await screen.findByRole('button', { name: 'daily_signups' }))
+  const section = within(await screen.findByRole('dialog', { name: 'daily_signups' })).getByRole('region', { name: 'Listed for agents' })
+  await user.click(within(section).getByRole('button', { name: 'Deny listing…' }))
+  await user.keyboard('{Escape}')
+  // Escape closes the reason, not the window, and the focus goes back to the button.
+  expect(within(section).queryByLabelText(/^Reason/)).not.toBeInTheDocument()
+  expect(within(section).getByRole('button', { name: 'Deny listing…' })).toHaveFocus()
+  await user.click(within(section).getByRole('button', { name: 'Deny listing…' }))
+  await user.click(within(section).getByRole('button', { name: 'Deny listing' }))
+  await waitFor(() => expect(s.find('PUT', '/api/v1/admin/drops/sales-dashboard/queries/joined/listing-denial')).toHaveLength(1))
 })

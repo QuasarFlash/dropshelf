@@ -293,13 +293,15 @@ func (r *connectors) DeleteSource(ctx context.Context, id string) error {
 	return affectedOrNotFound(res)
 }
 
-const queryCols = "deploy_id, name, source_id, COALESCE(sql, ''), COALESCE(tool, ''), args, sql_hash, params, to_json(viewer_params), cache_ms, columns, relations, named, bound_to"
+const queryCols = "deploy_id, name, source_id, COALESCE(sql, ''), COALESCE(tool, ''), args, sql_hash, params, to_json(viewer_params), cache_ms, columns, relations, named, bound_to, listed, description, note"
 
-func scanQuery(r scanner) (*store.DropQuery, error) {
+// scanQuery reads queryCols, and after them whatever more the statement selected, into more.
+func scanQuery(r scanner, more ...any) (*store.DropQuery, error) {
 	var q store.DropQuery
 	var params, viewer, columns, relations, named, bound, args []byte
 	var cache sql.NullInt64
-	if err := r.Scan(&q.DeployID, &q.Name, &q.SourceID, &q.SQL, &q.Tool, &args, &q.SQLHash, &params, &viewer, &cache, &columns, &relations, &named, &bound); err != nil {
+	dest := append([]any{&q.DeployID, &q.Name, &q.SourceID, &q.SQL, &q.Tool, &args, &q.SQLHash, &params, &viewer, &cache, &columns, &relations, &named, &bound, &q.Listed, &q.Description, &q.Note}, more...)
+	if err := r.Scan(dest...); err != nil {
 		return nil, notFoundIfNoRows(err)
 	}
 	q.Params, q.Columns = json.RawMessage(params), json.RawMessage(columns)
@@ -358,10 +360,10 @@ func (r *connectors) PutDeployQueries(ctx context.Context, deployID string, qs [
 			tool, args = q.Tool, jsonOrEmpty(q.Args, "{}")
 		}
 		if _, err := r.q.ExecContext(ctx, `INSERT INTO drop_queries (deploy_id, name, source_id, sql, sql_hash, params, viewer_params, cache_ms, columns,
-				relations, named, bound_to, tool, args)
-			VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11, $12, $13, $14)`,
+				relations, named, bound_to, tool, args, listed, description, note)
+			VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 			deployID, q.Name, q.SourceID, stmt, q.SQLHash, jsonOrEmpty(q.Params, "[]"), viewer, cache, jsonOrEmpty(q.Columns, "[]"),
-			jsonOrEmpty(q.Relations, "[]"), jsonOrEmpty(q.Named, "[]"), string(boundJSON), tool, args); err != nil {
+			jsonOrEmpty(q.Relations, "[]"), jsonOrEmpty(q.Named, "[]"), string(boundJSON), tool, args, q.Listed, q.Description, q.Note); err != nil {
 			return err
 		}
 	}
@@ -454,10 +456,11 @@ const servingRow = `FROM drop_queries q JOIN deploys d ON d.id = q.deploy_id
 
 // latestQuery is a drop's query's SQL and who deployed it, from its serving version, or from its
 // newest version of any status when none serves it, so a list never shows a query without its SQL.
-const latestQuery = `(SELECT COALESCE(q.sql, '') AS sql, COALESCE(q.tool, '') AS tool, d.created_by, q.params, q.bound_to FROM drop_queries q JOIN deploys d ON d.id = q.deploy_id
+const latestQuery = `(SELECT COALESCE(q.sql, '') AS sql, COALESCE(q.tool, '') AS tool, d.created_by, q.params, q.bound_to, q.name,
+		(q.listed AND COALESCE(d.id = drops.current_deploy_id, false)) AS listed, q.description, q.note FROM drop_queries q JOIN deploys d ON d.id = q.deploy_id
 	WHERE d.drop_id = a.drop_id AND q.source_id = a.source_id AND q.sql_hash = a.sql_hash
 	ORDER BY (d.purged_at IS NULL AND d.status IN ('live', 'ready', 'superseded')) DESC,
-		COALESCE(d.id = drops.current_deploy_id, false) DESC, d.version DESC LIMIT 1)`
+		COALESCE(d.id = drops.current_deploy_id, false) DESC, d.version DESC, q.listed DESC, q.name LIMIT 1)`
 
 const servedCols = `SELECT a.drop_id, drops.slug, a.source_id, a.sql_hash, s.name, a.state, COALESCE(a.prior_state, ''), a.reason, s.created_by,
 	s.relations, s.named, s.bound_to, s.tool
@@ -567,11 +570,13 @@ func (r *connectors) ListApprovals(ctx context.Context, opts store.ApprovalListO
 	args = append(args, limit+1)
 	rows, err := r.q.QueryContext(ctx, `SELECT `+approvalCols+`, drops.slug, s.name, COALESCE(l.sql, ''), COALESCE(l.tool, ''), COALESCE(l.created_by, ''), COALESCE(l.bound_to, '[]'),
 			COALESCE(st.runs, 0), COALESCE(st.cache_hits, 0), COALESCE(st.errors, 0), COALESCE(st.total_ms, 0), COALESCE(st.max_ms, 0), st.last_run_at,
-			COALESCE(st.last_error, '')
+			COALESCE(st.last_error, ''), COALESCE(st.asks, 0), COALESCE(st.asks_stopped, 0),
+			COALESCE(l.name, ''), COALESCE(l.listed, false), COALESCE(l.description, ''), COALESCE(l.note, ''), ld.name IS NOT NULL, COALESCE(ld.reason, '')
 		FROM query_approvals a JOIN drops ON drops.id = a.drop_id JOIN connector_sources s ON s.id = a.source_id
 		LEFT JOIN LATERAL `+latestQuery+` l ON true
+		LEFT JOIN listing_denials ld ON ld.drop_id = a.drop_id AND ld.name = l.name
 		LEFT JOIN LATERAL (SELECT SUM(runs) runs, SUM(cache_hits) cache_hits, SUM(errors) errors, SUM(total_ms) total_ms, MAX(max_ms) max_ms,
-				MAX(last_run_at) last_run_at,
+				MAX(last_run_at) last_run_at, SUM(asks) asks, SUM(asks_stopped) asks_stopped,
 				(SELECT x.last_error FROM query_stats x WHERE x.drop_id = a.drop_id AND x.source_id = a.source_id AND x.sql_hash = a.sql_hash
 					AND x.day >= $1::date AND x.last_error <> '' ORDER BY x.day DESC LIMIT 1) last_error
 			FROM query_stats y WHERE y.drop_id = a.drop_id AND y.source_id = a.source_id AND y.sql_hash = a.sql_hash AND y.day >= $1::date) st ON true
@@ -588,7 +593,8 @@ func (r *connectors) ListApprovals(ctx context.Context, opts store.ApprovalListO
 		var bound []byte
 		if err := rows.Scan(scanApprovalInto(&row.QueryApproval, &prior, &by, &row.DecidedAt, &row.FirstName, &row.DropSlug, &row.SourceName,
 			&row.SQL, &row.Tool, &row.DeployedBy, &bound, &row.Stats7d.Runs, &row.Stats7d.CacheHits, &row.Stats7d.Errors, &row.Stats7d.TotalMS, &row.Stats7d.MaxMS,
-			&last, &row.Stats7d.LastError)...); err != nil {
+			&last, &row.Stats7d.LastError, &row.Stats7d.Asks, &row.Stats7d.AsksStopped,
+			&row.Name, &row.Listing.Listed, &row.Listing.Description, &row.Listing.Note, &row.Listing.Denied, &row.Listing.DeniedReason)...); err != nil {
 			return store.Page[store.ApprovalRow]{}, err
 		}
 		row.PriorState, row.DecidedBy, row.DecidedAt = prior.String, by.String, row.DecidedAt.UTC()
@@ -677,16 +683,17 @@ func (r *connectors) AddStats(ctx context.Context, rows []store.QueryStat) error
 		return r.db.Tx(ctx, func(tx store.Store) error { return tx.Connectors().AddStats(ctx, rows) })
 	}
 	for _, s := range rows {
-		if _, err := r.q.ExecContext(ctx, `INSERT INTO query_stats (drop_id, source_id, sql_hash, day, runs, cache_hits, errors, total_ms, max_ms, last_run_at, last_error)
-			VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11)
+		if _, err := r.q.ExecContext(ctx, `INSERT INTO query_stats (drop_id, source_id, sql_hash, day, runs, cache_hits, errors, total_ms, max_ms, last_run_at, last_error, asks, asks_stopped)
+			VALUES ($1, $2, $3, $4::date, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 			ON CONFLICT (drop_id, source_id, sql_hash, day) DO UPDATE SET
 				runs = query_stats.runs + EXCLUDED.runs, cache_hits = query_stats.cache_hits + EXCLUDED.cache_hits,
 				errors = query_stats.errors + EXCLUDED.errors, total_ms = query_stats.total_ms + EXCLUDED.total_ms,
+				asks = query_stats.asks + EXCLUDED.asks, asks_stopped = query_stats.asks_stopped + EXCLUDED.asks_stopped,
 				max_ms = GREATEST(query_stats.max_ms, EXCLUDED.max_ms),
 				last_run_at = GREATEST(query_stats.last_run_at, EXCLUDED.last_run_at),
 				last_error = CASE WHEN EXCLUDED.last_error <> '' AND COALESCE(EXCLUDED.last_run_at, 'infinity') >= COALESCE(query_stats.last_run_at, '-infinity')
 					THEN EXCLUDED.last_error ELSE query_stats.last_error END`,
-			s.DropID, s.SourceID, s.SQLHash, s.Day.UTC().Format("2006-01-02"), s.Runs, s.CacheHits, s.Errors, s.TotalMS, s.MaxMS, msPtr(s.LastRunAt), s.LastError); err != nil {
+			s.DropID, s.SourceID, s.SQLHash, s.Day.UTC().Format("2006-01-02"), s.Runs, s.CacheHits, s.Errors, s.TotalMS, s.MaxMS, msPtr(s.LastRunAt), s.LastError, s.Asks, s.AsksStopped); err != nil {
 			return err
 		}
 	}
@@ -706,7 +713,10 @@ func (r *connectors) DeleteByDrop(ctx context.Context, dropID string) error {
 	if _, err := r.q.ExecContext(ctx, `DELETE FROM query_approvals WHERE drop_id = $1`, dropID); err != nil {
 		return err
 	}
-	_, err := r.q.ExecContext(ctx, `DELETE FROM query_stats WHERE drop_id = $1`, dropID)
+	if _, err := r.q.ExecContext(ctx, `DELETE FROM query_stats WHERE drop_id = $1`, dropID); err != nil {
+		return err
+	}
+	_, err := r.q.ExecContext(ctx, `DELETE FROM listing_denials WHERE drop_id = $1`, dropID)
 	return err
 }
 

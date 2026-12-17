@@ -133,7 +133,8 @@ func demoCommand(args []string, stdout, stderr io.Writer) int {
 			PublicURL: cfg.Server.PublicBaseURL, AllowHTTP: cfg.Connectors.MCP.AllowHTTP})
 		svc.Queries = server.ConnectorChecker(st, rt)
 		d.admin = &admin.Service{Store: st, Deploys: svc, Log: eventLog.With("component", "admin"), Now: time.Now,
-			Connectors: rt, ConnectorDefaults: cfg.Connectors.Defaults, Rechecks: &admin.Rechecks{}}
+			Connectors: rt, ConnectorDefaults: cfg.Connectors.Defaults, Rechecks: &admin.Rechecks{},
+			ListedQueries: cfg.Connectors.ListedQueries}
 		defer d.admin.WaitRechecks()
 	}
 	code, err := d.run(ctx)

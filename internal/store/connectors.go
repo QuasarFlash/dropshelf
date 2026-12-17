@@ -148,6 +148,19 @@ type DropQuery struct {
 	// names, each [{database?, schema, name}]; BoundTo is the grant or grants it runs under.
 	Relations, Named json.RawMessage
 	BoundTo          []GrantRef
+	// Listed offers the query to be found and asked by a member who may open the drop, under
+	// Description; Note is how to read its answer. None of the three is in SQLHash.
+	Listed            bool
+	Description, Note string
+}
+
+// ListedQuery is a listed query of a drop's live version, with its drop and its source. Rank is
+// how well it fits the question it was found by, larger for better, and zero when none was asked.
+type ListedQuery struct {
+	Drop   Drop
+	Query  DropQuery
+	Source ConnectorSource
+	Rank   float64
 }
 
 // QueryApproval is a query's state in one drop, keyed by drop, source and hash, so it carries across
@@ -164,9 +177,12 @@ type QueryStat struct {
 	DropID, SourceID, SQLHash string
 	Day                       time.Time
 	Runs, CacheHits, Errors   int64
-	TotalMS, MaxMS            int64
-	LastRunAt                 *time.Time
-	LastError                 string
+	// Asks counts the asks of a listed query and AsksStopped those that found no connection to
+	// run on. An ask is counted apart from the run it may start.
+	Asks, AsksStopped int64
+	TotalMS, MaxMS    int64
+	LastRunAt         *time.Time
+	LastError         string
 }
 
 // SourceQuery is one distinct query of a source in one drop, with its SQL and approval, for a scope
@@ -200,10 +216,23 @@ type SourceUsage struct {
 	ErrorsDay int64
 }
 
+// Listing is what a drop's live version says of offering a query to members' agents, and whether
+// an admin stopped it. A denial belongs to the drop and the query's name, so it can be set while
+// Listed is false and stays when the query is listed again.
+type Listing struct {
+	Listed            bool
+	Description, Note string
+	Denied            bool
+	DeniedReason      string
+}
+
 // ApprovalRow is one line of the admin's Queries list.
 type ApprovalRow struct {
 	QueryApproval
 	DropSlug, SourceName, SQL, DeployedBy string
+	// Name is the query's name in the version SQL is from, and Listing what the live version says.
+	Name    string
+	Listing Listing
 	// Tool is the tool a call names, empty for a statement.
 	Tool string
 	// BoundTo is what the query runs under, from the same version as SQL.
@@ -292,6 +321,23 @@ type ConnectorRepo interface {
 	ServedQueries(ctx context.Context, sourceID string) ([]ServedQuery, error)
 	// ServedByDrop is ServedQueries for one drop, across its sources.
 	ServedByDrop(ctx context.Context, dropID string) ([]ServedQuery, error)
+
+	// SearchListed finds the listed queries a question fits, best first, then by the drop's slug
+	// and the query's name: those of the live version of a drop that is not deleted and not
+	// expired at now, whose approval is approved and whose listing no admin denied. It does not
+	// ask who may open the drop: the caller does. A question with no words in it finds nothing.
+	SearchListed(ctx context.Context, question string, now time.Time, limit, offset int) ([]ListedQuery, error)
+	// SearchListedIn is SearchListed among one drop's listed queries.
+	SearchListedIn(ctx context.Context, dropID, question string, now time.Time, limit, offset int) ([]ListedQuery, error)
+	// ListedByDrop is every listed query of one drop under the same rules, by name.
+	ListedByDrop(ctx context.Context, dropID string, now time.Time) ([]ListedQuery, error)
+	// DenyListing records an admin's no to one listing, replacing an earlier one; the query still
+	// runs for the page. AllowListing lifts it, and is no error when there is none.
+	DenyListing(ctx context.Context, dropID, name, by, reason string, at time.Time) error
+	AllowListing(ctx context.Context, dropID, name string) error
+	ListingDenied(ctx context.Context, dropID, name string) (bool, error)
+	// ListingDenials is the drop's denied listings: each query's name with the reason given.
+	ListingDenials(ctx context.Context, dropID string) (map[string]string, error)
 
 	// AddStats adds counters into the day's rows, keeping the larger MaxMS and the later run.
 	AddStats(ctx context.Context, rows []QueryStat) error

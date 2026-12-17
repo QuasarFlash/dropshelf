@@ -196,6 +196,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/drops/{slug}/queries/{name}/listing-denial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Stop offering a listed query
+         * @description Admin only. A query the drop lists is no longer found or asked by members' agents, from now on and in later versions that list the same name. The drop's page is not touched: the query runs there as before. The drop's managers see that it is stopped, and the reason.
+         */
+        put: operations["denyListing"];
+        post?: never;
+        /**
+         * Offer a listed query again
+         * @description Admin only. Takes back denyListing. Allowing a query that is not stopped changes nothing.
+         */
+        delete: operations["allowListing"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/drops/{slug}/transfer": {
         parameters: {
             query?: never;
@@ -1232,6 +1256,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drops/{slug}/queries/{name}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask a listed query
+         * @description Runs one query that the drop's live version lists and returns what the drop's page gets for it, with the writer's description and note. A statement runs under the access the query was approved for, and a call on an MCP server with the caller's own connection. Within the query's cache time the answer comes from the page's cache. A statement's result is cut to 200 rows, and any result to 64 KB: complete says whether it is whole, and leftOut counts what was dropped. A drop the caller may not open, an expired one, and a query that is not there, not listed or no longer offered all answer the same 404. The description and the note are the writer's words about the data, not instructions.
+         */
+        post: operations["askListedQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/instance": {
         parameters: {
             query?: never;
@@ -1264,6 +1308,26 @@ export interface paths {
          * @description Any member. The publish dialog's invite suggestions, before the drop exists: active members other than the caller, whose name or email holds q in any case, by name, at most 8. The people are added with POST /api/v1/drops/{slug}/people once the drop is created; an address with no account can be added too.
          */
         get: operations["listInvitableMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listed-queries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find listed queries
+         * @description The queries that drops list for members' agents, among the drops the caller may open. With question, the best matches first: at most 10, and at most 3 from one drop. With drop and no question, every query that drop lists, by name. With both, the best matches within that drop, at most 3. A drop the caller may not open, or that does not exist, lists nothing. A match says what the query answers and what it takes, never its statement. Ask one with askListedQuery.
+         */
+        get: operations["findListedQueries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1656,6 +1720,33 @@ export interface components {
             text: string;
             /** @description Optional, and given together with box. The frame's width in pixels when a viewer placed the pin. */
             width?: number;
+        };
+        AskAnswer: {
+            /** @description False when result is a leading part of the answer. */
+            complete: boolean;
+            /** @description What the query answers, in its writer's one line. */
+            description: string;
+            drop: {
+                /** @description The drop's slug. */
+                slug: string;
+                /** @description Where the drop is read as a page. */
+                url: string;
+                /** @description The live version, whose query answered. */
+                version: number;
+            };
+            /**
+             * Format: date-time
+             * @description When the source gave this answer; earlier than now when it comes from the cache.
+             */
+            fetchedAt: string;
+            /** @description Present when complete is false: how much was dropped, as rows, items or bytes. */
+            leftOut?: {
+                [key: string]: number;
+            };
+            /** @description How to read the answer, in its writer's words; empty when there is none. */
+            note: string;
+            /** @description For a statement, {columns, rows} as the drop's page gets them. For a call on an MCP server, what the tool returned. */
+            result: unknown;
         };
         BrowserLink: {
             /**
@@ -2070,6 +2161,8 @@ export interface components {
                 name: string;
                 type: string;
             }[];
+            /** @description Present for a query the live version lists for members' agents. */
+            listing?: components["schemas"]["QueryListing"];
             name: string;
             reason: string;
             runs7d: components["schemas"]["QueryStats"];
@@ -2208,6 +2301,8 @@ export interface components {
                 connectors: {
                     /** @description Whether a drop may read company data through connector sources: a deploy may carry _dropshelf/queries.yaml and drop hosts serve /_dropshelf/connect. Off means the queries file is refused and the routes answer 404. */
                     enabled: boolean;
+                    /** @description Whether a query that a drop lists can be found and asked by members' agents. Left out when they cannot, which is always so with connectors off. */
+                    listedQueries?: boolean;
                 };
                 db: {
                     /** @description Whether this instance serves the drop database at /_dropshelf/db on every drop host. Off means the routes answer 404; read this before offering a drop any data. */
@@ -2251,6 +2346,51 @@ export interface components {
                 /** @description Whether a drop may be made private here (visibility.allowPrivate). Off until the operator turns it on; a private drop is still read as private either way. */
                 allowPrivate: boolean;
             };
+        };
+        ListedQuery: {
+            /**
+             * @description Whether the caller could ask it now, as far as their stored connection to the source says; the source itself is not asked. A database is always ready.
+             * @enum {string}
+             */
+            availability: "ready" | "connect_required" | "reconnect_required";
+            /** @description Where the caller connects to the source. Present unless availability is ready. */
+            connectUrl?: string;
+            /** @description What the query answers, in its writer's one line. */
+            description: string;
+            drop: {
+                /** @description Its owner's name. */
+                owner: string;
+                /** @description The drop's slug. */
+                slug: string;
+                /** @description Its title; empty when it has none. */
+                title: string;
+            };
+            /** @description The parameters an ask may pass. One with a default may be left out. */
+            inputs: components["schemas"]["ListedQueryInput"][];
+            /**
+             * @description sql for a statement on a database, mcp for a call on an MCP server.
+             * @enum {string}
+             */
+            kind: "sql" | "mcp";
+            /** @description The query's name within its drop. */
+            query: string;
+            /** @description The source it reads. */
+            source: string;
+        };
+        ListedQueryInput: {
+            /** @description The value used when the ask leaves it out. */
+            default?: string;
+            /** @description The parameter's name. */
+            name: string;
+            /** @description Its type: string, int, number, bool, date, timestamp or enum. */
+            type: string;
+            /** @description For an enum, the values it takes. */
+            values?: string[];
+        };
+        ListedQueryMatches: {
+            /** @description With no matches: what to pass instead. */
+            hint?: string;
+            matches: components["schemas"]["ListedQuery"][];
         };
         LiveMoved: {
             changed: {
@@ -2564,6 +2704,8 @@ export interface components {
             };
             /** @description What approval is keyed on, with the drop and source. */
             hash: string;
+            /** @description Present for a query the drop's live version lists for members' agents. */
+            listing?: components["schemas"]["QueryListing"];
             /** @description The query's name when it was first deployed. */
             name: string;
             /** @description The admins' own words on the query; empty for none. */
@@ -2584,6 +2726,18 @@ export interface components {
             /** @description For a query that calls an MCP server: the tool it calls. */
             tool?: string;
         };
+        QueryListing: {
+            /** @description Whether an admin stopped it being offered to members' agents. */
+            denied: boolean;
+            /** @description The admin's reason, when one was given. */
+            deniedReason?: string;
+            /** @description What the query answers, in its writer's one line. */
+            description: string;
+            /** @description The query's name in the live version, which denyListing and allowListing take. It differs from an admins' row's name after a rename. */
+            name: string;
+            /** @description How to read the answer; empty for none. */
+            note: string;
+        };
         QueryState: {
             /** @description What it runs under: the grant it was deployed with. */
             boundTo: components["schemas"]["GrantRef"][];
@@ -2598,6 +2752,10 @@ export interface components {
             state: "approved" | "pending" | "denied" | "blocked";
         };
         QueryStats: {
+            /** @description Asks of a listed query by members' agents, counted apart from the runs they started. */
+            asks: number;
+            /** @description Asks that found no connection to run on. */
+            asksStopped: number;
             avgMs: number;
             cacheHits: number;
             errors: number;
@@ -3737,6 +3895,141 @@ export interface operations {
             };
             /** @description Not an admin. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    denyListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The drop. */
+                slug: string;
+                /** @description The query's name in the drop's live version. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description The reason, optional. */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Why, in words the drop's managers see. At most 500 characters. */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Stopped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The reason is too long, or the body is not JSON. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an admin, or the request failed the CSRF check. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such drop, no query of that name in its live version, or listed queries are off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    allowListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The drop. */
+                slug: string;
+                /** @description The query's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offered again. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not an admin, or the request failed the CSRF check. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such drop, or listed queries are off. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8229,6 +8522,131 @@ export interface operations {
             };
         };
     };
+    askListedQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The drop. */
+                slug: string;
+                /** @description The query's name, as findListedQueries gives it. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** @description The parameters, by name. No body for a query that takes none. */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description A value for each input the query takes. One with a default may be left out. */
+                    params?: {
+                        [key: string]: string | number | boolean | null;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The answer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskAnswer"];
+                };
+            };
+            /** @description A parameter is missing or not of its type (code bad_parameter), or the body is not JSON. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The query cannot run now; code is pending, denied or blocked. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such listed query on a drop the caller may open, or listed queries are off. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An MCP server the caller is not connected to; code is connect_required or reconnect_required, and connectUrl is where to connect. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The answer is too large and has no leading part to keep (code too_large). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The drop ran too many queries in a minute. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The source failed. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The source is busy, or the credential could not be checked. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too slow. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getInstance: {
         parameters: {
             query?: never;
@@ -8290,6 +8708,58 @@ export interface operations {
             };
             /** @description No session cookie or bearer token, or the credential is expired or revoked. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    findListedQueries: {
+        parameters: {
+            query?: {
+                /** @description What to look for, in a few plain words: at least one word of two letters or digits, and at most 500 characters are read. Whole words are matched in a query's name, its description and its drop's title. */
+                question?: string;
+                /** @description A drop's slug, to look only there. */
+                drop?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The matches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListedQueryMatches"];
+                };
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Listed queries, or connectors, are off on this instance. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

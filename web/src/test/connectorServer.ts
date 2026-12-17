@@ -90,7 +90,7 @@ export function approval(over: Partial<QueryApproval> = {}): QueryApproval {
     decidedAt: '2026-10-25T08:00:00Z',
     deployedBy: 'kari@example.com',
     boundTo: [{ id: 'G2', kind: 'crew', value: 'data-analytics' }],
-    stats7d: { runs: 412, cacheHits: 30, errors: 3, avgMs: 180, maxMs: 2400, lastRunAt: '2026-10-26T09:00:00Z' },
+    stats7d: { runs: 412, cacheHits: 30, errors: 3, avgMs: 180, maxMs: 2400, lastRunAt: '2026-10-26T09:00:00Z', asks: 0, asksStopped: 0 },
     ...over,
   }
 }
@@ -110,6 +110,8 @@ type Options = {
   recheckError?: boolean
   /** restricted makes the next grants save answer the restricted-only 409 with these drops. */
   restricted?: string[]
+  /** listingRefused makes the server refuse a change to a listing's denial. */
+  listingRefused?: boolean
   test?: { ok: boolean; error?: string; relations?: number; covered?: number; roleWider?: boolean }
   /** members answers an MCP server's Members tab. */
   members?: SourceMember[]
@@ -242,6 +244,16 @@ export function connectorServer(opts: Options = {}) {
         }
         const next = qm[4] === 'approve' ? 'approved' : 'denied'
         state.queries = state.queries.map((x) => (x === q ? { ...x, state: next, reason: qm[4] === 'deny' ? ((body as { reason?: string }).reason ?? '') : '', decidedBy: 'admin@example.com' } : x))
+        return new Response(null, { status: 204 })
+      }
+      const lm = path.match(/^\/api\/v1\/admin\/drops\/([^/]+)\/queries\/([^/]+)\/listing-denial$/)
+      if (lm && (method === 'PUT' || method === 'DELETE')) {
+        const q = state.queries.find((x) => x.drop.slug === decodeURIComponent(lm[1]) && x.listing?.name === decodeURIComponent(lm[2]))
+        if (!q?.listing) return problem(404, 'Not found', '')
+        if (opts.listingRefused) return problem(400, 'Invalid reason', 'A reason is at most 500 characters.')
+        const reason = method === 'PUT' ? String((body as { reason?: string } | undefined)?.reason ?? '').trim() : ''
+        const listing = { name: q.listing.name, description: q.listing.description, note: q.listing.note, denied: method === 'PUT', ...(reason ? { deniedReason: reason } : {}) }
+        state.queries = state.queries.map((x) => (x === q ? { ...x, listing } : x))
         return new Response(null, { status: 204 })
       }
       return problem(404, 'Not found', `no route for ${method} ${url}`)

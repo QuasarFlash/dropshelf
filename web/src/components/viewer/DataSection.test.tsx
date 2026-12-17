@@ -10,7 +10,7 @@ import { renderApp } from '../../test/render'
 afterEach(() => vi.unstubAllGlobals())
 
 const on = { ...instance, platform: { ...instance.platform, connectors: { enabled: true } } }
-const runs = { runs: 412, cacheHits: 3, errors: 3, avgMs: 180, maxMs: 900, lastRunAt: '2026-10-26T09:00:00Z' }
+const runs = { runs: 412, cacheHits: 3, errors: 3, avgMs: 180, maxMs: 900, lastRunAt: '2026-10-26T09:00:00Z', asks: 0, asksStopped: 0 }
 const q = (over: Partial<DropQuery>): DropQuery => ({ name: 'daily_signups', source: 'sales', state: 'approved', reason: '', cache: '1h', boundTo: [{ kind: 'crew', value: 'sales' }], runs7d: runs, columns: [], viewerParams: [], ...over })
 
 const yaml = `queries:
@@ -144,4 +144,28 @@ test('saved data and uploaded assets each say their size against the limit, and 
   await userEvent.click(saved)
   expect(saved).toHaveAttribute('aria-expanded', 'true')
   expect(await screen.findByRole('listitem', { name: 'pins' })).toBeInTheDocument()
+})
+
+test('a listed query tells its owner how often agents asked it, and when an admin stopped the listing', async () => {
+  server([
+    q({ runs7d: { ...runs, asks: 17, asksStopped: 0 }, listing: { name: 'daily_signups', description: 'Sign-ups per day.', note: '', denied: false } }),
+    q({ name: 'issues', source: 'tracker', tool: 'list_issues', runs7d: { ...runs, asks: 1, asksStopped: 4 }, listing: { name: 'issues', description: 'Open issues.', note: '', denied: false } }),
+    q({ name: 'spend', runs7d: { ...runs, asks: 9, asksStopped: 0 }, listing: { name: 'spend', description: 'Spend per day.', note: '', denied: true, deniedReason: 'Not for agents yet.' } }),
+    q({ name: 'costs' }),
+  ])
+  renderApp(<DataSection drop={drop('sales-dashboard')} instance={on} />)
+  await userEvent.click(await screen.findByRole('button', { name: /Connected sources/ }))
+  const sales = await screen.findByRole('region', { name: 'sales' })
+  await userEvent.click(await within(sales).findByRole('button', { name: /daily_signups/ }))
+  expect(await within(sales).findByText('Listed for agents: 17 asks in 7 days.')).toBeInTheDocument()
+  await userEvent.click(within(sales).getByRole('button', { name: /spend/ }))
+  expect(await within(sales).findByText('An admin stopped this listing: Not for agents yet. The page still runs the query. 9 asks in 7 days.')).toBeInTheDocument()
+  // The drop's owner reads it; only an admin changes it.
+  expect(within(sales).queryByRole('button', { name: /listing/i })).not.toBeInTheDocument()
+  await userEvent.click(within(sales).getByRole('button', { name: /costs/ }))
+  expect(within(sales).queryByText(/Listed for agents|stopped this listing/)).not.toBeInTheDocument()
+  // Asks that found no connection to run on are counted beside the asks, when there are any.
+  const tracker = screen.getByRole('region', { name: 'tracker' })
+  await userEvent.click(within(tracker).getByRole('button', { name: /issues/ }))
+  expect(await within(tracker).findByText('Listed for agents: 1 ask in 7 days, 4 stopped with no connection.')).toBeInTheDocument()
 })

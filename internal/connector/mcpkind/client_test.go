@@ -350,3 +350,39 @@ func TestOpenServerIsCalledWithNoCredential(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, tools)
 }
+
+// A call for an ask reads the tool's own word first, whatever the source lets a page call: a tool
+// that writes, or says nothing, is never called.
+func TestAskRefusesAWriterOnAnAllowAllSource(t *testing.T) {
+	f := newFixture(t, mcpkind.AuthToken)
+	src := f.sourceAllowing("any-tool", mcpkind.AuthToken, mcpkind.AllowAll)
+	f.srv.AddToken("tok-kari", "kari")
+	ctx := context.Background()
+	require.NoError(t, f.c.UseToken(ctx, src, f.user.ID, "tok-kari"))
+
+	for _, tool := range []string{"create_note", "unlabelled"} {
+		_, err := f.c.CallReadOnly(ctx, src, f.user.ID, tool, json.RawMessage(`{}`), 1<<20)
+		require.ErrorIs(t, err, connector.ErrToolNotAllowed, tool)
+		require.Zero(t, f.srv.Calls(tool), tool)
+	}
+	out, err := f.c.CallReadOnly(ctx, src, f.user.ID, "whoami", json.RawMessage(`{}`), 1<<20)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"subject":"kari"}`, string(out))
+
+	_, err = f.c.Call(ctx, src, f.user.ID, "create_note", json.RawMessage(`{}`), 1<<20)
+	require.NotErrorIs(t, err, connector.ErrToolNotAllowed, "the page's own call is the source's to allow")
+	require.Equal(t, 1, f.srv.Calls("create_note"))
+}
+
+// When the tool's word cannot be read, a call for an ask is not made.
+func TestAskRefusesWhenTheMarkingCannotBeRead(t *testing.T) {
+	f := newFixture(t, mcpkind.AuthToken)
+	src := f.sourceAllowing("any-tool", mcpkind.AuthToken, mcpkind.AllowAll)
+	f.srv.AddToken("tok-kari", "kari")
+	ctx := context.Background()
+	require.NoError(t, f.c.UseToken(ctx, src, f.user.ID, "tok-kari"))
+	f.srv.FailToolsList = true
+	_, err := f.c.CallReadOnly(ctx, src, f.user.ID, "whoami", json.RawMessage(`{}`), 1<<20)
+	require.Error(t, err)
+	require.Zero(t, f.srv.Calls("whoami"))
+}

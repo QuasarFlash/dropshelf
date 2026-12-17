@@ -53,6 +53,9 @@ var wantAnnotations = map[string]hints{
 	"list_sources":    {readOnly: true, destructive: false, idempotent: true, openWorld: false},
 	"describe_source": {readOnly: true, destructive: false, idempotent: true, openWorld: false},
 	"run_query":       {readOnly: false, destructive: true, idempotent: false, openWorld: false},
+	// The listed-query tools read. ask_query's listed call reaches a server outside the instance.
+	"find_queries": {readOnly: true, destructive: false, idempotent: true, openWorld: false},
+	"ask_query":    {readOnly: true, destructive: false, idempotent: true, openWorld: true},
 }
 
 // requireHints fails unless a served tool's annotations are want, with destructiveHint and
@@ -73,7 +76,7 @@ func requireHints(t *testing.T, name string, want hints, got *mcp.ToolAnnotation
 // and so does a tool registered with no annotations or with one hint left implicit.
 func TestEveryToolCarriesTheFourAnnotationsFromTheTable(t *testing.T) {
 	registered := map[string]bool{}
-	on := &server{cfg: Config{Drops: http.NotFoundHandler(), BrowserLinkTTL: time.Hour, BrowserLinkSessionTTL: time.Hour, Instance: api.InstanceRepr{Platform: api.PlatformRepr{DB: api.PlatformDBRepr{Enabled: true}, Connectors: api.PlatformConnectorsRepr{Enabled: true}}}}}
+	on := &server{cfg: Config{Drops: http.NotFoundHandler(), BrowserLinkTTL: time.Hour, BrowserLinkSessionTTL: time.Hour, Instance: api.InstanceRepr{Platform: api.PlatformRepr{DB: api.PlatformDBRepr{Enabled: true}, Connectors: api.PlatformConnectorsRepr{Enabled: true, ListedQueries: true}}}}}
 	for _, spec := range on.tools() {
 		_, ok := wantAnnotations[spec.name]
 		require.True(t, ok, "tool %s is registered but not in the annotations table", spec.name)
@@ -98,7 +101,7 @@ func TestEveryToolCarriesTheFourAnnotationsFromTheTable(t *testing.T) {
 	for name := range wantAnnotations {
 		require.True(t, seen[name], "tool %s is in the table but not served", name)
 	}
-	require.Len(t, res.Tools, 28)
+	require.Len(t, res.Tools, 30)
 }
 
 // Every tool that answers a drop declares the API's Drop schema with references inlined.

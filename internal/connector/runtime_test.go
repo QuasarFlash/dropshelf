@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,9 +37,14 @@ type statsSink struct {
 	mu   sync.Mutex
 	rows [][]store.QueryStat
 	fail bool
+	// during, when set, runs while a write is in flight.
+	during func()
 }
 
 func (s *statsSink) AddStats(_ context.Context, rows []store.QueryStat) error {
+	if s.during != nil {
+		s.during()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail {
@@ -491,6 +497,40 @@ func TestJoinedCallers(t *testing.T) {
 	require.EqualValues(t, 2, hits, "the two that joined, the one that left included")
 }
 
+// A page's run that joins one an ask started does not take the ask's failure for its own: an ask is
+// held to more than a page is, so the page runs for itself, under its own rules.
+func TestAPageThatJoinedAFailedAskRunsForItself(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	resetFake(t, func(_ context.Context, _ Prepared, _ []any, w RowWriter) error {
+		if calls.Add(1) == 1 {
+			<-release
+			return errors.New("refused for an ask")
+		}
+		if err := w.Columns([]Column{{Name: "n", Type: TypeInt}}); err != nil {
+			return err
+		}
+		return w.Row([]any{int64(1)})
+	})
+	rt, _, _ := newTestRuntime(t, 100)
+	src := fakeSourceRow("S")
+	ask := request(src, "h")
+	ask.Ask = true
+	asked := make(chan error)
+	go func() { _, err := rt.Run(context.Background(), ask); asked <- err }()
+	time.Sleep(20 * time.Millisecond)
+	page := make(chan error)
+	go func() { _, err := rt.Run(context.Background(), request(src, "h")); page <- err }()
+	another := make(chan error)
+	go func() { _, err := rt.Run(context.Background(), ask); another <- err }()
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	require.Error(t, <-asked)
+	require.Error(t, <-another, "an ask that joined an ask shares its answer, a failure too")
+	require.NoError(t, <-page, "the page ran for itself")
+	require.EqualValues(t, 2, calls.Load())
+}
+
 func TestAFailedFlushMergesWithNewCounts(t *testing.T) {
 	resetFake(t, nil)
 	rt, _, sink := newTestRuntime(t, 100)
@@ -622,4 +662,109 @@ func TestMemberInvalidationClearsOnlyThatMembersAnswers(t *testing.T) {
 	require.EqualValues(t, 3, fake.runs.Load(), "A's answer was cleared")
 	run("B")
 	require.EqualValues(t, 3, fake.runs.Load(), "B's answer is still cached")
+}
+
+// An ask reads the same cache as the page: Ask is no part of the key, so an answer the page
+// fetched serves an ask, and nothing is run or checked again for it.
+func TestAskIsAnsweredFromThePagesCache(t *testing.T) {
+	resetFake(t, nil)
+	rt, _, _ := newTestRuntime(t, 0)
+	src := fakeSourceRow("S1")
+	ctx := context.Background()
+	page := request(src, "h1")
+	_, err := rt.Run(ctx, page)
+	require.NoError(t, err)
+	ask := page
+	ask.Ask = true
+	a, err := rt.Run(ctx, ask)
+	require.NoError(t, err)
+	require.NotEmpty(t, a.Body)
+	require.EqualValues(t, 1, fake.runs.Load())
+}
+
+// Asks are counted apart from runs: two asks inside the cache time are two asks, one run and one
+// hit, and an ask that found no connection to run on is a stopped one and no run at all.
+func TestCountAsk(t *testing.T) {
+	resetFake(t, nil)
+	rt, _, sink := newTestRuntime(t, 0)
+	src := fakeSourceRow("S1")
+	ctx := context.Background()
+	ask := request(src, "h1")
+	ask.Ask = true
+	for range 2 {
+		_, err := rt.Run(ctx, ask)
+		require.NoError(t, err)
+		rt.CountAsk(ask, false)
+	}
+	other := request(src, "h2")
+	other.Ask = true
+	rt.CountAsk(other, true)
+	rt.Flush(ctx)
+	require.Len(t, sink.rows, 1)
+	got := map[string]store.QueryStat{}
+	for _, r := range sink.rows[0] {
+		got[r.SQLHash] = r
+	}
+	require.EqualValues(t, 2, got["h1"].Asks)
+	require.EqualValues(t, 0, got["h1"].AsksStopped)
+	require.EqualValues(t, 1, got["h1"].Runs)
+	require.EqualValues(t, 1, got["h1"].CacheHits)
+	require.EqualValues(t, 1, got["h2"].Asks)
+	require.EqualValues(t, 1, got["h2"].AsksStopped)
+	require.EqualValues(t, 0, got["h2"].Runs)
+	require.Nil(t, got["h2"].LastRunAt, "an ask is no run")
+}
+
+// Counters a failed write kept are added to what came after, asks among them.
+func TestCountAskSurvivesAFailedFlush(t *testing.T) {
+	resetFake(t, nil)
+	rt, _, sink := newTestRuntime(t, 0)
+	ask := request(fakeSourceRow("S1"), "h1")
+	ctx := context.Background()
+	rt.CountAsk(ask, true)
+	// One more ask arrives while the write that fails is in flight.
+	sink.fail, sink.during = true, func() { rt.CountAsk(ask, true) }
+	rt.Flush(ctx)
+	sink.fail, sink.during = false, nil
+	rt.Flush(ctx)
+	require.Len(t, sink.rows, 1)
+	require.Len(t, sink.rows[0], 1)
+	require.EqualValues(t, 2, sink.rows[0][0].Asks)
+	require.EqualValues(t, 2, sink.rows[0][0].AsksStopped)
+}
+
+// An ask and the page asking for the same answer at once share one run.
+func TestAskAndPageTogetherRunOnce(t *testing.T) {
+	started, release := make(chan struct{}, 2), make(chan struct{})
+	resetFake(t, func(_ context.Context, _ Prepared, _ []any, w RowWriter) error {
+		started <- struct{}{}
+		<-release
+		if err := w.Columns([]Column{{Name: "n", Type: "int"}}); err != nil {
+			return err
+		}
+		return w.Row([]any{int64(1)})
+	})
+	rt, _, _ := newTestRuntime(t, 0)
+	page := request(fakeSourceRow("S1"), "h1")
+	ask := page
+	ask.Ask = true
+	var wg sync.WaitGroup
+	bodies := make([]string, 2)
+	for i, req := range []RunRequest{page, ask} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a, err := rt.Run(context.Background(), req)
+			if err == nil {
+				bodies[i] = string(a.Body)
+			}
+		}()
+	}
+	<-started
+	time.Sleep(50 * time.Millisecond) // the second request has joined the first's run, or will find its answer cached
+	close(release)
+	wg.Wait()
+	require.NotEmpty(t, bodies[0])
+	require.Equal(t, bodies[0], bodies[1])
+	require.EqualValues(t, 1, fake.runs.Load())
 }

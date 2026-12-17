@@ -43,6 +43,10 @@ func init() {
 		Route{Method: "GET", Path: "/api/v1/connectors/{name}", OperationID: "describeSource", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).describeMemberSource }},
 		Route{Method: "POST", Path: "/api/v1/connectors/{name}/run", OperationID: "runQuery", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).runMemberQuery }},
 		Route{Method: "GET", Path: "/api/v1/drops/{slug}/queries", OperationID: "listDropQueries", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).listDropQueries }},
+		Route{Method: "PUT", Path: "/api/v1/admin/drops/{slug}/queries/{name}/listing-denial", OperationID: "denyListing", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).setListingDenial(true) }},
+		Route{Method: "DELETE", Path: "/api/v1/admin/drops/{slug}/queries/{name}/listing-denial", OperationID: "allowListing", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).setListingDenial(false) }},
+		Route{Method: "POST", Path: "/api/v1/drops/{slug}/queries/{name}/ask", OperationID: "askListedQuery", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).askListedQuery }},
+		Route{Method: "GET", Path: "/api/v1/listed-queries", OperationID: "findListedQueries", Handler: func(d Deps) http.HandlerFunc { return (&handlers{Deps: d}).findListedQueries }},
 	)
 }
 
@@ -629,6 +633,8 @@ type ApprovalRowRepr struct {
 	DeployedBy string           `json:"deployedBy,omitempty"`
 	BoundTo    []store.GrantRef `json:"boundTo"`
 	Stats7d    QueryStatsRepr   `json:"stats7d"`
+	// Listing is set for a query the drop's live version lists for members' agents.
+	Listing *ListingRepr `json:"listing,omitempty"`
 }
 
 type ApprovalDropRepr struct {
@@ -650,6 +656,22 @@ type QueryStatsRepr struct {
 	MaxMS     int64      `json:"maxMs"`
 	LastRunAt *time.Time `json:"lastRunAt"`
 	LastError string     `json:"lastError,omitempty"`
+	// Asks counts the asks of a listed query by members' agents, apart from the runs they started;
+	// AsksStopped those that found no connection to run on.
+	Asks        int64 `json:"asks"`
+	AsksStopped int64 `json:"asksStopped"`
+}
+
+// ListingRepr is what a drop's live version says of offering a query to members' agents, and
+// whether an admin stopped it. A query that is not listed has none.
+type ListingRepr struct {
+	// Name is the query's name in the live version, which a denial is addressed by. An admins'
+	// row keeps the name its query first had, so the two differ after a rename.
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Note         string `json:"note"`
+	Denied       bool   `json:"denied"`
+	DeniedReason string `json:"deniedReason,omitempty"`
 }
 
 func queryStatsRepr(s store.QueryStat) QueryStatsRepr {
@@ -657,7 +679,8 @@ func queryStatsRepr(s store.QueryStat) QueryStatsRepr {
 	if s.Runs > 0 {
 		avg = s.TotalMS / s.Runs
 	}
-	return QueryStatsRepr{Runs: s.Runs, CacheHits: s.CacheHits, Errors: s.Errors, AvgMS: avg, MaxMS: s.MaxMS, LastRunAt: s.LastRunAt, LastError: s.LastError}
+	return QueryStatsRepr{Runs: s.Runs, CacheHits: s.CacheHits, Errors: s.Errors, AvgMS: avg, MaxMS: s.MaxMS, LastRunAt: s.LastRunAt, LastError: s.LastError,
+		Asks: s.Asks, AsksStopped: s.AsksStopped}
 }
 
 func (h *handlers) listQueryApprovals(w http.ResponseWriter, r *http.Request) {
@@ -728,6 +751,9 @@ func (h *handlers) listQueryApprovals(w http.ResponseWriter, r *http.Request) {
 	for _, a := range page.Items {
 		row := ApprovalRowRepr{Name: a.FirstName, Hash: a.SQLHash, SQL: a.SQL, Tool: a.Tool, State: a.State, Reason: a.Reason, Note: a.Note, PriorState: a.PriorState,
 			DecidedBy: a.DecidedBy, DecidedAt: a.DecidedAt, DeployedBy: a.DeployedBy, BoundTo: freshRefs(a.BoundTo, grants[a.SourceID]), Stats7d: queryStatsRepr(a.Stats7d)}
+		if l := a.Listing; l.Listed && h.Admin.ListedQueries {
+			row.Listing = &ListingRepr{Name: a.Name, Description: l.Description, Note: l.Note, Denied: l.Denied, DeniedReason: l.DeniedReason}
+		}
 		if a.Tool != "" {
 			// A call runs on each visitor's own connection, under no grant.
 			row.BoundTo = []store.GrantRef{}
@@ -1058,6 +1084,8 @@ type DropQueryRepr struct {
 	Runs7d       QueryStatsRepr     `json:"runs7d"`
 	// Tool is the tool a query calls on an MCP server; empty for a statement.
 	Tool string `json:"tool,omitempty"`
+	// Listing is set for a query the live version lists for members' agents.
+	Listing *ListingRepr `json:"listing,omitempty"`
 }
 
 func (h *handlers) listDropQueries(w http.ResponseWriter, r *http.Request) {
@@ -1118,6 +1146,16 @@ func (h *handlers) listDropQueries(w http.ResponseWriter, r *http.Request) {
 			}
 			opts.Cursor = page.NextCursor
 		}
+		// A listing is the live version's: an older version's is not in force, and none is while
+		// listed queries are switched off.
+		var denials map[string]string
+		live := h.Admin.ListedQueries && drop.CurrentDeployID != nil && deployID == *drop.CurrentDeployID
+		if live {
+			if denials, err = h.Store.Connectors().ListingDenials(r.Context(), drop.ID); err != nil {
+				writeErr(w, r, err)
+				return
+			}
+		}
 		names := map[string]string{}
 		grants := map[string][]store.SourceGrant{}
 		for _, q := range qs {
@@ -1145,6 +1183,10 @@ func (h *handlers) listDropQueries(w http.ResponseWriter, r *http.Request) {
 			}
 			item := DropQueryRepr{Name: q.Name, Source: names[q.SourceID], State: state, Reason: row.Reason, Columns: cols,
 				ViewerParams: q.ViewerParams, Cache: cache, BoundTo: freshRefs(q.BoundTo, grants[q.SourceID]), Runs7d: queryStatsRepr(row.Stats7d), Tool: q.Tool}
+			if live && q.Listed {
+				reason, denied := denials[q.Name]
+				item.Listing = &ListingRepr{Name: q.Name, Description: q.Description, Note: q.Note, Denied: denied, DeniedReason: reason}
+			}
 			if q.Tool != "" {
 				// A call runs on each visitor's own connection, under no grant.
 				item.BoundTo = []store.GrantRef{}

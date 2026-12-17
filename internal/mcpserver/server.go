@@ -133,13 +133,13 @@ func (s *server) tools() []toolSpec {
 		{"list_drop_files", s.listDropFilesTool},
 		{"read_drop_files", s.readDropFilesTool},
 		{"get_type_guide", s.typeGuideTool},
-	}, append(append(append(s.fetchTools(), s.linkTools()...), s.dataTools()...), s.connectorTools()...)...)
+	}, append(append(append(s.fetchTools(), s.linkTools()...), s.dataTools()...), append(s.connectorTools(), s.listedTools()...)...)...)
 }
 
 func boolp(b bool) *bool { return &b }
 
-// The annotation shapes every tool is one of. openWorldHint is false on all of them: a tool
-// that reaches only this instance is a closed world. They are hints for a client's confirmation
+// The annotation shapes every tool but ask_query is one of. openWorldHint is false on all of them:
+// a tool that reaches only this instance is a closed world. ask_query has its own, askOpenWorld. They are hints for a client's confirmation
 // prompts, not enforcement; the API's own checks run on every call regardless.
 var (
 	readOnly    = &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolp(false), IdempotentHint: true, OpenWorldHint: boolp(false)}

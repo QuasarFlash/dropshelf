@@ -52,10 +52,12 @@ The tools are grouped as follows, and each has its own page under **Tools**:
 | Comments | `list_comments`, `add_comment`, `reply_to_comment` |
 | Data | `list_collections`, `list_documents`, `import_collection`, `delete_documents`, `wipe_collection`, `share_collection` |
 | Connectors | `list_sources`, `describe_source`, `run_query` |
+| Listed queries | `find_queries`, `ask_query` |
 | Guides | `get_platform_guide`, `get_type_guide` |
 
-The Data tools need `platform.db.enabled`, and the Connectors tools need `connectors.enabled`. A
-tool's page names the setting it needs.
+The Data tools need `platform.db.enabled`, and the Connectors tools need `connectors.enabled`. The
+Listed queries tools need `connectors.listedQueries` as well, which is on by default. A tool's page
+names the setting it needs.
 
 Each tool carries the standard MCP annotations:
 
@@ -64,7 +66,7 @@ Each tool carries the standard MCP annotations:
 | `readOnlyHint` | The tool changes nothing. |
 | `destructiveHint` | The tool can delete or replace data, or take access away: `delete_drop`, `share_drop`, `delete_documents`, `import_collection` and `wipe_collection`. Also `fetch_from_drop`, which sends whatever request it is given, and `run_query`, which can call a tool that writes on a source that allows every tool. |
 | `idempotentHint` | Calling the tool twice with the same arguments has the same effect as once. |
-| `openWorldHint` | `false` for every tool: each works only on this instance. |
+| `openWorldHint` | `false` for every tool that works only on this instance. `true` for `ask_query`, since a listed query can call a tool on an MCP server outside it. |
 
 The tool pages are generated from the server's own definitions: the description, the arguments and
 what each tool answers.
