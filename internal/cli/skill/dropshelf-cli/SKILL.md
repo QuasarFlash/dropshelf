@@ -165,7 +165,7 @@ line when there are sources.
 - The patterns file's "Live company data" is a whole example. For a query's parameter types and
   viewer parameters, read the section "Read company data" of `dropshelf guide platform`.
 
-## Moving a page in from Claude artifacts
+## Migrate from Claude artifacts
 
 To move a Claude artifact into a drop, with its data, use `dropshelf migrate claude`. Read
 `references/migrate-claude.md` beside this file first (`dropshelf skills show migrate-claude` prints
