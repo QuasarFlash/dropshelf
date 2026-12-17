@@ -1,0 +1,153 @@
+---
+title: Move in from Claude artifacts
+description: Move a Claude artifact into a dropshelf drop with its documents, uploads and company data, using your agent and the dropshelf CLI.
+---
+
+Move a Claude artifact into a drop, with the documents and uploads people added to it. This page is for
+members who have an artifact in Claude and work with an agent that can run the `dropshelf` CLI.
+
+Your agent saves the artifact into a folder and rewrites its page. The CLI finds what the page asks of
+Claude, moves the data and checks the result. It never signs in to Claude, and the artifact stays as
+it is.
+
+## Prerequisites
+
+- The artifact is yours, and your agent has the tools that read Claude artifacts. To copy one you can
+  only view, see [Copy an artifact that is not yours](#copy-an-artifact-that-is-not-yours).
+- The [CLI is installed and signed in](/docs/agents/cli), with its skill: `dropshelf skills install`.
+- For an artifact that uses a connector, an admin has added the same server as a data source.
+
+## Ask your agent
+
+Give your agent the artifact's link and ask it to move the artifact to dropshelf. It follows the guide
+that comes with the skill. To read that guide yourself, run:
+
+```bash
+dropshelf skills show migrate-claude
+```
+
+## Move it step by step
+
+The steps are the same when you run them yourself. `page` is the folder the artifact is saved in:
+
+1. See what the page uses:
+
+   ```bash
+   dropshelf migrate claude scan page
+   ```
+
+   The report lists every call on Claude's page API with what it becomes in a drop, and the decisions
+   that are yours.
+2. Answer each decision. This one keeps private notes in each visitor's browser:
+
+   ```bash
+   dropshelf migrate claude decide page private-data-users browser
+   ```
+
+3. Put the rewritten page in `page/drop`, and push it as a draft:
+
+   ```bash
+   cd page/drop
+   dropshelf push --draft --type site --slug book-club --visibility restricted
+   cd ../..
+   ```
+
+   `--visibility restricted` keeps the drop to you and the people you share it with. Leave it out when
+   every member may open it.
+
+4. Move the uploads and the documents in:
+
+   ```bash
+   dropshelf migrate claude data page
+   ```
+
+   It says what it moved and what stays behind:
+
+   ```text
+   1 upload moved
+   books: 4 documents moved
+   private stays behind: kept in each visitor's browser, as its owner decided
+   votes: 1 document moved
+   ```
+
+   To see this without writing anything, add `--dry-run`.
+5. Check that nothing is missing:
+
+   ```bash
+   dropshelf migrate claude check page
+   ```
+
+   It lists everything that is left to do, or prints the preview's address. For a collection that
+   everyone changes, it prints the `dropshelf db share` command to run. It runs no JavaScript, so open
+   the preview and try the page.
+6. Publish the drop:
+
+   ```bash
+   cd page/drop
+   dropshelf publish
+   ```
+
+An artifact that asks Claude for nothing is a plain page. The scan says so, and you push `page/site` as
+it is:
+
+```bash
+cd page/site
+dropshelf push --draft --type site --slug tea --visibility restricted
+```
+
+## Give people their own documents
+
+In a drop, a vote or a note belongs to the member whose id it has. Claude uses other ids, so the CLI
+matches people by email. Add yourself and the others you know to `page/people.json`:
+
+```json
+{
+  "<claude-id>": { "email": "mia@example.com", "name": "Mia Hansen" }
+}
+```
+
+An email has to be a member's, to the letter. The CLI never matches by name. Check the emails before you
+move the data: a document given to the wrong member cannot be taken back.
+
+Documents of people it does not find still come along, with you as their author. A page that counts one
+vote for each person leaves those votes out. Add their emails later and run `data` again to give the
+documents to them.
+
+## Move a data dashboard
+
+A dashboard made in Claude keeps its queries beside its page. When an admin has added the same connector
+as a data source, the scan writes the drop's queries from them. A dashboard built on an attached file
+keeps that file: the scan puts it in `page/drop/data`, and it goes with the push. Everyone who can open
+the drop can read the whole file.
+
+The page keeps its layout and its charts. Its colours, fonts and spacing come from Claude, so the drop
+has values close to them and not the same. A design system that was set on the dashboard comes along.
+
+## Copy an artifact that is not yours
+
+Ask its owner before you copy it. Claude then lets your agent save only what you can read: the page, the
+documents everyone can read, and the files the page shows. It cannot save what only editors can read, or
+the list of uploads.
+
+The decisions in the scan are still the owner's. Pass the questions on and record the answers.
+
+## What does not come along
+
+Some things an artifact can do have no counterpart in a drop:
+
+- **Private data.** Everyone who can open a drop can read every document in it. You decide whether such
+  data stays in each visitor's browser, is read by everyone, or is left out.
+- **Other people's private data.** Claude gives it to nobody else, so it stays in the artifact.
+- **Claude's own features**, such as asking Claude from the page, live cursors and dictation. A
+  dashboard also leaves its comments, downloads and list of sources behind.
+- **Claude's share and comment buttons.** People [share a drop](/docs/use/share) and [comment on
+  it](/docs/use/comments) in the dashboard.
+- **Tools that change something.** A drop reads company data through [declared
+  queries](/docs/agents/platform), and an admin decides which tools they may call.
+
+## Next steps
+
+- [Use the dropshelf CLI](/docs/agents/cli)
+- [Share a drop](/docs/use/share)
+- [Build on the drop platform](/docs/agents/platform)
+- [CLI reference](/docs/reference/cli#migrate)

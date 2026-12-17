@@ -66,13 +66,7 @@ func Describe() Reference {
 	for _, node := range a.completionTree() {
 		summary, synopsis := splitSummary(node.Name, node.Summary)
 		cmd := RefCommand{Name: node.Name, Summary: summary, Synopsis: synopsis, Flags: describedFlags(node.Name)}
-		for _, sub := range node.Subs {
-			cmd.Subcommands = append(cmd.Subcommands, RefCommand{
-				Name:     node.Name + " " + sub.Name,
-				Synopsis: subSynopsis(node.Name, sub.Name),
-				Flags:    describedFlags(node.Name, sub.Name),
-			})
-		}
+		cmd.Subcommands = describeSubs(node.Subs, node.Name)
 		ref.Commands = append(ref.Commands, cmd)
 	}
 	for code := ExitOK; code <= ExitFeatureOff; code++ {
@@ -80,6 +74,21 @@ func Describe() Reference {
 	}
 	ref.ExitCodes[0].Name = ""
 	return ref
+}
+
+// describeSubs are the subcommands below a command, and theirs. path is the words before them.
+func describeSubs(subs []compNode, path ...string) []RefCommand {
+	var out []RefCommand
+	for _, sub := range subs {
+		words := append(append([]string{}, path...), sub.Name)
+		out = append(out, RefCommand{
+			Name:        strings.Join(words, " "),
+			Synopsis:    subSynopsis(path[0], strings.Join(words[1:], " ")),
+			Flags:       describedFlags(words...),
+			Subcommands: describeSubs(sub.Subs, words...),
+		})
+	}
+	return out
 }
 
 // splitSummary splits "sign in to an instance: login [instance] [--token]" into what the command does
@@ -91,15 +100,15 @@ func splitSummary(name, summary string) (string, string) {
 	return summary, "dropshelf " + name
 }
 
-// subSynopsis is a subcommand's call: db's usage spells each one out; the others are the bare words.
+// subSynopsis is a subcommand's call: the usage of db and migrate spells each one out; the others are
+// the bare words.
 func subSynopsis(cmd, sub string) string {
-	if cmd == "db" {
-		for _, line := range strings.Split(dbUsage, "\n") {
-			if strings.HasPrefix(line, "dropshelf db "+sub+" ") || line == "dropshelf db "+sub {
-				// The usage aligns a note after the call; the call is what comes before the gap.
-				call, _, _ := strings.Cut(line, "   ")
-				return strings.TrimSpace(call)
-			}
+	text := map[string]string{"db": dbUsage, "migrate": migrateUsage}[cmd]
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "dropshelf "+cmd+" "+sub+" ") || line == "dropshelf "+cmd+" "+sub {
+			// The usage aligns a note after the call; the call is what comes before the gap.
+			call, _, _ := strings.Cut(line, "   ")
+			return strings.TrimSpace(call)
 		}
 	}
 	return "dropshelf " + cmd + " " + sub

@@ -327,6 +327,17 @@ func TestSkillsShowPrintsAReference(t *testing.T) {
 	require.Contains(t, e.err.String(), "platform-patterns")
 }
 
+func TestSkillsShowTheMigrateReferences(t *testing.T) {
+	e, _, _ := skillEnv(t)
+	require.Equal(t, ExitOK, e.run("skills", "show", "migrate-claude"), e.err.String())
+	require.Contains(t, e.out.String(), "dropshelf migrate claude scan")
+	require.Equal(t, ExitOK, e.run("skills", "show", "migrate-claude-dash"), e.err.String())
+	require.Contains(t, e.out.String(), "window.dash")
+	require.Contains(t, string(skillMD), "dropshelf migrate claude")
+	require.Contains(t, string(skillMD), "dropshelf skills show migrate-claude")
+	require.Len(t, skillRefs, 3)
+}
+
 // writeCopy's marker names this CLI and the checksum of what it wrote.
 func TestWriteCopyMarksItsVersionAndChecksum(t *testing.T) {
 	_, a, home := skillEnv(t)

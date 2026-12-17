@@ -53,3 +53,18 @@ func TestDescribeListsEveryCommandWithItsFlags(t *testing.T) {
 	require.Contains(t, find.Synopsis, "dropshelf db find <coll>")
 	require.Contains(t, names(find.Flags), "--where")
 }
+
+func TestDescribeNestsMigrate(t *testing.T) {
+	find := func(list []RefCommand, name string) RefCommand {
+		for _, c := range list {
+			if c.Name == name {
+				return c
+			}
+		}
+		t.Fatalf("no %q", name)
+		return RefCommand{}
+	}
+	claude := find(find(Describe().Commands, "migrate").Subcommands, "migrate claude")
+	require.Equal(t, "dropshelf migrate claude", claude.Synopsis)
+	require.Equal(t, "dropshelf migrate claude scan <folder>", find(claude.Subcommands, "migrate claude scan").Synopsis)
+}

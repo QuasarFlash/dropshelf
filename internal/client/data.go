@@ -11,6 +11,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // A drop's documents (design 2026-10-04, drop data migration) and uploaded assets.
@@ -217,6 +218,51 @@ func (c *Client) AssetBytes(ctx context.Context, dropURL, assetURL string) (io.R
 		return nil, ProblemOf(res)
 	}
 	return res.Body, nil
+}
+
+// retryAfter is a Retry-After header as a wait, of a second to an hour. It is seconds or a date.
+func retryAfter(h string) time.Duration {
+	if at, err := http.ParseTime(h); err == nil {
+		return min(max(time.Second, time.Until(at)), time.Hour)
+	}
+	seconds, _ := strconv.Atoi(h)
+	return time.Duration(min(max(1, seconds), 3600)) * time.Second
+}
+
+// Invitable are the members whose name or email holds q, without the caller, at most 8.
+func (c *Client) Invitable(ctx context.Context, q string) ([]Owner, error) {
+	var page MentionablePage
+	err := c.Do(ctx, http.MethodGet, "/api/v1/invitable?q="+url.QueryEscape(q), nil, "", &page)
+	return page.Items, err
+}
+
+// UploadAsset sends one file to the drop's own host, dropURL, as a visitor's upload is sent. An
+// instance that takes no more just now answers no asset and how long to wait before the next try.
+func (c *Client) UploadAsset(ctx context.Context, dropURL, name, contentType string, body io.Reader, size int64) (*DropAsset, time.Duration, error) {
+	if size == 0 {
+		body = http.NoBody // or the length would not be sent
+	}
+	res, err := c.DropRequest(ctx, dropURL, http.MethodPost, "/_dropshelf/assets", body, size,
+		http.Header{"Content-Type": {contentType}, "X-Dropshelf-Filename": {url.PathEscape(name)}})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	switch {
+	case res.StatusCode == http.StatusCreated:
+		var a DropAsset
+		if err := json.NewDecoder(res.Body).Decode(&a); err != nil {
+			return nil, 0, fmt.Errorf("the drop's host took %s and its answer could not be read: %w", name, err)
+		}
+		return &a, 0, nil
+	case res.StatusCode == http.StatusTooManyRequests, res.StatusCode == http.StatusServiceUnavailable && res.Header.Get("Retry-After") != "":
+		return nil, retryAfter(res.Header.Get("Retry-After")), ProblemOf(res)
+	case res.StatusCode < 300:
+		return nil, 0, fmt.Errorf("the drop's host answered %s to the upload, and no asset: something between here and the instance may have answered for it", res.Status)
+	case res.StatusCode < 400:
+		return nil, 0, fmt.Errorf("the drop's host answered %s to the upload; a redirect is not followed", res.Status)
+	}
+	return nil, 0, ProblemOf(res)
 }
 
 // DropRequest sends one request to a drop's own host, dropURL, with the client's token: a page of

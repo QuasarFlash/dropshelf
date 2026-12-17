@@ -1,8 +1,10 @@
 package clitest
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +17,54 @@ type Asset struct {
 	Bytes              []byte
 	URL, Redirect      string
 	Truncate           bool
+}
+
+// An UploadAnswer is what the drop host answers one upload instead of taking it.
+type UploadAnswer struct {
+	Status     int
+	RetryAfter string
+}
+
+// AssetsOf are the assets on slug.
+func (s *Server) AssetsOf(slug string) []Asset {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Asset(nil), s.assets[slug]...)
+}
+
+// upload takes a file as the drop host does, for the one drop that takes uploads here: every drop has
+// the same address on the fake.
+func (s *Server) upload(w http.ResponseWriter, r *http.Request, by string) {
+	if s.AssetsOff {
+		Problem(w, http.StatusNotFound, "Not found", "this instance does not enable uploaded assets", nil)
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil || r.ContentLength < 0 {
+		Problem(w, http.StatusLengthRequired, "Length required", "Send the file with a Content-Length.", nil)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.UploadAnswers) > 0 {
+		a := s.UploadAnswers[0]
+		s.UploadAnswers = s.UploadAnswers[1:]
+		if a.Status != 0 {
+			if a.RetryAfter != "" {
+				w.Header().Set("Retry-After", a.RetryAfter)
+			}
+			Problem(w, a.Status, http.StatusText(a.Status), "scripted by the test", nil)
+			return
+		}
+	}
+	name, _ := url.PathUnescape(r.Header.Get("X-Dropshelf-Filename"))
+	a := Asset{ID: "UP" + strconv.Itoa(len(s.assets[s.UploadsTo])+1), Name: name, Type: r.Header.Get("Content-Type"), By: by, Bytes: body}
+	if s.assets == nil {
+		s.assets = map[string][]Asset{}
+	}
+	s.assets[s.UploadsTo] = append(s.assets[s.UploadsTo], a)
+	JSON(w, http.StatusCreated, map[string]any{"id": a.ID, "url": "/_dropshelf/assets/" + a.ID, "name": a.Name, "type": a.Type,
+		"size": len(body), "createdBy": by, "createdAt": Now})
 }
 
 // AddAsset stores an uploaded asset on slug.
@@ -49,8 +99,13 @@ func (s *Server) routeAssets() {
 		s.hostAuth = append(s.hostAuth, r.Header.Get("Authorization"))
 		s.hostAgents = append(s.hostAgents, r.Header.Get("User-Agent"))
 		s.mu.Unlock()
-		if _, ok := s.Member(r); !ok {
+		m, ok := s.Member(r)
+		if !ok {
 			http.Error(w, "sign in", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/_dropshelf/assets" {
+			s.upload(w, r, m.ID)
 			return
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/_dropshelf/assets/")

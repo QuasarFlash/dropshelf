@@ -1,0 +1,7 @@
+[
+  {"file": "index.html", "line": 32, "col": 1, "call": "<script>", "row": "script.module", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 36, "col": 21, "call": "claude.use('mcp')", "row": "claude.use", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 52, "col": 3, "call": "mcp.watchTool(SERVER, 'issue_summary', null, (ev) => { …", "row": "mcp.watchTool", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 72, "col": 12, "call": "mcp.watchTool(SERVER, 'list_issues', input, (ev) => { …", "row": "mcp.watchTool", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 88, "col": 48, "call": "mcp.invalidate(SERVER).catch(() => {})", "row": "mcp.invalidate", "becomes": "", "kind": "lost"}
+]

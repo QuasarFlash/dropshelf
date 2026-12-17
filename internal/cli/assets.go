@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dropshelf/dropshelf/internal/client"
 )
@@ -15,7 +19,7 @@ import (
 // dropshelf assets (design 2026-11-11 section 7.8): what a drop's visitors uploaded.
 
 func init() {
-	commands["assets"] = command{(*app).assets, "a drop's uploaded assets: assets [get <id> [-o PATH] | pull -o DIR | rm <id>... --yes]"}
+	commands["assets"] = command{(*app).assets, "a drop's uploaded assets: assets [get <id> [-o PATH] | pull -o DIR | rm <id>... --yes | upload <file>...]"}
 }
 
 func (a *app) assets(args []string) error {
@@ -27,8 +31,10 @@ func (a *app) assets(args []string) error {
 		return a.assetsPull(rest)
 	case "rm":
 		return a.assetsRm(rest)
+	case "upload":
+		return a.assetsUpload(rest)
 	default:
-		return usage("unknown assets command %q: assets, assets get <id>, assets pull, assets rm <id>... --yes", sub)
+		return usage("unknown assets command %q: assets, assets get <id>, assets pull, assets rm <id>... --yes, assets upload <file>...", sub)
 	}
 	fs := a.flags("assets")
 	if _, err := parse(fs, args); err != nil {
@@ -215,4 +221,121 @@ func (a *app) assetsRm(args []string) error {
 		deleted = append(deleted, id)
 	}
 	return a.out(map[string]any{"deleted": pos}, fmt.Sprintf("Deleted %d assets.", len(pos)))
+}
+
+func (a *app) assetsUpload(args []string) error {
+	fs := a.flags("assets upload")
+	pos, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return usage("assets upload takes one or more files")
+	}
+	for _, p := range pos {
+		if err := aFile(a.abs(p)); err != nil {
+			return err
+		}
+	}
+	c, slug, err := a.dbClient()
+	if err != nil {
+		return err
+	}
+	d, err := c.Drop(a.ctx, slug)
+	if err != nil {
+		return err
+	}
+	host, err := a.dropHost(c, d, "")
+	if err != nil {
+		return err
+	}
+	items := []client.DropAsset{}
+	for _, p := range pos {
+		x, err := a.uploadAssetFile(c, host, a.abs(p), filepath.Base(p), "")
+		if err != nil {
+			return detailed(fmt.Errorf("%s: %w", oneLine(p), err), map[string]any{"items": items})
+		}
+		items = append(items, *x)
+		if !a.json {
+			if err := a.out(nil, x.ID+"  "+x.Name); err != nil {
+				return err
+			}
+		}
+	}
+	if a.json {
+		return a.out(map[string]any{"items": items}, "")
+	}
+	return nil
+}
+
+func aFile(path string) error {
+	i, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return failure("%s", oneLine(err.Error()))
+	case i.IsDir():
+		return failure("%s is a folder: assets upload takes files", oneLine(path))
+	case !i.Mode().IsRegular():
+		return failure("%s is not a regular file", oneLine(path))
+	}
+	return nil
+}
+
+const (
+	uploadTries   = 5 // after the first
+	uploadMaxWait = time.Minute
+)
+
+// uploadAssetFile uploads the file at path as name, through the drop's address host, and waits when
+// the instance says to. contentType is the file's own when it is known; otherwise the name says, and
+// then the first bytes.
+func (a *app) uploadAssetFile(c *client.Client, host, path, name, contentType string) (*client.DropAsset, error) {
+	for try := 0; ; try++ {
+		x, wait, err := sendAsset(a.ctx, c, host, path, name, contentType)
+		if err == nil || wait == 0 || try == uploadTries {
+			return x, err
+		}
+		wait = min(wait, uploadMaxWait)
+		a.note("waiting %s: the instance limits uploads", wait)
+		select {
+		case <-a.ctx.Done():
+			return nil, a.ctx.Err()
+		case <-a.env.After(wait):
+		}
+	}
+}
+
+func sendAsset(ctx context.Context, c *client.Client, host, path, name, contentType string) (*client.DropAsset, time.Duration, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = f.Close() }()
+	i, err := f.Stat()
+	if err != nil {
+		return nil, 0, err
+	}
+	if contentType == "" {
+		contentType = mime.TypeByExtension(filepath.Ext(name))
+	}
+	head := make([]byte, 512)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, 0, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, 0, err
+	}
+	// The instance keeps an image whose bytes are another kind as a download, which no page shows.
+	image := func(t string) bool { return strings.HasPrefix(t, "image/") }
+	if found := http.DetectContentType(head[:n]); contentType == "" || image(contentType) && image(found) {
+		contentType = found
+	}
+	x, wait, err := c.UploadAsset(ctx, host, name, contentType, f, i.Size())
+	if err != nil && wait == 0 {
+		if now, serr := os.Stat(path); serr == nil && now.Size() != i.Size() {
+			return nil, 0, failure("it changed while it was sent: run it again")
+		}
+	}
+	return x, wait, err
 }

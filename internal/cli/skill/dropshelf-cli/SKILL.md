@@ -1,6 +1,6 @@
 ---
 name: dropshelf-cli
-description: Publish and update drops (static sites hosted on the organisation's dropshelf instance) from a folder with the dropshelf command, and read or change a drop's data. Use whenever the dropshelf command is installed and you are asked to publish, share, host, update, roll back or pull a site, a report, a prototype or a build output, to read and answer the comments people left on a drop, to share it, to work with a drop's documents or uploaded assets, or to build a page on the company's own data (a dashboard, a report, a tracker fed by a database or an MCP server the instance connects). Prefer it over the HTTP API or MCP tools for work on a folder.
+description: Publish and update drops (static sites hosted on the organisation's dropshelf instance) from a folder with the dropshelf command, and read or change a drop's data. Use whenever the dropshelf command is installed and you are asked to publish, share, host, update, roll back or pull a site, a report, a prototype or a build output, to read and answer the comments people left on a drop, to share it, to work with a drop's documents or uploaded assets, to build a page on the company's own data (a dashboard, a report, a tracker fed by a database or an MCP server the instance connects), or to move, copy or export a Claude artifact to dropshelf. Prefer it over the HTTP API or MCP tools for work on a folder.
 ---
 # Working on drops with the dropshelf CLI
 
@@ -121,6 +121,8 @@ what you added or deleted.
   edits" has the order for a new drop. `dropshelf db` shows which collections are shared, and
   `--off` takes it back. Tell the person you shared it.
 - `dropshelf assets` lists what visitors uploaded; `dropshelf assets pull -o <folder>` downloads them.
+  `dropshelf assets upload <file>...` adds files as a visitor would and prints each one's new id, which
+  a page uses as `/_dropshelf/assets/<id>`.
 - To remove what a test left behind, `dropshelf db rm <collection> <id>... --yes` deletes documents
   and `dropshelf assets rm <id>... --yes` deletes assets. Delete only entries you made, unless the
   person asked for more.
@@ -162,6 +164,13 @@ line when there are sources.
   adds sources and decides which tools a drop may call.
 - The patterns file's "Live company data" is a whole example. For a query's parameter types and
   viewer parameters, read the section "Read company data" of `dropshelf guide platform`.
+
+## Moving a page in from Claude artifacts
+
+To move a Claude artifact into a drop, with its data, use `dropshelf migrate claude`. Read
+`references/migrate-claude.md` beside this file first (`dropshelf skills show migrate-claude` prints
+it): how to save the artifact into a folder, how to rewrite each call, and what to ask its owner.
+Never copy the page by hand instead, since its votes, uploads and company data would stay behind.
 
 ## Look at the page in your browser
 

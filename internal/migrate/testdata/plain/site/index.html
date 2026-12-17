@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tea timer</title>
+<meta name="claude:search" content="A timer for tea.">
+</head>
+<body>
+<h1>Tea timer</h1>
+<p id="left">180</p>
+<script>
+// Made with Claude. It asks for nothing: no claude.use('db') here.
+let left = 180;
+setInterval(() => { if (left > 0) document.getElementById('left').textContent = --left; }, 1000);
+</script>
+</body>
+</html>

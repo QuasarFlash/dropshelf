@@ -95,10 +95,10 @@ export default function Stage({ drop, width, onWidth, preview, onBackToLive, rel
                   ref={frameRef}
                   title={`${drop.slug} website`}
                   src={url}
-                    // A tab the drop opens escapes the sandbox, so it is an ordinary tab, as one opened from
-                  // the drop's own address is. The frame still cannot move this tab: there is no
-                  // allow-top-navigation.
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+                  // A tab the drop opens escapes the sandbox, so it is an ordinary tab, as one opened from
+                  // the drop's own address is. A file it saves is saved, as it is there. The frame still
+                  // cannot move this tab: there is no allow-top-navigation.
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
                   onLoad={() => {
                     setLoaded(true)
                     onFrameLoad?.()

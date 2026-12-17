@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><title>Stand-in dashboard</title>
 <style>body{margin:0;font:13px system-ui}#wrap{width:900px;height:600px;margin:10px;border:1px solid #ccc}iframe{width:100%;height:100%;border:0}</style></head>
 <body>
-<div id="wrap"><iframe id="f" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" title="drop"></iframe></div>
+<div id="wrap"><iframe id="f" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads" title="drop"></iframe></div>
 <script>
 // Frames the drop and speaks the protocol of design 2026-10-24 section 6.2, recording what the frame
 // sends. It says hello every 50 ms after each load until the frame answers, as the viewer does.

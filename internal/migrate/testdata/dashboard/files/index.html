@@ -1,0 +1,58 @@
+<meta name="dash-one-writer">
+<style>
+  .mt-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+  .mt-tile { border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 10px; padding: 10px 14px; }
+  .mt-tile b { display: block; font-size: 1.6rem; }
+  .mt-bar { display: flex; gap: 10px; margin: 18px 0 8px; flex-wrap: wrap; }
+  .mt-table { width: 100%; border-collapse: collapse; }
+  .mt-table th, .mt-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+</style>
+<section id="overview">
+  <h1 id="title">Issue dashboard</h1>
+  <div class="mt-tiles" id="counts">
+    <div class="mt-tile"><b data-draw="open" data-source="summary" data-field="open" data-row="0">-</b>Open</div>
+    <div class="mt-tile"><b data-draw="inProgress" data-source="summary" data-field="inProgress" data-row="0">-</b>In progress</div>
+    <div class="mt-tile"><b data-draw="closed" data-source="summary" data-field="closed" data-row="0">-</b>Closed</div>
+    <div class="mt-tile"><b data-draw="highOpen" data-source="summary" data-field="highOpen" data-row="0">-</b>High priority, open</div>
+  </div>
+  <div class="mt-bar">
+    <select class="mt-status" aria-label="Status"><option value="open">Open</option><option value="in_progress">In progress</option><option value="closed">Closed</option><option value="all">All statuses</option></select>
+    <select class="mt-team" aria-label="Team"><option value="all">All teams</option><option value="web">Web</option><option value="server">Server</option><option value="docs">Docs</option></select>
+  </div>
+  <table class="mt-table" id="issue-list" data-source="issues">
+    <thead><tr><th>Id</th><th>Title</th><th>Team</th><th>Priority</th><th>Assignee</th></tr></thead>
+    <tbody data-draw="rows"></tbody>
+  </table>
+</section>
+<script>
+  dash.loader('summary', {
+    description: 'One row with the tracker\'s overall counts.',
+    fn: ({answer}) => {
+      if (!answer || typeof answer.open !== 'number') throw new Error('The tracker gave no counts.');
+      return [{open: answer.open, inProgress: answer.inProgress, closed: answer.closed, highOpen: answer.highOpen}];
+    }
+  });
+  dash.loader('issues', {
+    description: 'The issues the tracker returned, one row each.',
+    fn: ({answer}) => {
+      if (!answer || !Array.isArray(answer.issues)) throw new Error('The tracker gave no issue list.');
+      return answer.issues;
+    }
+  });
+  ['open', 'inProgress', 'closed', 'highOpen'].forEach((f) => {
+    dash.draw(f, (el) => {
+      const s = dash.data('summary');
+      el.textContent = s.status === 'ok' && s.data[0] ? s.data[0][f] : '-';
+    });
+  });
+  dash.draw('rows', (tb) => {
+    const g = dash.data('issues');
+    tb.replaceChildren(...(g.status === 'ok' ? g.data : []).map((i) => {
+      const tr = document.createElement('tr');
+      [i.id, i.title, i.team, i.priority, i.assignee].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+      return tr;
+    }));
+  });
+  document.querySelectorAll('.mt-status').forEach((el) => { el.value = dash.params().status; el.addEventListener('change', () => dash.setParams({status: el.value})); });
+  document.querySelectorAll('.mt-team').forEach((el) => { el.value = dash.params().team; el.addEventListener('change', () => dash.setParams({team: el.value})); });
+</script>

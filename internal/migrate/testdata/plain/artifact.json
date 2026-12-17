@@ -1,0 +1,8 @@
+{
+  "source": "claude",
+  "slug": "00000000-0000-4000-8000-000000000003",
+  "title": "Tea timer",
+  "version": "1",
+  "contract": "0.2.110",
+  "read": "owner"
+}

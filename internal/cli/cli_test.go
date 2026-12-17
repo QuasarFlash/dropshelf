@@ -41,6 +41,8 @@ type tenv struct {
 	// the real machine's agents. root makes the run's effective user root.
 	programs map[string]bool
 	root     bool
+	// waits are the waits a run asked for. None of them is waited.
+	waits []time.Duration
 }
 
 func newTEnv(t *testing.T) *tenv {
@@ -95,6 +97,12 @@ func (e *tenv) envFor() Env {
 				return 0
 			}
 			return 1000
+		},
+		After: func(d time.Duration) <-chan time.Time {
+			e.waits = append(e.waits, d)
+			now := make(chan time.Time, 1)
+			now <- e.now
+			return now
 		}}
 }
 

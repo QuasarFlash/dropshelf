@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book club picks</title>
+<meta name="claude:search" content="A book club voting page. People vote for the public-domain classic to read next, keep a private note per book, and editors attach a cover image. A simple list with vote counts and names of voters.">
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { margin-bottom: .2rem; } .sub { opacity: .7; margin-top: 0; }
+  li { list-style: none; border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; margin: .7rem 0; display: grid; grid-template-columns: 64px 1fr auto; gap: 1rem; align-items: start; }
+  ul { padding: 0; } img.cover { width: 64px; height: 90px; object-fit: cover; border-radius: 4px; background: var(--line); }
+  .meta { opacity: .7; font-size: .9rem; } .voters { font-size: .85rem; opacity: .8; }
+  button { font: inherit; padding: .35rem .8rem; border-radius: 8px; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { background: #2f6fed; color: #fff; border-color: #2f6fed; }
+  textarea { width: 100%; font: inherit; margin-top: .4rem; box-sizing: border-box; }
+  #status { font-size: .9rem; opacity: .7; }
+</style>
+</head>
+<body>
+<h1>Book club picks</h1>
+<p class="sub">Vote for what we read next. Your note on each book is private to you.</p>
+<p id="status">Loading…</p>
+<ul id="books"></ul>
+<script>
+(async function () {
+  const statusEl = document.getElementById('status');
+  const listEl = document.getElementById('books');
+  const db = await claude.use('db');
+  const user = await claude.use('user');
+  const assets = await claude.use('assets'); // null for non-editors
+  if (!db || !user) { statusEl.textContent = 'Sign in to vote.'; return; }
+
+  const myId = await user.id();
+  const isOwner = (await user.isOwner()) ?? false;
+  let books = [], votes = [], notes = {};
+  const timer = setTimeout(() => { statusEl.textContent = 'Still loading. Check your connection.'; }, 10000);
+
+  db.collection('books').orderBy('title').onSnapshot(snap => {
+    clearTimeout(timer);
+    books = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    render();
+  });
+  db.collection('votes').onSnapshot(snap => {
+    votes = snap.docs.map(d => ({ voter: d.id, ...d.data() }));
+    render();
+  });
+  db.collection('data/users/' + myId).onSnapshot(snap => {
+    notes = {};
+    snap.docs.forEach(d => { notes[d.id] = d.data().text || ''; });
+    render();
+  });
+
+  async function vote(bookId) {
+    const mine = votes.find(v => v.voter === myId);
+    if (mine && mine.book === bookId) await db.doc('votes/' + myId).delete();
+    else await db.doc('votes/' + myId).set({ book: bookId, at: Date.now() });
+  }
+  async function saveNote(bookId, text) {
+    await db.doc('data/users/' + myId + '/' + bookId).set({ text });
+  }
+  async function attachCover(bookId, file) {
+    const a = await assets.upload(file);
+    await db.doc('books/' + bookId).update({ coverId: a.id });
+  }
+
+  let rendering = false;
+  async function render() {
+    if (rendering) return; rendering = true;
+    const ids = [...new Set(votes.map(v => v.voter))];
+    const ps = ids.length ? await user.profiles(ids) : {};
+    statusEl.textContent = books.length ? votes.length + ' votes so far' + (isOwner ? ' (you own this page)' : '') : 'No books yet.';
+    const focused = document.activeElement && document.activeElement.dataset.note;
+    listEl.replaceChildren(...books.map(b => {
+      const li = document.createElement('li');
+      const img = document.createElement('img'); img.className = 'cover'; img.alt = '';
+      if (b.coverId) img.src = '/_blob/' + b.coverId;
+      const mid = document.createElement('div');
+      const t = document.createElement('strong'); t.textContent = b.title;
+      const m = document.createElement('div'); m.className = 'meta'; m.textContent = b.author + ', ' + b.year;
+      const who = votes.filter(v => v.book === b.id);
+      const vs = document.createElement('div'); vs.className = 'voters';
+      vs.textContent = who.length ? who.map(v => (ps[v.voter] && ps[v.voter].name) || 'Someone').join(', ') : 'No votes yet';
+      const ta = document.createElement('textarea'); ta.rows = 2; ta.placeholder = 'Your private note'; ta.value = notes[b.id] || ''; ta.dataset.note = b.id;
+      ta.addEventListener('change', () => saveNote(b.id, ta.value));
+      mid.append(t, m, vs, ta);
+      if (assets) {
+        const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+        f.addEventListener('change', () => f.files[0] && attachCover(b.id, f.files[0]));
+        mid.append(f);
+      }
+      const btn = document.createElement('button');
+      const mine = who.some(v => v.voter === myId);
+      btn.textContent = (mine ? 'Voted' : 'Vote') + ' · ' + who.length; btn.setAttribute('aria-pressed', mine);
+      btn.addEventListener('click', () => vote(b.id));
+      li.append(img, mid, btn);
+      return li;
+    }));
+    if (focused) { const el = listEl.querySelector('[data-note="' + focused + '"]'); if (el) el.focus(); }
+    rendering = false;
+  }
+})();
+</script>
+</body>
+</html>

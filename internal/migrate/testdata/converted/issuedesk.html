@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issue desk</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: .7rem 1rem; }
+  .tile b { display: block; font-size: 1.6rem; } .muted { opacity: .7; font-size: .9rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: .6rem; } td, th { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
+  select, button { font: inherit; padding: .3rem .6rem; } .bar { display: flex; gap: .6rem; align-items: center; margin-top: 1.4rem; }
+  .err { border: 1px solid #c0392b; border-radius: 8px; padding: .6rem .8rem; margin: .6rem 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Issue desk</h1>
+<p class="muted" id="fresh"></p>
+<div class="err" id="sumErr" hidden></div>
+<div class="tiles" id="tiles"></div>
+<div class="bar">
+  <select id="status"><option>open</option><option>in_progress</option><option>closed</option><option>all</option></select>
+  <select id="team"><option>all</option><option>web</option><option>server</option><option>docs</option></select>
+  <button id="refresh">Refresh</button>
+</div>
+<div class="err" id="listErr" hidden></div>
+<table><thead><tr><th>Id</th><th>Title</th><th>Team</th><th>Priority</th><th>Assignee</th></tr></thead><tbody id="rows"></tbody></table>
+<script type="module">
+import dropshelf from '/_dropshelf/dropshelf.js';
+const SOURCE = 'demo-tracker';           // was the Claude connector "Demo tracker"
+const $ = (id) => document.getElementById(id);
+const tracker = dropshelf.connect(SOURCE);
+
+function show(el, text) { el.textContent = text; el.hidden = false; }
+// A failed call throws with status, title and detail. 401 and 403 mean this visitor may not
+// read the source, so what is on screen is taken away; anything else keeps the last data.
+const denial = (err) => err.status === 401 || err.status === 403;
+const explain = (err) => err.detail || err.title || 'Could not read the tracker.';
+
+async function loadSummary() {
+  try {
+    const res = await tracker.run('issue_summary');
+    $('sumErr').hidden = true;
+    const s = res.result;
+    $('tiles').replaceChildren(...[['Open', s.open], ['In progress', s.inProgress], ['Closed', s.closed], ['High, open', s.highOpen]].map(([k, v]) => {
+      const d = document.createElement('div'); d.className = 'tile';
+      const b = document.createElement('b'); b.textContent = v;
+      d.append(b, k); return d;
+    }));
+    $('fresh').textContent = 'Updated ' + new Date(res.fetchedAt).toLocaleTimeString();
+  } catch (err) {
+    show($('sumErr'), explain(err));
+    if (denial(err)) $('tiles').replaceChildren();
+  }
+}
+
+let turn = 0;
+async function loadList() {
+  const mine = ++turn;
+  try {
+    const res = await tracker.run('list_issues', { status: $('status').value, team: $('team').value });
+    if (mine !== turn) return;             // a newer choice was made while this one was read
+    $('listErr').hidden = true;
+    $('rows').replaceChildren(...res.result.issues.map((i) => {
+      const tr = document.createElement('tr');
+      [i.id, i.title, i.team, i.priority, i.assignee].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+      return tr;
+    }));
+  } catch (err) {
+    if (mine !== turn) return;
+    show($('listErr'), explain(err));
+    if (denial(err)) $('rows').replaceChildren();
+  }
+}
+const loadAll = () => { loadSummary(); loadList(); };
+$('status').addEventListener('change', loadList);
+$('team').addEventListener('change', loadList);
+$('refresh').addEventListener('click', loadAll);  // answers are cached for a minute on the instance
+setInterval(() => { if (!document.hidden) loadAll(); }, 60000);
+loadAll();
+</script>
+</body>
+</html>

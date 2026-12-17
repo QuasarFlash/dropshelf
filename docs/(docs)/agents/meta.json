@@ -1,1 +1,1 @@
-{ "pages": ["connect", "cli", "browser-links", "ci", "platform"] }
+{ "pages": ["connect", "cli", "browser-links", "ci", "platform", "migrate-claude"] }

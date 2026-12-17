@@ -464,6 +464,12 @@ test('a link that leaves the drop opens in a new tab, an ordinary one, and the f
   expect(await tab.evaluate(() => confirm('still here?'))).toBe(true)
 })
 
+test('a page in the frame saves a file it made', async ({ page }) => {
+  const frame = await open(page, '/links')
+  const [file] = await Promise.all([page.waitForEvent('download'), frame.locator('#save').click()])
+  expect(file.suggestedFilename()).toBe('votes.csv')
+})
+
 test('a click on markup inside such a link, and a link that asks for the whole tab, open a new tab too', async ({ page }) => {
   const frame = await open(page, '/links')
   const [first] = await Promise.all([page.waitForEvent('popup'), frame.locator('#inner').click()])

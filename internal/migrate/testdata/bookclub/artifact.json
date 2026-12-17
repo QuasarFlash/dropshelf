@@ -1,0 +1,23 @@
+{
+  "source": "claude",
+  "slug": "00000000-0000-4000-8000-000000000001",
+  "title": "Book club picks",
+  "version": "1",
+  "contract": "0.2.110",
+  "read": "org",
+  "exported_by": "u_testAda0000000000000001",
+  "capabilities": {
+    "assets": {},
+    "db": {
+      "rules": [
+        {"path": "books", "read": "view", "write": "admin"},
+        {"path": "votes", "read": "view", "write": "owner"},
+        {"path": "votes/{self}", "read": "view", "write": "interact"}
+      ]
+    },
+    "user": {"scopes": ["profile"]}
+  },
+  "assets": [
+    {"id": "f1e2d3c4b5a69788f1e2d3c4b5a69788", "file": "assets/f1e2d3c4b5a69788f1e2d3c4b5a69788.png", "content_type": "image/png", "sha256": "f36aba43ceef916f002eb002a4f302e8b3d5fba518d8f6e985be4e931a5257e4"}
+  ]
+}

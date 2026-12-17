@@ -83,7 +83,7 @@ func (s *Server) routeDB() {
 			cols = append(cols, map[string]any{"name": n, "docs": len(s.docs[slug][n]), "bytes": 10 * len(s.docs[slug][n])})
 			total += len(s.docs[slug][n])
 		}
-		JSON(w, http.StatusOK, map[string]any{"docs": total, "bytes": 10 * total, "limits": map[string]any{"maxDocsPerDrop": 10000, "maxBytesPerDrop": 1 << 20}, "collections": cols})
+		JSON(w, http.StatusOK, map[string]any{"docs": total, "bytes": 10 * total, "limits": map[string]any{"maxDocsPerDrop": 10000, "maxBytesPerDrop": 1 << 20, "maxImportBytes": s.MaxImport}, "collections": cols})
 	})
 	s.Mux.HandleFunc("GET /api/v1/drops/{slug}/db/{coll}/docs", func(w http.ResponseWriter, r *http.Request) {
 		slug, ok := s.dbGate(w, r)
@@ -183,24 +183,28 @@ func (s *Server) routeDB() {
 			}
 			id := fmt.Sprint(d["id"])
 			old, exists := stored[id]
+			same := len(d) == len(old) || len(d) == len(old)-1 && d["rev"] == nil
+			for k, v := range d {
+				if k != "rev" && fmt.Sprint(old[k]) != fmt.Sprint(v) {
+					same = false
+				}
+			}
 			switch {
+			case s.ImportRefuses[id] != "":
+				errs = append(errs, map[string]any{"line": line, "reason": s.ImportRefuses[id]})
+			case exists && same:
+				report["unchanged"] = report["unchanged"].(int) + 1
 			case exists && revOf(d) != 0 && revOf(d) != revOf(old) && !force:
 				conflicts = append(conflicts, map[string]any{"id": id, "read": revOf(d), "stored": revOf(old)})
 			case !exists:
-				report["created"] = report["created"].(int) + 1
+				made := "created"
+				if revOf(d) != 0 {
+					made = "recreated"
+				}
+				report[made] = report[made].(int) + 1
 				d["rev"] = int64(1)
 				next[id] = d
 			default:
-				same := true
-				for k, v := range d {
-					if k != "rev" && fmt.Sprint(old[k]) != fmt.Sprint(v) {
-						same = false
-					}
-				}
-				if same && len(d) == len(old) {
-					report["unchanged"] = report["unchanged"].(int) + 1
-					continue
-				}
 				report["replaced"] = report["replaced"].(int) + 1
 				d["rev"] = revOf(old) + 1
 				next[id] = d

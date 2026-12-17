@@ -57,6 +57,8 @@ type Env struct {
 	// and os.Geteuid. Finding agents and refusing to write as root under sudo read them.
 	LookPath func(string) (string, error)
 	Euid     func() int
+	// After is how a run waits before it tries again; nil is time.After.
+	After func(time.Duration) <-chan time.Time
 }
 
 // exitError ends a command with a code and a message for the person.
@@ -171,6 +173,9 @@ func Run(ctx context.Context, env Env, args []string) int {
 	if env.Now == nil {
 		env.Now = time.Now
 	}
+	if env.After == nil {
+		env.After = time.After
+	}
 	if env.HTTP == nil {
 		env.HTTP = http.DefaultClient
 	}
@@ -242,7 +247,7 @@ var helpGroups = []struct {
 	{"Work on a folder", []string{"push", "publish", "pull", "status", "diff", "link", "unlink", "checkout"}},
 	{"Look at a drop", []string{"list", "get", "versions", "ls", "cat", "open", "fetch"}},
 	{"Share it and answer feedback", []string{"share", "comments", "set", "rename", "rm"}},
-	{"A drop's data", []string{"db", "assets", "sources", "connections"}},
+	{"A drop's data", []string{"db", "assets", "sources", "connections", "migrate"}},
 	{"Guides and setup", []string{"guide", "types", "skills", "login", "logout", "whoami", "doctor", "version", "upgrade", "completion"}},
 }
 
@@ -280,7 +285,7 @@ func (a *app) printUsage(name string, fs *flag.FlagSet) {
 	w := fs.Output()
 	cmd, _, _ := strings.Cut(name, " ")
 	// A command with subcommands prints its usage lines, the subcommand's own when one is named.
-	if text, ok := map[string]string{"db": dbUsage, "connections": connectionsUsage, "sources": sourcesUsage}[cmd]; ok {
+	if text, ok := map[string]string{"db": dbUsage, "connections": connectionsUsage, "sources": sourcesUsage, "migrate": migrateUsage}[cmd]; ok {
 		for _, line := range strings.Split(text, "\n") {
 			if name == cmd || strings.HasPrefix(line, "dropshelf "+name+" ") {
 				_, _ = fmt.Fprintln(w, line)

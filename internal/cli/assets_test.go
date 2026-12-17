@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -155,4 +157,152 @@ func TestAssetsSubcommandAfterFlags(t *testing.T) {
 	require.Equal(t, ExitOK, e.run("assets", "-d", "board", "--json"))
 	require.NotContains(t, e.out.String(), `"A1"`)
 	require.Equal(t, ExitUsage, e.run("assets", "-d", "board", "frobnicate"))
+}
+
+func uploadEnv(t *testing.T) (*clitest.Server, *tenv) {
+	t.Helper()
+	s := clitest.New(t)
+	s.LocalHosts, s.UploadsTo = true, "board"
+	s.AddDrop("board", clitest.Alice, map[string]string{"index.html": "x"})
+	e := newTEnv(t)
+	e.signedIn(s)
+	write(t, e.dir, map[string]string{"one.txt": "first", "two words.png": "\x89PNG\r\n\x1a\n", "cover": "GIF89a", "empty.txt": ""})
+	return s, e
+}
+
+func TestAssetsUploadPrintsEachID(t *testing.T) {
+	s, e := uploadEnv(t)
+	require.Equal(t, ExitOK, e.run("assets", "upload", "one.txt", "two words.png", "cover", filepath.Join(e.dir, "empty.txt"), "-d", "board"), e.err.String())
+	require.Equal(t, "UP1  one.txt\nUP2  two words.png\nUP3  cover\nUP4  empty.txt\n", e.out.String())
+	up := s.AssetsOf("board")
+	require.Len(t, up, 4)
+	require.Equal(t, "first", string(up[0].Bytes))
+	require.Equal(t, "image/png", up[1].Type)
+	require.Equal(t, "image/gif", up[2].Type, "a name that says nothing leaves it to the bytes: an image has to show")
+	for _, h := range s.HostAuth() {
+		require.Equal(t, "Bearer pat-alice", h)
+	}
+}
+
+func TestAssetsUploadJSON(t *testing.T) {
+	_, e := uploadEnv(t)
+	require.Equal(t, ExitOK, e.run("assets", "upload", "one.txt", "-d", "board", "--json"), e.err.String())
+	var got struct {
+		Items []struct{ ID, Name, URL string }
+	}
+	require.NoError(t, json.Unmarshal(e.out.Bytes(), &got))
+	require.Len(t, got.Items, 1)
+	require.Equal(t, "UP1", got.Items[0].ID)
+	require.Equal(t, "/_dropshelf/assets/UP1", got.Items[0].URL)
+}
+
+func TestAssetsUploadWaitsOnRetryAfter(t *testing.T) {
+	s, e := uploadEnv(t)
+	s.UploadAnswers = []clitest.UploadAnswer{{Status: 429, RetryAfter: "7"}, {Status: 503, RetryAfter: "900"}, {Status: 429}}
+	require.Equal(t, ExitOK, e.run("assets", "upload", "one.txt", "-d", "board"), e.err.String())
+	require.Len(t, s.AssetsOf("board"), 1)
+	require.Equal(t, "first", string(s.AssetsOf("board")[0].Bytes), "sent whole again")
+	require.Contains(t, e.err.String(), "waiting 7s: the instance limits uploads")
+	require.Equal(t, []time.Duration{7 * time.Second, time.Minute, time.Second}, e.waits)
+}
+
+func TestAssetsUploadGivesUpWaiting(t *testing.T) {
+	s, e := uploadEnv(t)
+	for range 9 {
+		s.UploadAnswers = append(s.UploadAnswers, clitest.UploadAnswer{Status: 429, RetryAfter: "1"})
+	}
+	require.Equal(t, ExitFailure, e.run("assets", "upload", "one.txt", "-d", "board"))
+	require.Len(t, e.waits, 5)
+	require.Contains(t, e.err.String(), "one.txt: ")
+}
+
+func TestAssetsUploadStopsAtTheFirstFailure(t *testing.T) {
+	s, e := uploadEnv(t)
+	s.UploadAnswers = []clitest.UploadAnswer{{}, {Status: 413}}
+	require.Equal(t, ExitLimit, e.run("assets", "upload", "one.txt", "two words.png", "cover", "-d", "board"))
+	require.Equal(t, "UP1  one.txt\n", e.out.String(), "what is there is said, so the rest can be sent alone")
+	require.Contains(t, e.err.String(), "two words.png: ")
+	require.Len(t, s.AssetsOf("board"), 1)
+
+	s.UploadAnswers = []clitest.UploadAnswer{{}, {Status: 413}}
+	require.Equal(t, ExitLimit, e.run("assets", "upload", "one.txt", "cover", "-d", "board", "--json"))
+	var got struct {
+		Error struct {
+			Details struct{ Items []struct{ ID string } }
+		}
+	}
+	require.NoError(t, json.Unmarshal(e.out.Bytes(), &got), e.out.String())
+	require.Len(t, got.Error.Details.Items, 1)
+}
+
+// Every file is looked at before the first is sent: a name typed wrong leaves nothing half done.
+func TestAssetsUploadNeedsAFile(t *testing.T) {
+	s, e := uploadEnv(t)
+	require.Equal(t, ExitUsage, e.run("assets", "upload", "-d", "board"))
+	require.Equal(t, ExitFailure, e.run("assets", "upload", "one.txt", "gone.txt", "-d", "board"))
+	require.Contains(t, e.err.String(), "gone.txt")
+	require.Equal(t, ExitFailure, e.run("assets", "upload", "one.txt", ".", "-d", "board"))
+	require.Contains(t, e.err.String(), "is a folder")
+	require.Empty(t, s.AssetsOf("board"))
+}
+
+// A drop that only has a draft takes uploads at the draft's address: its data is the drop's.
+func TestAssetsUploadOnADraftOnlyDrop(t *testing.T) {
+	s := newRealServer(t)
+	e := newTEnv(t)
+	s.signIn(e, s.alice())
+	realFiles(t, e.dir, map[string]string{"index.html": "<h1>Draft</h1>"})
+	require.Equal(t, ExitOK, e.run("push", "--type", "site", "--slug", "later", "--draft", "--note", "One"), e.err.String())
+	realFiles(t, e.dir, map[string]string{"photo.txt": "a file"})
+	require.Equal(t, ExitOK, e.run("assets", "upload", "photo.txt"), e.err.String())
+	require.Contains(t, e.out.String(), "  photo.txt\n")
+	require.Equal(t, ExitOK, e.run("assets"), e.err.String())
+	require.Contains(t, e.out.String(), "photo.txt")
+	require.Equal(t, ExitFailure, e.run("fetch", "/"), "what is live is still nothing")
+	require.Contains(t, e.err.String(), "no live version yet")
+}
+
+// The server stores an image under a type its bytes deny as a download, so it would never show.
+func TestAssetsUploadOfAnImageWithAnotherImagesName(t *testing.T) {
+	s, e := uploadEnv(t)
+	write(t, e.dir, map[string]string{"photo.jpg": "\x89PNG\r\n\x1a\n", "notes.jpg": "plain words"})
+	require.Equal(t, ExitOK, e.run("assets", "upload", "photo.jpg", "notes.jpg", "-d", "board"), e.err.String())
+	require.Equal(t, "image/png", s.AssetsOf("board")[0].Type)
+	require.Equal(t, "image/jpeg", s.AssetsOf("board")[1].Type, "only an image is known better by its bytes")
+}
+
+func TestAssetsUploadReadsOddAnswers(t *testing.T) {
+	s, e := uploadEnv(t)
+	s.UploadAnswers = []clitest.UploadAnswer{{Status: 200}}
+	require.Equal(t, ExitFailure, e.run("assets", "upload", "one.txt", "-d", "board"))
+	require.Contains(t, e.err.String(), "answered 200 OK to the upload, and no asset")
+
+	e.waits = nil
+	s.UploadAnswers = []clitest.UploadAnswer{{Status: 429, RetryAfter: "9223372036854775807"}, {Status: 429, RetryAfter: "36028797018963968"},
+		{Status: 429, RetryAfter: time.Now().Add(30 * time.Second).UTC().Format(http.TimeFormat)}, {Status: 429, RetryAfter: "-4"}}
+	require.Equal(t, ExitOK, e.run("assets", "upload", "one.txt", "-d", "board"), e.err.String())
+	require.Equal(t, []time.Duration{time.Minute, time.Minute}, e.waits[:2])
+	require.Greater(t, e.waits[2], 20*time.Second)
+	require.Equal(t, time.Second, e.waits[3])
+}
+
+func TestAssetsUploadPrintsNoControlCharacters(t *testing.T) {
+	_, e := uploadEnv(t)
+	require.Equal(t, ExitFailure, e.run("assets", "upload", "\x1b[31mred\nnope", "-d", "board"))
+	require.NotContains(t, e.err.String(), "\x1b")
+	require.NotContains(t, e.err.String(), "\nnope")
+}
+
+func TestAssetsUploadOffExits6(t *testing.T) {
+	s, e := uploadEnv(t)
+	s.AssetsOff = true
+	require.Equal(t, ExitFeatureOff, e.run("assets", "upload", "one.txt", "-d", "board"))
+}
+
+func TestAssetsUploadOnADropWithNoAddress(t *testing.T) {
+	s, e := uploadEnv(t)
+	d, _ := s.AddDrop("bare", clitest.Alice, nil)
+	d.Live = ""
+	require.Equal(t, ExitFailure, e.run("assets", "upload", "one.txt", "-d", "bare"))
+	require.Contains(t, e.err.String(), "push it first")
 }

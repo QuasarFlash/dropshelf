@@ -1,0 +1,18 @@
+[
+  {"file": "index.html", "line": 26, "col": 1, "call": "<script>", "row": "script.module", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 30, "col": 20, "call": "claude.use('db')", "row": "claude.use", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 31, "col": 22, "call": "claude.use('user')", "row": "claude.use", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 32, "col": 24, "call": "claude.use('assets')", "row": "claude.use", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 35, "col": 22, "call": "user.id()", "row": "user.id", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 36, "col": 26, "call": "user.isOwner()", "row": "user.isOwner", "becomes": "", "kind": "decision"},
+  {"file": "index.html", "line": 40, "col": 3, "call": "db.collection('books').orderBy('title').onSnapshot(snap => { …", "row": "db.collection.onSnapshot", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 45, "col": 3, "call": "db.collection('votes').onSnapshot(snap => { …", "row": "db.collection.onSnapshot", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 49, "col": 3, "call": "db.collection('data/users/' + myId).onSnapshot(snap => { …", "row": "db.collection.onSnapshot", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 57, "col": 45, "call": "db.doc('votes/' + myId).delete()", "row": "db.doc.delete", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 58, "col": 16, "call": "db.doc('votes/' + myId).set({ book: bookId, at: Date.now() })", "row": "db.doc.set", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 61, "col": 11, "call": "db.doc('data/users/' + myId + '/' + bookId).set({ text })", "row": "db.doc.set", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 64, "col": 21, "call": "assets.upload(file)", "row": "assets.upload", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 65, "col": 11, "call": "db.doc('books/' + bookId).update({ coverId: a.id })", "row": "db.doc.update", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 72, "col": 35, "call": "user.profiles(ids)", "row": "user.profiles", "becomes": "", "kind": "mapped"},
+  {"file": "index.html", "line": 78, "col": 32, "call": "'/_blob/'", "row": "blob", "becomes": "", "kind": "mapped"}
+]

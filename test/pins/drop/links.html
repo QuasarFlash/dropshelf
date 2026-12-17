@@ -6,7 +6,14 @@
 <p><a id="top" href="http://127.0.0.1:7113/top" target="_top">A link that asks for the whole tab</a></p>
 <p><a id="in" href="/form">A link to another page of this drop</a></p>
 <p><a id="handled" href="http://127.0.0.1:7113/handled">A link the page handles itself</a></p>
+<p><button id="save">A button that saves a file the page made</button></p>
 <script>
+  document.getElementById('save').addEventListener('click', () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(['book,votes\n']))
+    a.download = 'votes.csv'
+    a.click()
+  })
   document.getElementById('handled').addEventListener('click', (e) => {
     e.preventDefault()
     document.body.dataset.handled = 'yes'

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issue desk</title>
+<meta name="claude:search" content="An issue desk for a team tracker. It shows how many issues are open, in progress and closed, and a list of issues that can be filtered by status and team. The data is read live from the tracker connector.">
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: .7rem 1rem; }
+  .tile b { display: block; font-size: 1.6rem; } .muted { opacity: .7; font-size: .9rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: .6rem; } td, th { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); }
+  select, button { font: inherit; padding: .3rem .6rem; } .bar { display: flex; gap: .6rem; align-items: center; margin-top: 1.4rem; }
+  .err { border: 1px solid #c0392b; border-radius: 8px; padding: .6rem .8rem; margin: .6rem 0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Issue desk</h1>
+<p class="muted" id="fresh"></p>
+<div class="err" id="sumErr" hidden></div>
+<div class="tiles" id="tiles"></div>
+<div class="bar">
+  <select id="status"><option>open</option><option>in_progress</option><option>closed</option><option>all</option></select>
+  <select id="team"><option>all</option><option>web</option><option>server</option><option>docs</option></select>
+  <button id="refresh">Refresh</button>
+</div>
+<div class="err" id="listErr" hidden></div>
+<table><thead><tr><th>Id</th><th>Title</th><th>Team</th><th>Priority</th><th>Assignee</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+(async function () {
+  const SERVER = 'Demo tracker';
+  const $ = (id) => document.getElementById(id);
+  const mcp = await claude.use('mcp');
+  if (!mcp) { show($('sumErr'), 'This page needs the Demo tracker connector, which is not available in this view.'); return; }
+
+  function show(el, text) { el.textContent = text; el.hidden = false; }
+  function explain(err) {
+    switch (err.code) {
+      case 'needs_reauth': return 'Reconnect ' + SERVER + ' in claude.ai Settings, Connectors.';
+      case 'server_not_connected': return SERVER + " isn't connected. Check claude.ai Settings, Connectors.";
+      case 'not_in_manifest': case 'blocked_by_policy': return 'The tracker is not allowed for this view.';
+      case 'approval_required': return 'Reading the tracker needs your approval.';
+      case 'server_unavailable': return 'The tracker did not answer. Showing the last data.';
+      default: return err.message || 'Could not read the tracker.';
+    }
+  }
+  const denial = (c) => ['needs_reauth', 'server_not_connected', 'blocked_by_policy', 'approval_required', 'not_in_manifest'].includes(c);
+
+  mcp.watchTool(SERVER, 'issue_summary', null, (ev) => {
+    if (ev.type === 'error') {
+      show($('sumErr'), explain(ev.error));
+      if (denial(ev.error.code)) $('tiles').replaceChildren();
+      return;
+    }
+    $('sumErr').hidden = true;
+    const s = ev.result.payload;
+    $('tiles').replaceChildren(...[['Open', s.open], ['In progress', s.inProgress], ['Closed', s.closed], ['High, open', s.highOpen]].map(([k, v]) => {
+      const d = document.createElement('div'); d.className = 'tile';
+      const b = document.createElement('b'); b.textContent = v;
+      d.append(b, k); return d;
+    }));
+    if (ev.result.cache) $('fresh').textContent = 'Updated ' + new Date(ev.result.cache.storedAt).toLocaleTimeString();
+  }, { refetchInterval: 60000 });
+
+  let stop = null;
+  function watchList() {
+    if (stop) stop();
+    const input = { status: $('status').value, team: $('team').value };
+    stop = mcp.watchTool(SERVER, 'list_issues', input, (ev) => {
+      if (ev.type === 'error') {
+        show($('listErr'), explain(ev.error));
+        if (denial(ev.error.code)) $('rows').replaceChildren();
+        return;
+      }
+      $('listErr').hidden = true;
+      $('rows').replaceChildren(...ev.result.payload.issues.map((i) => {
+        const tr = document.createElement('tr');
+        [i.id, i.title, i.team, i.priority, i.assignee].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+        return tr;
+      }));
+    }, { refetchInterval: 60000 });
+  }
+  $('status').addEventListener('change', watchList);
+  $('team').addEventListener('change', watchList);
+  $('refresh').addEventListener('click', () => mcp.invalidate(SERVER).catch(() => {}));
+  watchList();
+})();
+</script>
+</body>
+</html>

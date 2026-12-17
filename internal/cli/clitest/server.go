@@ -70,8 +70,12 @@ type Server struct {
 	hostAuth   []string
 	hostAgents []string
 	// Host is the drops' own address; LocalHosts makes drop answers name it as each drop's url.
-	Host       *httptest.Server
-	LocalHosts bool
+	Host *httptest.Server
+	// UploadsTo is the drop an upload to Host lands on, and UploadAnswers what the next ones are
+	// answered, in order: a zero one takes the file.
+	UploadsTo     string
+	UploadAnswers []UploadAnswer
+	LocalHosts    bool
 	// AssetsOff answers the asset routes as an instance with uploaded assets off.
 	AssetsOff bool
 
@@ -82,12 +86,21 @@ type Server struct {
 	// deletion with a rev.
 	Imports      []string
 	ImportBodies []string
-	Deletes      []struct {
+	// ImportRefuses are ids whose line an import refuses, and why; MaxImport is the limit it names.
+	ImportRefuses map[string]string
+	MaxImport     int
+	// Invitable are the members GET /api/v1/invitable knows, besides the one who asks.
+	Invitable []Member
+	Deletes   []struct {
 		ID  string `json:"id"`
 		Rev int64  `json:"rev"`
 	}
 	// Archives counts archive downloads.
 	Archives int
+	// Sources are the MCP servers the instance connects, beside a database when there are any; SourcesOff makes it an
+	// instance with connectors switched off.
+	Sources    []Source
+	SourcesOff bool
 	// healthHosts is the Host of every health request, which any host answers, as the server does.
 	healthHosts []string
 }
@@ -138,6 +151,7 @@ func New(t *testing.T) *Server {
 	if setupDrops != nil {
 		setupDrops(s)
 	}
+	s.routeSources()
 	s.Mux.HandleFunc("GET /oauth/authorize", s.authorize)
 	s.Mux.HandleFunc("POST /oauth/token", s.token)
 	s.Mux.HandleFunc("POST /oauth/revoke", s.revoke)
@@ -161,6 +175,15 @@ func New(t *testing.T) *Server {
 			return
 		}
 		JSON(w, http.StatusOK, map[string]any{"id": m.ID, "email": m.Email, "name": m.Name, "admin": false})
+	})
+	s.Mux.HandleFunc("GET /api/v1/invitable", func(w http.ResponseWriter, r *http.Request) {
+		items, q := []any{}, strings.ToLower(r.URL.Query().Get("q"))
+		for _, m := range s.Invitable {
+			if len(items) < 8 && strings.Contains(strings.ToLower(m.Name+" "+m.Email), q) {
+				items = append(items, map[string]any{"id": m.ID, "email": m.Email, "name": m.Name})
+			}
+		}
+		JSON(w, http.StatusOK, map[string]any{"items": items})
 	})
 	return s
 }

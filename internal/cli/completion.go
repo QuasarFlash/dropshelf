@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/dropshelf/dropshelf/internal/migrate"
 )
 
 // dropshelf completion prints a shell completion script. The script is built from the CLI itself:
@@ -23,11 +25,17 @@ func init() {
 // every one of them, so a name here that the command does not know fails the build.
 var subcommands = map[string][]string{
 	"db":          {"find", "get", "put", "export", "import", "rm", "wipe", "share"},
-	"assets":      {"get", "pull", "rm"},
+	"assets":      {"get", "pull", "rm", "upload"},
 	"skills":      {"status", "install", "upgrade", "show", "remove"},
 	"comments":    {"add", "reply", "resolve"},
 	"connections": {"connect", "disconnect"},
 	"sources":     {"show", "run"},
+	"migrate":     migrate.Names(),
+}
+
+// subSubcommands are the subcommands that dispatch once more, by the words before.
+var subSubcommands = map[string][]string{
+	"migrate claude": {"scan", "decide", "data", "check"},
 }
 
 var shells = []string{"bash", "zsh", "fish", "powershell"}
@@ -126,7 +134,11 @@ func (a *app) completionTree() []compNode {
 			node.Args = shells
 		}
 		for _, sub := range subcommands[n] {
-			node.Subs = append(node.Subs, compNode{Name: sub, Flags: a.flagsOf(n, sub)})
+			s := compNode{Name: sub, Flags: a.flagsOf(n, sub)}
+			for _, x := range subSubcommands[n+" "+sub] {
+				s.Subs = append(s.Subs, compNode{Name: x, Flags: a.flagsOf(n, sub, x)})
+			}
+			node.Subs = append(node.Subs, s)
 		}
 		tree = append(tree, node)
 	}
@@ -162,7 +174,7 @@ func (a *app) flagsOf(args ...string) (flags []compFlag) {
 	return flags
 }
 
-// compEntry is one command path of the tree, flattened: "", "push", "db find".
+// compEntry is one command path of the tree, flattened: "", "push", "db find", "migrate claude scan".
 type compEntry struct {
 	path  string
 	words []string // the subcommands, or the fixed arguments, that may come next
@@ -175,15 +187,19 @@ func flatten(tree []compNode) []compEntry {
 		top.words = append(top.words, n.Name)
 	}
 	out := []compEntry{top}
-	for _, n := range tree {
-		e := compEntry{path: n.Name, words: n.Args, flags: n.Flags}
+	var add func(before string, n compNode)
+	add = func(before string, n compNode) {
+		e := compEntry{path: before + n.Name, words: n.Args, flags: n.Flags}
 		for _, s := range n.Subs {
 			e.words = append(e.words, s.Name)
 		}
 		out = append(out, e)
 		for _, s := range n.Subs {
-			out = append(out, compEntry{path: n.Name + " " + s.Name, flags: s.Flags})
+			add(e.path+" ", s)
 		}
+	}
+	for _, n := range tree {
+		add("", n)
 	}
 	return out
 }
@@ -196,13 +212,26 @@ func flagNames(flags []compFlag) []string {
 	return names
 }
 
+// withSubs are the command paths that a subcommand may follow.
 func withSubs() []string {
 	var names []string
 	for n := range subcommands {
 		names = append(names, n)
 	}
+	for n := range subSubcommands {
+		names = append(names, n)
+	}
 	sort.Strings(names)
 	return names
+}
+
+// quoted is each of s in a shell's quotes.
+func quoted(quote func(string) string, s []string) []string {
+	out := make([]string, len(s))
+	for i, x := range s {
+		out[i] = quote(x)
+	}
+	return out
 }
 
 // shq quotes s for a POSIX shell, and for fish, in single quotes.
@@ -290,7 +319,7 @@ func bashCompletion(tree []compNode, zsh bool) string {
 }
 
 complete -o default -F _dropshelf dropshelf
-`, strings.Join(withSubs(), "|"))
+`, strings.Join(quoted(shq, withSubs()), "|"))
 	return b.String()
 }
 
@@ -327,7 +356,7 @@ function __dropshelf_at
         end
         if test (count $at) -eq 0
             set at $w
-        else if test (count $at) -eq 1; and contains -- $at[1] %s
+        else if contains -- "$at" %s
             set at $at $w
         end
     end
@@ -335,7 +364,7 @@ function __dropshelf_at
 end
 
 complete -c dropshelf -n '__dropshelf_at' -f
-`, strings.Join(valueFlags, " "), strings.Join(withSubs(), " "))
+`, strings.Join(valueFlags, " "), strings.Join(quoted(fishq, withSubs()), " "))
 	for _, n := range tree {
 		fmt.Fprintf(&b, "complete -c dropshelf -n '__dropshelf_at' -a %s -d %s\n", fishq(n.Name), fishq(n.Summary))
 	}
@@ -374,11 +403,7 @@ complete -c dropshelf -n '__dropshelf_at' -f
 func powershellCompletion(tree []compNode) string {
 	entries := flatten(tree)
 	list := func(s []string) string {
-		q := make([]string, len(s))
-		for i, x := range s {
-			q[i] = psq(x)
-		}
-		return "@(" + strings.Join(q, ", ") + ")"
+		return "@(" + strings.Join(quoted(psq, s), ", ") + ")"
 	}
 	var words, flags, values strings.Builder
 	for _, e := range entries {

@@ -20,7 +20,7 @@
     {
       "name": "assets",
       "summary": "a drop's uploaded assets",
-      "synopsis": "dropshelf assets [get <id> [-o PATH] | pull -o DIR | rm <id>... --yes]",
+      "synopsis": "dropshelf assets [get <id> [-o PATH] | pull -o DIR | rm <id>... --yes | upload <file>...]",
       "flags": [],
       "subcommands": [
         {
@@ -55,6 +55,11 @@
               "usage": "really delete them"
             }
           ]
+        },
+        {
+          "name": "assets upload",
+          "synopsis": "dropshelf assets upload",
+          "flags": []
         }
       ]
     },
@@ -443,6 +448,47 @@
           "name": "--version",
           "value": true,
           "usage": "the version; the live one when omitted"
+        }
+      ]
+    },
+    {
+      "name": "migrate",
+      "summary": "move a page from another platform into a drop",
+      "synopsis": "dropshelf migrate <source> [scan|decide|data|check] ...",
+      "flags": [],
+      "subcommands": [
+        {
+          "name": "migrate claude",
+          "synopsis": "dropshelf migrate claude",
+          "flags": [],
+          "subcommands": [
+            {
+              "name": "migrate claude scan",
+              "synopsis": "dropshelf migrate claude scan <folder>",
+              "flags": []
+            },
+            {
+              "name": "migrate claude decide",
+              "synopsis": "dropshelf migrate claude decide <folder> <id> <answer>",
+              "flags": []
+            },
+            {
+              "name": "migrate claude data",
+              "synopsis": "dropshelf migrate claude data <folder> [--dry-run]",
+              "flags": [
+                {
+                  "name": "--dry-run",
+                  "value": false,
+                  "usage": "say what would be moved, and write nothing"
+                }
+              ]
+            },
+            {
+              "name": "migrate claude check",
+              "synopsis": "dropshelf migrate claude check <folder>",
+              "flags": []
+            }
+          ]
         }
       ]
     },

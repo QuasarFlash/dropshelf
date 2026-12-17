@@ -289,7 +289,9 @@ Commands that delete, such as `dropshelf rm <slug>`, need `--yes`. `dropshelf db
 a terminal and needs `--yes` elsewhere.
 
 `dropshelf db` and `dropshelf assets` read, export and delete a drop's stored documents and uploaded
-files. See [db](/docs/reference/cli#db) and [assets](/docs/reference/cli#assets) in the reference.
+files. `dropshelf assets upload <file>...` adds files and prints the id of each, which the page uses as
+`/_dropshelf/assets/<id>`. See [db](/docs/reference/cli#db) and [assets](/docs/reference/cli#assets) in
+the reference.
 
 ## Publish from CI
 
@@ -307,10 +309,11 @@ offers to install it. To install it later for Claude Code, Codex, Cursor and Ope
 dropshelf skills install
 ```
 
-The skill carries one reference beside it, the platform patterns: a short start for a page that knows
-its visitor, stores data or takes uploads. An agent opens it when a task needs it. To read it yourself,
-run `dropshelf skills show platform-patterns`. The same text is served by the instance at
-`/docs/platform-patterns.md`.
+The skill carries references beside it, which an agent opens when a task needs them. The platform
+patterns are a short start for a page that knows its visitor, stores data or takes uploads. To read
+them yourself, run `dropshelf skills show platform-patterns`. The same text is served by the instance
+at `/docs/platform-patterns.md`. Another one says how to
+[move in from Claude artifacts](/docs/agents/migrate-claude).
 
 `dropshelf upgrade` keeps the installed skill current. An agent that cannot run commands connects over
 MCP instead: see [Connect an agent](/docs/agents/connect).

@@ -190,3 +190,28 @@ func TestCompletionScriptsParse(t *testing.T) {
 	require.Contains(t, fish, "complete -c dropshelf")
 	require.Contains(t, fish, "-l note")
 }
+
+// migrate takes a platform, and then what to do with a page from it.
+func TestCompletionKnowsTheThirdLevel(t *testing.T) {
+	e := newTEnv(t)
+	tree := (&app{env: e.envFor()}).completionTree()
+	for path, subs := range subSubcommands {
+		cmd, sub, _ := strings.Cut(path, " ")
+		n := node(t, node(t, tree, cmd).Subs, sub)
+		for _, x := range subs {
+			require.Contains(t, flagNames(node(t, n.Subs, x).Flags), "--json")
+			e := newTEnv(t)
+			require.Equal(t, ExitOK, e.run(cmd, sub, x, "-h"), e.err.String())
+		}
+	}
+	script := completionScript(t, "bash")
+	require.Contains(t, script, "'migrate claude') echo 'scan decide")
+	for _, bash := range bashes(t) {
+		require.Equal(t, []string{"claude"}, bashComplete(t, bash, script, "dropshelf migrate "), bash)
+		require.Equal(t, []string{"scan"}, bashComplete(t, bash, script, "dropshelf migrate claude sc"), bash)
+		require.Contains(t, bashComplete(t, bash, script, "dropshelf migrate claude scan --"), "--json", bash)
+		require.Empty(t, bashComplete(t, bash, script, "dropshelf migrate claude scan page "), bash)
+	}
+	require.Contains(t, completionScript(t, "fish"), "'__dropshelf_at migrate claude' -f -a 'scan decide")
+	require.Contains(t, completionScript(t, "powershell"), "'migrate claude' = @('scan', 'decide'")
+}

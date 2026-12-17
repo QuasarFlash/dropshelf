@@ -185,9 +185,9 @@ test('is a modal dialog named by the address with the website framed when public
   expect(d).toHaveAttribute('aria-modal', 'true')
   const frame = within(d).getByTitle('lunch website')
   expect(frame).toHaveAttribute('src', 'https://lunch.drop.example.com')
-  // A new tab a drop opens is an ordinary tab, as it is from the drop's own address; the frame itself
-  // still cannot move the dashboard's tab.
-  expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox')
+  // A new tab a drop opens is an ordinary tab, and a file it saves is saved, as from the drop's own
+  // address; the frame itself still cannot move the dashboard's tab.
+  expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads')
   expect(frame.getAttribute('sandbox')).not.toContain('allow-top-navigation')
   expect(within(d).getByRole('link', { name: 'Open website' })).toHaveAttribute('href', 'https://lunch.drop.example.com')
   expect(within(d).getByRole('group', { name: 'Width' })).toBeInTheDocument()

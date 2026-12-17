@@ -1,0 +1,13 @@
+queries:
+  issues:
+    source: demo-tracker
+    tool: list_issues
+    args:
+      status: "{{status}}"
+      team: "{{team}}"
+    params:
+      status: { type: enum, values: [open, in_progress, closed, all], default: "open" }
+      team: { type: enum, values: [all, web, server, docs], default: "all" }
+  summary:
+    source: demo-tracker
+    tool: issue_summary

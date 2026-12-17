@@ -25,6 +25,38 @@ func init() {
 	commands["fetch"] = command{(*app).fetchCmd, "request a path on the drop's own address, signed in as you: fetch [path] [-X METHOD] [--data TEXT | --file PATH] [--version N] [-i]"}
 }
 
+// dropHost is the address that serves a version of the drop. With no version it is the live one's, and
+// on a drop that has only drafts the newest one's that has an address: every address of a drop has the
+// same data behind it.
+func (a *app) dropHost(c *client.Client, d *client.Drop, version string) (string, error) {
+	if version == "" && d.CurrentDeploy != nil {
+		return d.URL, nil
+	}
+	versions, err := c.Versions(a.ctx, d.Slug)
+	if err != nil {
+		return "", err
+	}
+	if version == "" {
+		for _, v := range versions {
+			if u := client.Val(v.PreviewURL); u != "" {
+				return u, nil
+			}
+		}
+		return "", failure("%s has no version with an address yet: push it first", d.Slug)
+	}
+	v, err := findVersion(versions, version)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case v.Live:
+		return d.URL, nil
+	case client.Val(v.PreviewURL) == "":
+		return "", failure("v%d of %s has no preview address: dropshelf versions lists the versions that are kept", v.Version, d.Slug)
+	}
+	return *v.PreviewURL, nil
+}
+
 func (a *app) fetchCmd(args []string) error {
 	fs := a.flags("fetch")
 	method := fs.String("X", "", "the method; GET when omitted, POST with --data or --file")
@@ -122,27 +154,13 @@ func (a *app) fetchCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	host := d.URL
-	if *version != "" {
-		versions, err := c.Versions(a.ctx, slug)
-		if err != nil {
-			return err
-		}
-		v, err := findVersion(versions, *version)
-		if err != nil {
-			return err
-		}
-		switch {
-		case v.Live:
-			// The live version is the drop's own address.
-		case client.Val(v.PreviewURL) == "":
-			return failure("v%d of %s has no preview address: dropshelf versions lists the versions that are kept", v.Version, slug)
-		default:
-			host = *v.PreviewURL
-		}
-	}
 	if *version == "" && d.CurrentDeploy == nil {
+		// A draft is never read for the live drop unasked.
 		return failure("%s has no live version yet: dropshelf fetch %s --version N reads a draft's preview, and dropshelf versions lists them", slug, reqPath)
+	}
+	host, err := a.dropHost(c, d, *version)
+	if err != nil {
+		return err
 	}
 	res, err := c.DropRequest(a.ctx, host, m, reqPath, body, size, header)
 	if err != nil {

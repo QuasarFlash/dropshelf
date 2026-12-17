@@ -1,0 +1,27 @@
+{
+  "source": "claude",
+  "slug": "00000000-0000-4000-8000-000000000004",
+  "title": "Issue dashboard",
+  "type": "Data",
+  "capabilities": {
+    "downloads": {},
+    "comments": {"composer_only": true},
+    "db": {
+      "rules": [
+        {"path": "", "write": "admin"},
+        {"path": "data/users/{self}", "read": "view", "write": "interact"},
+        {"path": "versions", "read": "admin"},
+        {"path": "version-docs", "read": "admin"},
+        {"path": "drafts", "read": "admin"},
+        {"path": "drafts/shared", "read": "view"},
+        {"path": "shared-results", "read": "owner", "write": "owner"},
+        {"path": "shared-results/{org}", "read": "view", "write": "admin"}
+      ]
+    },
+    "assets": {},
+    "room": {},
+    "user": {"scopes": ["profile"]},
+    "tts": {},
+    "mcp": {"servers": [], "dynamic": true, "optional": [{"server": "Claude Data", "tools": ["list_certified_queries", "get_live_results"]}]}
+  }
+}
