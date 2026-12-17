@@ -1,0 +1,15 @@
+{
+  "version": "0.3.0",
+  "summary": "Move Claude artifacts into drops with their data, and check an instance or the CLI with one command.",
+  "items": [
+    { "area": "agents", "kind": "new", "title": "Migrate from Claude Artifacts", "body": "Your agent saves an artifact and rewrites its page, and `dropshelf migrate claude` finds what has to change, moves the documents and uploads, and checks the result. The CLI skill includes the guide for the agent.", "href": "/docs/agents/migrate-claude" },
+    { "area": "agents", "kind": "new", "title": "A doctor for the CLI and agents", "body": "`dropshelf doctor` checks your connection to the instance, your sign-in, the CLI's version, and each coding agent's skill and MCP server.", "href": "/docs/self-host/operate/report-a-problem" },
+    { "area": "agents", "kind": "new", "title": "Uploads from the terminal", "body": "`dropshelf assets upload <file>...` adds files to a drop's uploaded assets and prints the id of each.", "href": "/docs/agents/cli" },
+
+    { "area": "dashboard", "kind": "fixed", "title": "Drops save files in the viewer", "body": "A page that offered a file it made, such as a CSV, could save it only at the drop's own address. The viewer blocked the download." },
+
+    { "area": "self-hosting", "kind": "new", "title": "A doctor for the instance", "body": "`dropshelf-server doctor` checks the configuration, database, storage, sign-in, connector credentials and clock, and suggests a fix for most problems. The server also prints the report when it fails to start.", "href": "/docs/self-host/operate/troubleshooting" },
+    { "area": "self-hosting", "kind": "new", "title": "Proof that a restore is complete", "body": "`dropshelf-server verify-storage` checks that the bucket holds every file the database records. Add `--deep` to compare each file's SHA-256 as well.", "href": "/docs/self-host/operate/backup" },
+    { "area": "self-hosting", "kind": "new", "title": "A support bundle for maintainers", "body": "`dropshelf-server support-bundle` writes an archive with the doctor's report, the configuration with its secrets redacted, counts and metrics. It holds your hostnames, so read its `MANIFEST.txt` before you send it.", "href": "/docs/self-host/operate/report-a-problem" }
+  ]
+}
