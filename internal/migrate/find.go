@@ -123,6 +123,7 @@ func newFinder(x SourceFile, api API) *finder {
 	default:
 		f.lex(0, len(x.Src))
 	}
+	f.starts = make([]start, len(f.toks))
 	for i := len(f.toks) - 1; i >= 0; i-- {
 		if f.toks[i].is("=") || f.toks[i].is("=>") {
 			f.ends[i] = f.exprEnd(i + 1)
@@ -175,6 +176,8 @@ type finder struct {
 	match []int // for a bracket, its other end; for an open one never closed, the end of its script
 	encl  []int // the open brace each token is in, -1 for none
 	ends  []int // for = and =>, where the expression after it ends; 0 until known
+
+	starts []start // for a dot, what chainStart has found; no steps until known
 
 	decls map[string][]decl
 	props map[string]*value
@@ -858,32 +861,60 @@ func (f *finder) takeApart(open, from, to int) bool {
 	return changed
 }
 
-// chainStart is where the expression that ends at the dot i starts: a.b(c).d goes back to a.
+// A start is what chainStart has found for a dot: where the expression before it starts, or -1, and
+// how many steps back that is.
+type start struct{ at, steps int }
+
+// chainStart is where the expression that ends at the dot i starts: a.b(c).d goes back to a. It
+// remembers what it finds, since every call of a long chain asks, and follows no more than 500 steps.
 func (f *finder) chainStart(i int) int {
-	for steps := 0; i > 0 && steps < 500; steps++ {
-		j := i - 1
-		if t := f.toks[j]; t.is(")") || t.is("]") {
-			if f.match[j] >= j {
-				return -1
-			}
-			j = f.match[j]
-			if f.tok(j-1).kind != tokIdent && !f.tok(j-1).is("?.") {
-				return j
-			}
-			i = j
-			if f.tok(j - 1).is("?.") {
-				i = j - 1
-			}
-			continue
-		} else if t.kind != tokIdent {
-			return -1
+	var passed []int
+	at := start{-1, 0}
+	for i > 0 {
+		if f.starts[i].steps > 0 {
+			at = f.starts[i]
+			break
 		}
-		if !f.tok(j-1).is(".") && !f.tok(j-1).is("?.") {
-			return j
+		passed = append(passed, i)
+		next, from := f.stepBack(i)
+		if next < 0 {
+			at.at = from
+			break
 		}
-		i = j - 1
+		i = next
 	}
-	return -1
+	for k := len(passed) - 1; k >= 0; k-- {
+		at.steps++
+		f.starts[passed[k]] = at
+	}
+	if at.steps > 500 {
+		return -1
+	}
+	return at.at
+}
+
+// stepBack goes one part back from the end i of an expression: to the end of what is before it, or
+// with next -1 to where the expression starts, which is -1 when it is none.
+func (f *finder) stepBack(i int) (next, from int) {
+	j := i - 1
+	if t := f.toks[j]; t.is(")") || t.is("]") {
+		if f.match[j] >= j {
+			return -1, -1
+		}
+		switch j = f.match[j]; {
+		case f.tok(j - 1).is("?."):
+			return j - 1, 0
+		case f.tok(j-1).kind != tokIdent:
+			return -1, j
+		}
+		return j, 0
+	} else if t.kind != tokIdent {
+		return -1, -1
+	}
+	if !f.tok(j-1).is(".") && !f.tok(j-1).is("?.") {
+		return -1, j
+	}
+	return j - 1, 0
 }
 
 // eval is what the expression from, to stands for: the value of its one part, or of the first part
