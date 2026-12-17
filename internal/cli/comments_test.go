@@ -53,6 +53,19 @@ func TestPinWhereGroup(t *testing.T) {
   the link "Menu" (#menu)`, pinWhere(&anchor))
 }
 
+func TestReactionLine(t *testing.T) {
+	require.Empty(t, reactionLine(nil), "no reactions, no line")
+	require.Equal(t, "👍 2  🎉 1", reactionLine([]client.Reaction{
+		{Emoji: "thumbsup", Count: 2}, {Emoji: "tada", Count: 1},
+	}), "the order the API sends is kept")
+	require.Equal(t, "❤️ 3", reactionLine([]client.Reaction{
+		{Emoji: "heart", Count: 3}, {Emoji: "eyes", Count: 0},
+	}), "a reaction nobody gave is left out")
+	require.Equal(t, "wave 1", reactionLine([]client.Reaction{
+		{Emoji: "wave", Count: 1},
+	}), "a name this build does not know shows as itself, as on the web")
+}
+
 const pinOnHeading = `{"path":"/","selector":"#t","tag":"h1","text":"Team lunch","box":{"x":0.1,"y":20,"w":0.5,"h":18},"width":1280}`
 
 // feedback is a drop with two open change requests (#1 pinned on the heading, #2 with a reply),

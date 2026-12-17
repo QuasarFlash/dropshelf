@@ -86,9 +86,38 @@ func (a *app) writeThread(w io.Writer, x client.Comment) {
 		_, _ = fmt.Fprintln(w, indent(where, "    "))
 	}
 	_, _ = fmt.Fprintln(w, indent(x.Body, "    "))
+	if line := reactionLine(x.Reactions); line != "" {
+		_, _ = fmt.Fprintln(w, indent(line, "    "))
+	}
 	for _, r := range x.Replies {
 		_, _ = fmt.Fprintf(w, "      ↳ %s, %s: %s\n", r.Author.Display(), ago(a.env.Now(), r.CreatedAt), indent(r.Body, "        ")[8:])
+		if line := reactionLine(r.Reactions); line != "" {
+			_, _ = fmt.Fprintln(w, indent(line, "        "))
+		}
 	}
+}
+
+// reactionGlyphs is each reaction name's emoji, as the web app draws it (web/src/lib/reactions.ts).
+var reactionGlyphs = map[string]string{
+	"thumbsup": "👍", "heart": "❤️", "laugh": "😂", "tada": "🎉",
+	"surprised": "😮", "eyes": "👀", "pray": "🙏", "rocket": "🚀",
+}
+
+// reactionLine is a comment's reactions in one compact line, such as "👍 2  🎉 1", in the order
+// the API sends them. "" when there are none, so the listing is unchanged without reactions.
+func reactionLine(reactions []client.Reaction) string {
+	var parts []string
+	for _, r := range reactions {
+		if r.Count <= 0 {
+			continue
+		}
+		glyph, ok := reactionGlyphs[r.Emoji]
+		if !ok {
+			glyph = r.Emoji
+		}
+		parts = append(parts, glyph+" "+strconv.Itoa(r.Count))
+	}
+	return strings.Join(parts, "  ")
 }
 
 func val(n *int) int {
