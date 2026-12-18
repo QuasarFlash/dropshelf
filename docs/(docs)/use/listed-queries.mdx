@@ -145,6 +145,15 @@ Open **Connected sources** again and select the query. The line under its entry 
 **Listed for agents**. Then ask your agent for the drop's listed queries: over MCP it calls
 `find_queries` with the drop's name, and the query is in the answer with its description.
 
+From a terminal, the CLI shows the same list and asks a query:
+
+```bash
+dropshelf queries -d tickets
+dropshelf queries ask open_tickets -d tickets --param team=support
+```
+
+`dropshelf queries find <question>` searches the listed queries of every drop you can open.
+
 ## Next steps
 
 - [Use company data in a drop](/docs/use/company-data)

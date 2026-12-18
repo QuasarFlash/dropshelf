@@ -611,6 +611,30 @@
       ]
     },
     {
+      "name": "queries",
+      "summary": "the listed queries you may ask",
+      "synopsis": "dropshelf queries [find|ask] ...",
+      "flags": [],
+      "subcommands": [
+        {
+          "name": "queries find",
+          "synopsis": "dropshelf queries find",
+          "flags": []
+        },
+        {
+          "name": "queries ask",
+          "synopsis": "dropshelf queries ask",
+          "flags": [
+            {
+              "name": "--param",
+              "value": true,
+              "usage": "a parameter's value, as name=value; repeat for each"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "rename",
       "summary": "change the drop's address",
       "synopsis": "dropshelf rename <new-slug>",

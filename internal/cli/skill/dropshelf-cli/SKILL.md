@@ -167,6 +167,11 @@ line when there are sources.
   to read the answer. Members who can open the drop then find and ask it. List a query when the
   person asks for that, not on your own. A listed query on an MCP server may call only a tool that
   says it only reads.
+- To answer a question from numbers a drop already shows, ask the drop instead of querying the
+  source: `dropshelf queries find <question>` searches the listed queries of every drop you may
+  open, `dropshelf queries -d <slug>` shows what one drop lists and what each query takes, and
+  `dropshelf queries ask <query> -d <slug> --param name=value` gets the answer the drop's page gets.
+  Read the answer's note, and say so when the answer was cut.
 - The patterns file's "Live company data" is a whole example. For a query's parameter types and
   viewer parameters, read the section "Read company data" of `dropshelf guide platform`.
 

@@ -247,7 +247,7 @@ var helpGroups = []struct {
 	{"Work on a folder", []string{"push", "publish", "pull", "status", "diff", "link", "unlink", "checkout"}},
 	{"Look at a drop", []string{"list", "get", "versions", "ls", "cat", "open", "fetch"}},
 	{"Share it and answer feedback", []string{"share", "comments", "set", "rename", "rm"}},
-	{"A drop's data", []string{"db", "assets", "sources", "connections", "migrate"}},
+	{"A drop's data", []string{"db", "assets", "sources", "queries", "connections", "migrate"}},
 	{"Guides and setup", []string{"guide", "types", "skills", "login", "logout", "whoami", "doctor", "version", "upgrade", "completion"}},
 }
 
@@ -285,7 +285,7 @@ func (a *app) printUsage(name string, fs *flag.FlagSet) {
 	w := fs.Output()
 	cmd, _, _ := strings.Cut(name, " ")
 	// A command with subcommands prints its usage lines, the subcommand's own when one is named.
-	if text, ok := map[string]string{"db": dbUsage, "connections": connectionsUsage, "sources": sourcesUsage, "migrate": migrateUsage}[cmd]; ok {
+	if text, ok := map[string]string{"db": dbUsage, "connections": connectionsUsage, "sources": sourcesUsage, "queries": queriesUsage, "migrate": migrateUsage}[cmd]; ok {
 		for _, line := range strings.Split(text, "\n") {
 			if name == cmd || strings.HasPrefix(line, "dropshelf "+name+" ") {
 				_, _ = fmt.Fprintln(w, line)

@@ -30,6 +30,7 @@ var subcommands = map[string][]string{
 	"comments":    {"add", "reply", "resolve"},
 	"connections": {"connect", "disconnect"},
 	"sources":     {"show", "run"},
+	"queries":     {"find", "ask"},
 	"migrate":     migrate.Names(),
 }
 
