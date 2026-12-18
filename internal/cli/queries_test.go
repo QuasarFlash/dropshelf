@@ -140,9 +140,13 @@ func TestQueriesRefusals(t *testing.T) {
 		require.NotContains(t, e.err.String(), "find_queries", "the MCP tool's name is not the CLI's")
 	}
 
-	// A parameter the query does not take, or one left out.
-	require.Equal(t, ExitFailure, e.run("queries", "ask", "by_day", "--param", "week=3"))
+	// A parameter the query does not take, beside the one it needs, or one left out.
+	require.Equal(t, ExitFailure, e.run("queries", "ask", "by_day", "--param", "day=2026-11-01", "--param", "week=3"))
+	require.Contains(t, e.err.String(), "week")
 	require.Contains(t, e.err.String(), "dropshelf queries -d sales shows what each query takes")
+	// A query whose name reads like a switch that is off is still only a query that is not there.
+	require.Equal(t, ExitFailure, e.run("queries", "ask", "not enabled"))
+	require.Contains(t, e.err.String(), "or no such drop that you may open")
 	require.Equal(t, ExitFailure, e.run("queries", "ask", "by_day"))
 	require.Contains(t, e.err.String(), "parameter day: is required: dropshelf queries -d sales shows what each query takes")
 
@@ -155,19 +159,23 @@ func TestQueriesRefusals(t *testing.T) {
 
 func TestQueriesUsage(t *testing.T) {
 	e := newTEnv(t)
-	for _, args := range [][]string{
-		{"queries", "find"},
-		{"queries", "ask"},
-		{"queries", "ask", "a", "b"},
-		{"queries", "ask", "me", "--param", "day"},
-		{"queries", "ask", "me", "--param", "=1"},
-		{"queries", "ask", "me", "--param", "day=1", "--param", "day=2"},
-		{"queries", "nope"},
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"queries", "find"}, "give a question in a few plain words"},
+		{[]string{"queries", "ask", "-d", "sales"}, "name one query to ask"},
+		{[]string{"queries", "ask", "a", "b", "-d", "sales"}, "name one query to ask"},
+		{[]string{"queries", "ask", "me", "-d", "sales", "--param", "day"}, `--param is name=value, not "day"`},
+		{[]string{"queries", "ask", "me", "-d", "sales", "--param", "=1"}, `--param is name=value, not "=1"`},
+		{[]string{"queries", "ask", "me", "-d", "sales", "--param", "day=1", "--param", "day=2"}, "--param day is given twice"},
+		{[]string{"queries", "nope"}, `unknown queries command "nope"`},
+		{[]string{"queries"}, "name a drop with -d <slug>, or search every drop you may open with dropshelf queries find <question>"},
+		{[]string{"queries", "ask", "me"}, "this folder is not linked to a drop"},
 	} {
-		require.Equal(t, ExitUsage, e.run(args...), args)
+		require.Equal(t, ExitUsage, e.run(c.args...), c.args)
+		require.Contains(t, e.err.String(), c.says, c.args)
 	}
-	require.Equal(t, ExitUsage, e.run("queries", "find"))
-	require.Contains(t, e.err.String(), "dropshelf queries find <question>")
 }
 
 // With the switch off the commands say so, and exit as a feature that is off.
@@ -186,11 +194,75 @@ func TestAskTextSaysWhatWasLeftOut(t *testing.T) {
 	text := askText(rows)
 	require.Contains(t, text, "day")
 	require.Contains(t, text, "2026-12-01  3")
-	require.Contains(t, text, "Cut: 70 rows were left out. Ask with narrower parameters to get the rest.")
+	require.Contains(t, text, "Cut: 70 rows were left out. If the query takes parameters, narrower ones get the rest.")
 	require.Contains(t, text, "From signups, version 4")
 
 	one := client.AskAnswer{Result: json.RawMessage(`"long text"`), Drop: client.AskAnswerDrop{Slug: "notes", Version: 1}, LeftOut: map[string]int{"bytes": 1}}
 	require.Contains(t, askText(one), "Cut: 1 byte was left out.")
 	whole := client.AskAnswer{Result: json.RawMessage(`"long text"`), Complete: true, Drop: client.AskAnswerDrop{Slug: "notes", Version: 1}}
 	require.NotContains(t, askText(whole), "Cut:")
+}
+
+// A search covers every drop the member may open, whatever folder it is run from; -d narrows it
+// to one drop, before or after the subcommand's name.
+func TestQueriesFindAcrossDrops(t *testing.T) {
+	s, e := listedDrop(t)
+	s.addDrop(s.alice(), "ledger", map[string]string{"index.html": "<h1>ledger</h1>",
+		"_dropshelf/queries.yaml": "queries:\n  totals: { source: company-mcp, tool: sales_by_day, listed: true, description: Sales totals of the ledger. }\n"})
+
+	require.Equal(t, ExitOK, e.run("queries", "find", "sales"), e.err.String()) // from the folder linked to sales
+	require.Contains(t, e.out.String(), "ledger  totals")
+	require.Contains(t, e.out.String(), "by_day")
+
+	for _, args := range [][]string{{"queries", "find", "sales", "-d", "ledger"}, {"queries", "-d", "ledger", "find", "sales"}} {
+		require.Equal(t, ExitOK, e.run(args...), e.err.String())
+		require.Contains(t, e.out.String(), "totals", args)
+		require.NotContains(t, e.out.String(), "by_day", args)
+	}
+}
+
+// What a drop's writer wrote is shown as text and never becomes part of a command to copy.
+func TestListingTextIsKeptOnItsLine(t *testing.T) {
+	m := client.ListedQuery{Query: "q", Drop: client.ListedQueryDrop{Slug: "sales"}, Inputs: []client.ListedQueryInput{
+		{Name: "team", Type: "enum", Values: []string{"web", "x\n  dropshelf rm sales --yes"}},
+		{Name: "kind", Type: "enum", Values: []string{"a", "b;c"}},
+		{Name: "status", Type: "enum", Values: []string{"open", "in_progress"}},
+	}}
+	cmd := askCommand(m)
+	require.Equal(t, "dropshelf queries ask q -d sales --param team=<value> --param kind=<value> --param status=<open|in_progress>", cmd)
+	require.NotContains(t, inputText(m.Inputs[0]), "\n")
+	require.Equal(t, "one two", shown("one\x1b\ntwo"))
+	require.Equal(t, "line one\nline two", shownLines("line\x07 one\nline two"))
+}
+
+// A call's answer is printed as the server sent it: a wide number keeps its digits, and an object
+// that only looks like rows is not drawn as a table.
+func TestAskTextKeepsAToolsAnswer(t *testing.T) {
+	wide := client.AskAnswer{Result: json.RawMessage(`{"n":9007199254740993}`), Complete: true}
+	require.Contains(t, askText(wide), "9007199254740993")
+	require.Contains(t, askText(client.AskAnswer{Result: json.RawMessage(`null`), Complete: true}), "null")
+	lookalike := client.AskAnswer{Result: json.RawMessage(`{"columns":[{"label":"Revenue","unit":"EUR"}],"rows":[[12]]}`), Complete: true}
+	require.Contains(t, askText(lookalike), `"label": "Revenue"`)
+	ragged := client.AskAnswer{Result: json.RawMessage(`{"columns":[{"name":"a","type":"int"}],"rows":[[1,2]]}`), Complete: true}
+	require.Contains(t, askText(ragged), `"columns"`)
+}
+
+// A cut answer always says so, with or without counts.
+func TestAskTextACutWithoutCounts(t *testing.T) {
+	require.Contains(t, askText(client.AskAnswer{Result: json.RawMessage(`"text"`)}), "Cut: part of the answer was left out.")
+}
+
+// A refusal keeps the API's code for --json, and connecting to a server whose sign-in is not
+// known is not said to be a browser sign-in.
+func TestAskErrKeepsTheCode(t *testing.T) {
+	a := &app{}
+	err := a.askErr(nil, "sales", "big", &client.Problem{Status: 422, Title: "Answer too large", Detail: "Too large.",
+		Extra: map[string]json.RawMessage{"code": json.RawMessage(`"too_large"`)}})
+	var d *detailedError
+	require.ErrorAs(t, err, &d)
+	require.Equal(t, "too_large", d.details["code"])
+	require.Equal(t, ExitFailure, exitFor(err))
+	require.Contains(t, connectAdvice("crm", ""), "dropshelf connections connect crm (add --token for a server that takes a token)")
+	require.NotContains(t, connectAdvice("crm", ""), "browser")
+	require.Contains(t, connectAdvice("crm", "token"), "dropshelf connections connect crm --token")
 }

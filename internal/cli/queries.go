@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,9 +25,9 @@ func init() {
 	commands["queries"] = command{(*app).queries, "the listed queries you may ask: queries [find|ask] ..."}
 }
 
-const queriesUsage = `dropshelf queries                                    the queries a drop lists, and what each takes: -d SLUG, or the folder's link
-dropshelf queries find <question>                    search the listed queries of every drop you may open; -d SLUG searches one drop
-dropshelf queries ask <query> [--param name=value]... ask one of the drop's listed queries, and get the answer its page gets`
+const queriesUsage = `dropshelf queries                                       the queries a drop lists, and what each takes: -d SLUG, or the folder's link
+dropshelf queries find <question>                       search the listed queries of every drop you may open; -d SLUG searches one drop
+dropshelf queries ask <query> [--param name=value]...   ask one of the drop's listed queries, and get the answer its page gets`
 
 func (a *app) queries(args []string) error {
 	sub, rest := a.subcommand(args)
@@ -80,7 +83,7 @@ func (a *app) queriesFind(args []string) error {
 	}
 	rows := make([][]string, 0, len(found.Matches))
 	for _, m := range found.Matches {
-		rows = append(rows, []string{m.Drop.Slug, m.Query, askNow(m), m.Description})
+		rows = append(rows, []string{m.Drop.Slug, m.Query, askNow(m), shown(m.Description)})
 	}
 	var b strings.Builder
 	b.WriteString(table([]string{"DROP", "QUERY", "ASK NOW", "WHAT IT ANSWERS"}, rows))
@@ -124,7 +127,7 @@ func (a *app) queriesOfDrop(args []string) error {
 			b.WriteString("\n")
 		}
 		b.WriteString(m.Query + "\n")
-		b.WriteString("  " + m.Description + "\n")
+		b.WriteString("  " + shown(m.Description) + "\n")
 		b.WriteString("  reads " + m.Source + " (" + listedKind(m) + "), " + askNow(m) + "\n")
 		if len(m.Inputs) > 0 {
 			takes := make([]string, 0, len(m.Inputs))
@@ -157,16 +160,41 @@ func askNow(m client.ListedQuery) string {
 	return "ready"
 }
 
+// shown is a line a drop's writer wrote, kept on its line: a control character or a line break in
+// it is a space, so it cannot draw over the terminal or start a line of its own.
+func shown(s string) string {
+	return strings.Join(strings.Fields(oneLine(s)), " ")
+}
+
+// shownLines is a writer's text of several lines, each kept as shown keeps one.
+func shownLines(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(oneLine(line), " ")
+		if strings.TrimSpace(lines[i]) != "" {
+			lines[i] = strings.Join(strings.Fields(lines[i]), " ")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// copyableWord is a value that is safe to print inside a command to copy.
+var copyableWord = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
 // inputText is one parameter as the listing names it: day (date), status (open|closed, default open).
 func inputText(in client.ListedQueryInput) string {
 	kind := in.Type
 	if len(in.Values) > 0 {
-		kind = strings.Join(in.Values, "|")
+		values := make([]string, 0, len(in.Values))
+		for _, v := range in.Values {
+			values = append(values, shown(v))
+		}
+		kind = strings.Join(values, "|")
 	}
 	if in.Default != nil {
-		kind += ", default " + *in.Default
+		kind += ", default " + shown(*in.Default)
 	}
-	return in.Name + " (" + kind + ")"
+	return shown(in.Name) + " (" + kind + ")"
 }
 
 // askCommand is the command that asks a query, with a place for each parameter: one with a
@@ -174,9 +202,20 @@ func inputText(in client.ListedQueryInput) string {
 func askCommand(m client.ListedQuery) string {
 	cmd := "dropshelf queries ask " + m.Query + " -d " + m.Drop.Slug
 	for _, in := range m.Inputs {
-		value := "<" + in.Type + ">"
+		// The choices of an enum are spelled out only when each is a plain word: what a writer
+		// typed never becomes part of a command to copy.
+		value := "<value>"
+		if copyableWord.MatchString(in.Type) {
+			value = "<" + in.Type + ">"
+		}
 		if len(in.Values) > 0 {
-			value = "<" + strings.Join(in.Values, "|") + ">"
+			value = "<value>"
+			if !slices.ContainsFunc(in.Values, func(v string) bool { return !copyableWord.MatchString(v) }) {
+				value = "<" + strings.Join(in.Values, "|") + ">"
+			}
+		}
+		if !copyableWord.MatchString(in.Name) {
+			continue
 		}
 		p := "--param " + in.Name + "=" + value
 		if in.Default != nil {
@@ -216,10 +255,18 @@ func (a *app) connectLines(c *client.Client, matches []client.ListedQuery) strin
 		if need[name] == "reconnect_required" {
 			lead = name + " no longer accepts your sign-in"
 		}
-		b.WriteString("\n" + lead + ": " + connectStep(name, auths[name]) + ".")
+		b.WriteString("\n" + lead + ": " + connectAdvice(name, auths[name]) + ".")
 	}
 	b.WriteString("\n")
 	return b.String()
+}
+
+// connectAdvice is connectStep where the server's sign-in is known, and both ways where it is not.
+func connectAdvice(source, auth string) string {
+	if auth == "" {
+		return "run dropshelf connections connect " + source + " (add --token for a server that takes a token)"
+	}
+	return connectStep(source, auth)
 }
 
 func (a *app) queriesAsk(args []string) error {
@@ -299,33 +346,65 @@ func (a *app) askErr(c *client.Client, slug, name string, err error) error {
 		if code == "reconnect_required" {
 			lead = fmt.Sprintf("query %s runs with your own access to %s, which no longer accepts your sign-in", name, source)
 		}
-		return detailed(failure("%s: %s. Then ask again", lead, connectStep(source, auth)), details)
-	case p.Status == http.StatusNotFound && !featureOff(p):
+		return detailed(failure("%s: %s. Then ask again", lead, connectAdvice(source, auth)), details)
+	case p.Status == http.StatusNotFound && (p.Title == "No such listed query" || !featureOff(p)):
 		return detailed(failure("no listed query %s on %s, or no such drop that you may open: dropshelf queries find <question> searches what you may ask", name, slug),
 			map[string]any{"drop": slug, "query": name})
 	case code == "bad_parameter":
 		return detailed(failure("%s: dropshelf queries -d %s shows what each query takes", strings.TrimSuffix(p.Detail, "."), slug), map[string]any{"code": code, "drop": slug, "query": name})
 	}
+	if code != "" {
+		// The code rides along for --json; the words and the exit stay the API's.
+		return detailed(err, map[string]any{"code": code, "drop": slug, "query": name})
+	}
 	return err
+}
+
+// sqlAnswer reads a result as a statement's rows: exactly columns and rows, each column a name and
+// a type, each row as wide as the columns. A tool's answer that only looks like it is not one.
+func sqlAnswer(raw json.RawMessage) (client.QueryAnswer, bool) {
+	var shape struct {
+		Columns *[]struct {
+			Name *string `json:"name"`
+			Type *string `json:"type"`
+		} `json:"columns"`
+		Rows *[][]json.RawMessage `json:"rows"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&shape) != nil || shape.Columns == nil || shape.Rows == nil {
+		return client.QueryAnswer{}, false
+	}
+	ans := client.QueryAnswer{Rows: *shape.Rows}
+	for _, col := range *shape.Columns {
+		if col.Name == nil || col.Type == nil {
+			return client.QueryAnswer{}, false
+		}
+		ans.Columns = append(ans.Columns, client.QueryAnswerColumns{Name: shown(*col.Name), Type: *col.Type})
+	}
+	for _, row := range ans.Rows {
+		if len(row) != len(ans.Columns) {
+			return client.QueryAnswer{}, false
+		}
+	}
+	return ans, true
 }
 
 // askText is an answer for a person: a statement's rows as a table and a call's answer as the tool
 // gave it, then the writer's note, what was left out of a cut answer, and where it came from.
 func askText(ans client.AskAnswer) string {
 	var b strings.Builder
-	var rows struct {
-		Columns *[]client.QueryAnswerColumns `json:"columns"`
-		Rows    *[][]json.RawMessage         `json:"rows"`
-	}
-	var keys map[string]json.RawMessage
-	if json.Unmarshal(ans.Result, &keys) == nil && len(keys) == 2 && json.Unmarshal(ans.Result, &rows) == nil && rows.Columns != nil && rows.Rows != nil {
-		b.WriteString(rowsText(client.QueryAnswer{Columns: *rows.Columns, Rows: *rows.Rows}))
+	if rows, ok := sqlAnswer(ans.Result); ok {
+		b.WriteString(rowsText(rows))
 	} else {
 		b.WriteString(toolResultText(ans.Result))
 	}
 	b.WriteString("\n")
 	if note := strings.TrimSpace(ans.Note); note != "" {
-		b.WriteString("\nNote: " + note + "\n")
+		b.WriteString("\nNote: " + shownLines(note) + "\n")
+	}
+	if !ans.Complete && len(ans.LeftOut) == 0 {
+		b.WriteString("\nCut: part of the answer was left out.\n")
 	}
 	if !ans.Complete && len(ans.LeftOut) > 0 {
 		units := make([]string, 0, len(ans.LeftOut))
@@ -345,7 +424,7 @@ func askText(ans client.AskAnswer) string {
 			}
 			parts = append(parts, fmt.Sprintf("%d %s", n, unit))
 		}
-		b.WriteString("\nCut: " + strings.Join(parts, " and ") + " " + verb + " left out. Ask with narrower parameters to get the rest.\n")
+		b.WriteString("\nCut: " + strings.Join(parts, " and ") + " " + verb + " left out. If the query takes parameters, narrower ones get the rest.\n")
 	}
 	from := fmt.Sprintf("\nFrom %s, version %d", ans.Drop.Slug, ans.Drop.Version)
 	if !ans.FetchedAt.IsZero() {

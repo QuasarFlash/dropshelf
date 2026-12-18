@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -590,18 +591,15 @@ func toolResultText(raw json.RawMessage) string {
 		return "The tool answered nothing."
 	}
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '"' && json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	var v any
-	if json.Unmarshal(raw, &v) != nil {
+	// Indented as it was sent: decoding it would round a number wider than a float holds.
+	var b bytes.Buffer
+	if json.Indent(&b, raw, "", "  ") != nil {
 		return string(raw)
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return string(raw)
-	}
-	return string(b)
+	return b.String()
 }
 
 func rowsText(ans client.QueryAnswer) string {

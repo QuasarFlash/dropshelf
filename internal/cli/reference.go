@@ -103,7 +103,7 @@ func splitSummary(name, summary string) (string, string) {
 // subSynopsis is a subcommand's call: the usage of db and migrate spells each one out; the others are
 // the bare words.
 func subSynopsis(cmd, sub string) string {
-	text := map[string]string{"db": dbUsage, "migrate": migrateUsage}[cmd]
+	text := map[string]string{"db": dbUsage, "migrate": migrateUsage, "queries": queriesUsage}[cmd]
 	for _, line := range strings.Split(text, "\n") {
 		if strings.HasPrefix(line, "dropshelf "+cmd+" "+sub+" ") || line == "dropshelf "+cmd+" "+sub {
 			// The usage aligns a note after the call; the call is what comes before the gap.

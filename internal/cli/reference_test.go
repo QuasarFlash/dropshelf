@@ -51,6 +51,18 @@ func TestDescribeListsEveryCommandWithItsFlags(t *testing.T) {
 		}
 	}
 	require.Contains(t, find.Synopsis, "dropshelf db find <coll>")
+	queries := byName["queries"]
+	findSub := func(list []RefCommand, name string) RefCommand {
+		for _, c := range list {
+			if c.Name == name {
+				return c
+			}
+		}
+		t.Fatalf("no %q", name)
+		return RefCommand{}
+	}
+	require.Equal(t, "dropshelf queries ask <query> [--param name=value]...", findSub(queries.Subcommands, "queries ask").Synopsis)
+	require.Equal(t, "dropshelf queries find <question>", findSub(queries.Subcommands, "queries find").Synopsis)
 	require.Contains(t, names(find.Flags), "--where")
 }
 

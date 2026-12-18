@@ -618,12 +618,12 @@
       "subcommands": [
         {
           "name": "queries find",
-          "synopsis": "dropshelf queries find",
+          "synopsis": "dropshelf queries find <question>",
           "flags": []
         },
         {
           "name": "queries ask",
-          "synopsis": "dropshelf queries ask",
+          "synopsis": "dropshelf queries ask <query> [--param name=value]...",
           "flags": [
             {
               "name": "--param",
