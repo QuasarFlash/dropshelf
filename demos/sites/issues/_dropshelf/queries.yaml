@@ -1,10 +1,16 @@
 # The demo's tool calls, read by the page through dropshelf.connect('demo-tracker'). The source is
 # an MCP server, the demo tracker, which the admin who installed the demos added with auth none:
 # nobody signs in, so every visitor sees the same answers with no connection to make.
+#
+# Both are listed: a member's agent finds them with find_queries and gets the page's answers with
+# ask_query. A listed call needs a tool that says it only reads, as both of the tracker's do.
 queries:
   summary:
     source: demo-tracker
     tool: issue_summary
+    listed: true
+    description: How many issues the demo tracker has open, in progress and closed, overall and per team.
+    note: A team's active count is its open and in progress issues together. This is demo data.
   issues:
     source: demo-tracker
     tool: list_issues
@@ -14,3 +20,6 @@ queries:
     params:
       status: { type: enum, values: [open, in_progress, closed, all], default: open }
       team: { type: enum, values: [all, web, server, docs], default: all }
+    listed: true
+    description: The open, in progress or closed issues in the demo tracker, by status and team.
+    note: With no params it lists the open issues of every team. This is demo data.

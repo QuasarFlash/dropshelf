@@ -482,7 +482,13 @@ func TestDemoInstallDeploysTheSalesDemoOnTheWarehouse(t *testing.T) {
 		a, err := st.Connectors().GetApproval(ctx, drop.ID, src.ID, dq.SQLHash)
 		require.NoError(t, err)
 		require.Equal(t, store.QueryApproved, a.State, dq.Name)
+		// Every query of the demo is listed, so a member's agent can find it and ask it.
+		require.True(t, dq.Listed, dq.Name)
+		require.NotEmpty(t, dq.Description, dq.Name)
 	}
+	listed, err := st.Connectors().ListedByDrop(ctx, drop.ID, time.Now())
+	require.NoError(t, err)
+	require.Len(t, listed, len(qs), "found as a member's agent finds them")
 
 	// Again: the source is there already and is reused, not a second one or an error.
 	require.Equal(t, 0, run([]string{"rm", "demo-signups", "--yes", "--config", cfg}, &bytes.Buffer{}, &bytes.Buffer{}))
@@ -604,6 +610,9 @@ func TestDemoInstallDeploysTheIssuesDemoOnTheTracker(t *testing.T) {
 	require.Len(t, qs, 2)
 	for _, dq := range qs {
 		require.Empty(t, dq.BoundTo, "%s binds to no one", dq.Name)
+		// Both calls are listed: the tracker's tools say they only read, which a listed call needs.
+		require.True(t, dq.Listed, dq.Name)
+		require.NotEmpty(t, dq.Description, dq.Name)
 	}
 
 	// Again: the source is there already and is reused.

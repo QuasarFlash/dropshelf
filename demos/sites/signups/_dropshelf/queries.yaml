@@ -2,6 +2,9 @@
 # installed the demos connected the warehouse as the source demo-warehouse, with a grant of its
 # marketing schema to the demo user. Both run under that grant, so every visitor sees the same
 # numbers.
+#
+# Both are listed: a member's agent finds them with find_queries and gets the page's numbers with
+# ask_query, with no access to the warehouse of its own.
 queries:
   # The first and last day the warehouse has, so the page's ranges end on the latest data.
   signup_bounds:
@@ -9,6 +12,9 @@ queries:
     sql: |
       SELECT min(day) AS first_day, max(day) AS last_day
       FROM marketing.daily_signups
+    listed: true
+    description: The first and the last day the demo warehouse has signups for.
+    note: Ask this first, then ask daily_signups for days inside the range. This is demo data.
   # Signups per day and channel in the range the visitor picks.
   daily_signups:
     source: demo-warehouse
@@ -20,3 +26,9 @@ queries:
     params:
       from: { type: date }
       to: { type: date, default: today }
+    listed: true
+    description: Signups per day and channel between two dates in the demo warehouse.
+    note: |
+      One row per day and channel. The channels are web, app and tv, and both dates are included.
+      Ask a short range: an answer is cut at 200 rows, which is about two months.
+      This is demo data.
