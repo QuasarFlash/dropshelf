@@ -15,6 +15,7 @@ import { Note, Opt } from './bits'
 import { impactSentence } from './impact'
 import NoteField from './NoteField'
 import StateChip from './StateChip'
+import { docsText } from '../viewer/queryBlock'
 
 const UNCHECKED = 'could not be checked'
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' })
@@ -259,6 +260,7 @@ export default function QueryOverlay({
         return `Waiting since ${relative(new Date(), new Date(q.decidedAt)).replace(/ ago$/, '')}, since ${grants}. It runs on the drop's preview addresses until it is approved.`
       }
       case 'approved':
+        if (q.docs && !q.decidedBy) return 'Approved automatically: it reads the drop’s own documents, which whoever may open the drop may read.'
         if (q.decidedBy) return `Approved by ${q.decidedBy}, ${relative(new Date(), new Date(q.decidedAt))}.`
         if (q.boundTo.some((r) => r.kind === 'role')) return 'Approved automatically: an admin deployed it with the role\'s full access.'
         if (holding.length) return `Approved ${day(q.decidedAt)}.`
@@ -286,7 +288,14 @@ export default function QueryOverlay({
           <a href={`/drops/${encodeURIComponent(q.drop.slug)}`} className="font-mono underline-offset-2 hover:underline">
             {q.drop.slug}
           </a>{' '}
-          · source <span className="font-mono">{q.source.name}</span>
+          ·{' '}
+          {q.docs ? (
+            'this drop’s documents'
+          ) : (
+            <>
+              source <span className="font-mono">{q.source.name}</span>
+            </>
+          )}
         </>
       }
       headerRight={
@@ -455,7 +464,15 @@ export default function QueryOverlay({
             </p>
           </section>
         )}
-        <section className="space-y-2" hidden={!!q.tool}>
+        {q.docs && (
+          <section className="space-y-1">
+            <h3 className="text-label font-semibold">Reads</h3>
+            <p role="region" aria-label={`What ${q.name} reads`} className="rounded-md bg-sunken px-3.5 py-3 text-sm break-words whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--line)]">
+              {docsText(q.docs)}
+            </p>
+          </section>
+        )}
+        <section className="space-y-2" hidden={!!q.tool || !!q.docs}>
           <div className="flex items-center justify-between">
             <h3 className="text-label font-semibold">SQL</h3>
             <CopyButton text={q.sql} label="Copy" />
@@ -495,7 +512,7 @@ export default function QueryOverlay({
         <Listed key={queryKey(q)} query={q} signsIn={!!q.tool && !!source && mcpConfigOf(source).auth !== 'none'} />
 
         <section className="space-y-1 text-label">
-          {q.tool ? (
+          {q.docs ? null : q.tool ? (
             <p>
               <span className="text-text-muted">Runs with: </span>
               {runsWith(source).sentence}

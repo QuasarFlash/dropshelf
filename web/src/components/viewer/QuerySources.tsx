@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronUp, Database, FileCode, Server } from 'lucide-react'
+import { ChevronDown, ChevronUp, Database, FileCode, Files, Server } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, detailOf, problemOf } from '../../api/client'
 import { useMemberSources } from '../../api/connections'
@@ -9,7 +9,7 @@ import { bindingCell, driverName, plural } from '../../lib/connectors'
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 import { cn } from '../ui/cn'
-import { queryBlock } from './queryBlock'
+import { docsSourceName, docsText, queryBlock } from './queryBlock'
 
 const enc = encodeURIComponent
 
@@ -53,6 +53,7 @@ function asksIn7d(q: DropQuery): string {
 
 /** whoRuns is whose access or which grant a query runs under, for its tooltip. */
 function whoRuns(q: DropQuery): string {
+  if (q.docs) return 'reads this drop’s documents'
   if (q.tool) return `calls ${q.tool}`
   return `runs under ${bindingCell(q.boundTo)}`
 }
@@ -107,24 +108,27 @@ export default function QuerySources({ drop, queries, wanted }: { drop: Drop; qu
       {names.map((name) => {
         const qs = list.filter((q) => q.source === name)
         const src = sources.data?.find((s) => s.name === name)
-        const mcp = src ? src.kind === 'mcp' : qs.some((q) => !!q.tool)
+        // The built-in source is the drop itself: it has no driver, and its name says nothing.
+        const own = qs.some((q) => !!q.docs)
+        const title = own ? docsSourceName : name
+        const mcp = !own && (src ? src.kind === 'mcp' : qs.some((q) => !!q.tool))
         const worst = stateLook[worstState(qs)]
         const open = qs.find((q) => q.name === shown)
         return (
-          <section key={name} aria-label={name} className="grid gap-1.5">
+          <section key={name} aria-label={title} className="grid gap-1.5">
             <div className="flex items-center gap-2 pt-0.5">
               <span aria-hidden="true" className="grid size-[22px] shrink-0 place-items-center rounded-sm bg-sunken text-text-muted shadow-[inset_0_0_0_1px_var(--line)]">
-                {mcp ? <Server className="size-[13px]" /> : <Database className="size-[13px]" />}
+                {own ? <Files className="size-[13px]" /> : mcp ? <Server className="size-[13px]" /> : <Database className="size-[13px]" />}
               </span>
-              <b className="min-w-0 truncate text-label font-medium">{name}</b>
-              {/* The icon's word for a screen reader, unless the driver already says it. */}
-              {!(mcp && src) && <span className="sr-only">{mcp ? 'MCP server' : 'Database'}</span>}
-              {src && <span className="shrink-0 font-mono text-xs whitespace-nowrap text-text-muted">{driverName(src.driver)}</span>}
+              <b className="min-w-0 truncate text-label font-medium">{title}</b>
+              {/* The icon's word for a screen reader, unless the driver or the title already says it. */}
+              {!own && !(mcp && src) && <span className="sr-only">{mcp ? 'MCP server' : 'Database'}</span>}
+              {src && !own && <span className="shrink-0 font-mono text-xs whitespace-nowrap text-text-muted">{driverName(src.driver)}</span>}
               <Badge tone={worst.tone} className="ml-auto">
                 {worst.word}
               </Badge>
             </div>
-            <ul aria-label={`Queries on ${name}`} className="flex flex-wrap gap-1 pl-[30px]">
+            <ul aria-label={`Queries on ${own ? 'this drop’s documents' : name}`} className="flex flex-wrap gap-1 pl-[30px]">
               {qs.map((q) => {
                 const ringed = q.name === wanted
                 const look = stateLook[q.state]
@@ -163,6 +167,7 @@ export default function QuerySources({ drop, queries, wanted }: { drop: Drop; qu
                   <span className="font-mono text-xs font-medium">_dropshelf/queries.yaml</span>
                   {version !== undefined && <span className="ml-auto font-mono text-xs text-text-muted">v{version}</span>}
                 </span>
+                {open.docs && <p className="text-xs break-words whitespace-pre-wrap text-text">{docsText(open.docs)}</p>}
                 <YamlBody file={file} name={open.name} />
                 {open.listing && (
                   <p className="text-xs text-text-muted">

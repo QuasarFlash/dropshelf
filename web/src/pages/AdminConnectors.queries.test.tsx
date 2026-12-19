@@ -274,6 +274,9 @@ test('a source\'s Queries tab is that source\'s queries, filtered in its own add
   expect(within(screen.getByRole('tablist', { name: 'tickets' })).getByRole('tab', { name: 'Queries' })).toHaveAttribute('aria-selected', 'true')
 })
 
+/** The built-in source, as the admin API lists it. */
+const docsSource = salesSource({ id: 'DOCS', name: 'documents', kind: 'documents', driver: 'documents', builtIn: true, grants: [], config: {} as never, secret: '' })
+
 const asked = { runs: 40, cacheHits: 30, errors: 0, avgMs: 180, maxMs: 2400, lastRunAt: '2026-10-26T09:00:00Z', asks: 17, asksStopped: 4 }
 const listing = { name: 'daily_signups', description: 'Sign-ups per channel on one day.', note: 'Email channels only.', denied: false }
 
@@ -365,4 +368,71 @@ test('a renamed query denies its listing by the name the live version gives it, 
   await user.click(within(section).getByRole('button', { name: 'Deny listing…' }))
   await user.click(within(section).getByRole('button', { name: 'Deny listing' }))
   await waitFor(() => expect(s.find('PUT', '/api/v1/admin/drops/sales-dashboard/queries/joined/listing-denial')).toHaveLength(1))
+})
+
+test('a query on a drop’s own documents shows what it reads, the listing’s switch, and no grant or statement', async () => {
+  const user = userEvent.setup()
+  const { calls } = connectorServer({
+    sources: [salesSource(), docsSource],
+    queries: [
+      approval({
+        hash: 'D1',
+        name: 'totals',
+        drop: { id: 'DROP9', slug: 'lunch' },
+        source: { id: 'DOCS', name: 'documents' },
+        sql: '',
+        state: 'approved',
+        boundTo: [],
+        docs: { collection: 'votes', groupBy: 'place', count: true, orderBy: 'count', desc: true },
+        listing: { name: 'totals', description: 'Votes per place.', note: '', denied: false },
+      }),
+    ],
+  })
+  page()
+  const table = await screen.findByRole('table', { name: 'Queries' })
+  const row = within(table).getByRole('button', { name: 'totals' }).closest('tr') as HTMLElement
+  expect(within(row).getByText('This drop’s documents')).toBeInTheDocument()
+  expect(within(row).getByText('Runs for whoever may open the drop')).toBeInTheDocument()
+  expect(row).not.toHaveTextContent('Database')
+
+  await user.click(within(table).getByRole('button', { name: 'totals' }))
+  const dialog = await screen.findByRole('dialog', { name: 'totals' })
+  expect(dialog).toHaveTextContent('on lunch · this drop’s documents')
+  expect(dialog).toHaveTextContent('Approved automatically: it reads the drop’s own documents, which whoever may open the drop may read.')
+  expect(within(dialog).getByRole('region', { name: 'What totals reads' })).toHaveTextContent('votes, grouped by place, count, ordered by count descending')
+  expect(within(dialog).queryByRole('region', { name: 'SQL of totals' })).toBeNull()
+  expect(dialog).not.toHaveTextContent(/Runs under|Runs with|grant/i)
+  // An admin may still deny the query itself, and nothing speaks of a grant, a plan or a connection.
+  expect(within(dialog).getByRole('button', { name: 'Deny…' })).toBeInTheDocument()
+  expect(dialog).not.toHaveTextContent(/plan|connection|Calls /i)
+  // The listing is denied as any query's is.
+  await user.click(within(dialog).getByRole('button', { name: 'Deny listing…' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Deny listing' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url === '/api/v1/admin/drops/lunch/queries/totals/listing-denial')).toBe(true))
+})
+
+test('the built-in source is not among the sources an admin manages', async () => {
+  connectorServer({
+    sources: [salesSource(), docsSource],
+    queries: [],
+  })
+  page('/admin/connectors/sources')
+  expect(await screen.findByRole('link', { name: 'sales' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'documents' })).not.toBeInTheDocument()
+})
+
+test('the Queries tab filters to the built-in source by its name, which the sources list leaves out', async () => {
+  const user = userEvent.setup()
+  const s = connectorServer({
+    sources: [salesSource(), docsSource],
+    queries: [approval({ hash: 'D1', name: 'totals', source: { id: 'DOCS', name: 'documents' }, sql: '', state: 'approved', boundTo: [], docs: { collection: 'votes', count: true } })],
+  })
+  page('/admin/connectors/queries?source=documents')
+  const table = await screen.findByRole('table', { name: 'Queries' })
+  expect(within(table).getByRole('button', { name: 'totals' })).toBeInTheDocument()
+  expect(s.calls.filter((c) => c.url.startsWith('/api/v1/admin/queries')).at(-1)!.url).toBe('/api/v1/admin/queries?source=DOCS')
+  const pick = screen.getByRole('combobox', { name: 'Source' })
+  expect(within(pick).getByRole('option', { name: 'Source: This drop’s documents' })).toHaveValue('documents')
+  await user.selectOptions(pick, 'sales')
+  await waitFor(() => expect(s.calls.filter((c) => c.url.startsWith('/api/v1/admin/queries')).at(-1)!.url).toBe('/api/v1/admin/queries?source=SRC1'))
 })

@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, Database, Server } from 'lucide-react'
+import { AlertCircle, AlertTriangle, Database, Files, Server } from 'lucide-react'
 import type { ReactNode } from 'react'
 import Button from '../ui/Button'
 import { cn } from '../ui/cn'
@@ -111,7 +111,7 @@ export function FieldError({ id, children }: { id: string; children: ReactNode }
  * is never told by the picture alone.
  */
 export function KindTile({ kind, size = 'sm' }: { kind: string; size?: 'sm' | 'lg' }) {
-  const Icon = kind === 'mcp' ? Server : Database
+  const Icon = kind === 'mcp' ? Server : kind === 'documents' ? Files : Database
   return (
     <span aria-hidden="true" className={cn('grid shrink-0 place-items-center bg-sunken text-text shadow-[inset_0_0_0_1px_var(--line)]', size === 'lg' ? 'size-9 rounded-md [&_svg]:size-[17px]' : 'size-6 rounded-sm text-text-muted [&_svg]:size-3.5')}>
       <Icon />

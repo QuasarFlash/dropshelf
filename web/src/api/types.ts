@@ -159,6 +159,7 @@ export type CatalogRelation = Schemas['CatalogRelation']
 export type QueryApproval = Schemas['QueryApproval']
 export type QueryStats = Schemas['QueryStats']
 export type DropQuery = Schemas['DropQuery']
+export type CollectionRead = Schemas['CollectionRead']
 export type QueryStateName = QueryApproval['state']
 /** SourceSaved is a source write's answer: the source, and what its grant change did. */
 export type SourceSaved = ConnectorSource & { impact: Impact | null; recheckError?: string }

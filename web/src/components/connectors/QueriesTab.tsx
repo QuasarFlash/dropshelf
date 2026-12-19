@@ -53,7 +53,7 @@ function order(a: QueryApproval, b: QueryApproval): number {
  * never approved: the server refuses it.
  */
 export default function QueriesTab({ fixed }: { fixed?: string }) {
-  const sources = useSources()
+  const sources = useSources(true, true)
   const [params, setParams] = useSearchParams()
   const decide = useDecideQuery()
   const bulk = useBulkConnectors()
@@ -99,7 +99,7 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
     pending: counted.reduce((n, s) => n + (s.usage?.waiting ?? 0), 0),
     blocked: counted.reduce((n, s) => n + (s.usage?.blocked ?? 0), 0),
   }
-  const kindOf = (q: QueryApproval) => sources.data?.find((s) => s.id === q.source.id)?.kind ?? (q.tool ? 'mcp' : 'sql')
+  const kindOf = (q: QueryApproval) => (q.docs ? 'documents' : (sources.data?.find((s) => s.id === q.source.id)?.kind ?? (q.tool ? 'mcp' : 'sql')))
   // Grants are a database's: an MCP server's own page has nothing to run under.
   const noGrants = !!fixed && source?.kind === 'mcp'
 
@@ -176,7 +176,7 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
             <Select aria-label="Source" value={sourceName} onChange={(e) => setFilter('source', e.target.value)}>
               <option value="">Source: Any</option>
               {(sources.data ?? []).map((s) => (
-                <option key={s.id} value={s.name}>{`Source: ${s.name}`}</option>
+                <option key={s.id} value={s.name}>{`Source: ${s.builtIn ? kindWord(s.kind) : s.name}`}</option>
               ))}
             </Select>
           )}
@@ -234,7 +234,7 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
                 const kind = kindOf(q)
                 const role = q.boundTo.some((r) => r.kind === 'role')
                 const access = q.tool ? runsWith(sources.data?.find((s) => s.id === q.source.id)) : null
-                const under = access ? `Runs with ${access.sentence}` : role ? "Runs with the role's full access" : `Runs under ${bindingSentence(q.boundTo)}`
+                const under = q.docs ? 'Runs for whoever may open the drop' : access ? `Runs with ${access.sentence}` : role ? "Runs with the role's full access" : `Runs under ${bindingSentence(q.boundTo)}`
                 return (
                   <tr key={k} data-selected={sel.has(k) || undefined} className={cn(fold.row, fold.selectable, 'data-[selected]:bg-accent-soft')}>
                     <td className={cn('py-1.5 pr-0 pl-3', fold.select)}>
@@ -273,7 +273,11 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
                     </td>
                     <td className={cn('max-w-[180px] px-3 py-1.5 text-label', fold.hide)}>
                       <span className="sr-only">{under}</span>
-                      {access ? (
+                      {q.docs ? (
+                        <span aria-hidden="true" title={under}>
+                          <span className="block truncate">Whoever opens the drop</span>
+                        </span>
+                      ) : access ? (
                         <span aria-hidden="true" title={under}>
                           <span className="block truncate">{access.who}</span>
                           <span className="block text-xs text-text-muted">{access.how}</span>

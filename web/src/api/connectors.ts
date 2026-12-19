@@ -20,14 +20,19 @@ export const connectorKeys = {
 }
 
 /** useSources is every source with its usage. retry is off: the page shows a failure with Try again. */
-export function useSources(enabled = true) {
+export function useSources(enabled = true, withBuiltIn = false) {
   return useQuery({
     queryKey: connectorKeys.sources,
     enabled,
     retry: false,
     queryFn: () => api<{ sources: ConnectorSource[] }>('/api/v1/admin/connectors').then((r) => r.sources),
+    // The built-in source, which reads each drop's own documents, is nothing an admin sets up: the
+    // lists that manage sources leave it out. The Queries list asks for it, to filter by it.
+    select: withBuiltIn ? undefined : managed,
   })
 }
+
+const managed = (sources: ConnectorSource[]) => sources.filter((s) => !s.builtIn)
 
 /** useCatalog is what a source's role can read, for a grant's scope tree. */
 export function useCatalog(id: string | undefined) {

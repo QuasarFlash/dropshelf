@@ -1,3 +1,28 @@
+import type { CollectionRead } from '../../api/types'
+
+const opSign: Record<string, string> = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤', in: 'in' }
+
+/**
+ * docsText says what a query on the drop's own documents reads, in one line: the collection, its
+ * conditions, then the fields it returns or how it groups, counts and aggregates, then its order.
+ * A value is shown as JSON, so text keeps its quotes; a parameter is shown as {{name}}.
+ */
+export function docsText(d: CollectionRead): string {
+  const shown = (v: unknown) => (typeof v === 'string' && /^\{\{\w+\}\}$/.test(v) ? v : JSON.stringify(v))
+  const conds = (d.where ?? []).map((c) => `${c.field} ${opSign[c.op] ?? c.op} ${shown(c.value)}`)
+  const parts = [d.collection + (conds.length ? ` where ${conds.join(' and ')}` : '')]
+  if (d.groupBy) parts.push(`grouped by ${d.groupBy}`)
+  if (d.count) parts.push('count')
+  // A distinct count reads as what it counts, not as its key.
+  for (const a of d.aggs ?? []) parts.push(a.fn === 'count_distinct' ? `distinct ${a.field}` : `${a.fn} of ${a.field}`)
+  if (d.fields?.length) parts.push(`fields ${d.fields.join(', ')}`)
+  if (d.orderBy) parts.push(`ordered by ${d.orderBy}${d.desc ? ' descending' : ''}`)
+  return parts.join(', ')
+}
+
+/** docsSourceName is what the built-in source is called wherever a person reads it. */
+export const docsSourceName = 'This drop’s documents'
+
 /**
  * queryBlock cuts one query's own block out of a version's _dropshelf/queries.yaml: the line that
  * names it under queries, and every line after it that is blank or indented deeper, with

@@ -169,3 +169,31 @@ test('a listed query tells its owner how often agents asked it, and when an admi
   await userEvent.click(within(tracker).getByRole('button', { name: /issues/ }))
   expect(await within(tracker).findByText('Listed for agents: 1 ask in 7 days, 4 stopped with no connection.')).toBeInTheDocument()
 })
+
+test('a query on the drop’s own documents sits under This drop’s documents, with what it reads in words', async () => {
+  server([
+    q({}),
+    q({
+      name: 'totals',
+      source: 'documents',
+      boundTo: [],
+      docs: { collection: 'goals', where: [{ field: 'year', op: 'eq', value: '{{year}}' }], groupBy: 'track', count: true },
+      runs7d: { ...runs, asks: 5, asksStopped: 0 },
+      listing: { name: 'totals', description: 'Goals per track.', note: '', denied: false },
+    }),
+  ])
+  renderApp(<DataSection drop={drop('sales-dashboard')} instance={on} />)
+  await userEvent.click(await screen.findByRole('button', { name: /Connected sources/ }))
+  const docs = await screen.findByRole('region', { name: 'This drop’s documents' })
+  // No driver and no "Database": the source is the drop itself.
+  expect(docs).toHaveTextContent(/^This drop’s documentsRunning/)
+  expect(screen.queryByRole('region', { name: 'documents' })).not.toBeInTheDocument()
+  const chip = within(within(docs).getByRole('list', { name: 'Queries on this drop’s documents' })).getByRole('button', { name: /totals/ })
+  expect(chip).toHaveAttribute('title', 'Running · reads this drop’s documents · 412 runs in 7 days, 3 failed. Show the query')
+  await userEvent.click(chip)
+  const shown = await within(docs).findByRole('region', { name: 'The query totals' })
+  expect(within(shown).getByText('goals where year = {{year}}, grouped by track, count')).toBeInTheDocument()
+  expect(await within(docs).findByText('Listed for agents: 5 asks in 7 days.')).toBeInTheDocument()
+  // The other source is as before.
+  await vi.waitFor(() => expect(screen.getByRole('region', { name: 'sales' })).toHaveTextContent('salesDatabasePostgresRunning'))
+})
