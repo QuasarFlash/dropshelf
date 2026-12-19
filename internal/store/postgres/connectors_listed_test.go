@@ -386,3 +386,30 @@ func TestListedTitleIsReadAsADescriptionIs(t *testing.T) {
 	}
 	require.Equal(t, "("+wordsAsWritten(dropTitle)+" || "+hyphensClosed(dropTitle)+")", listedTitle)
 }
+
+// The admins' list is narrowed by part of a drop's slug, so it follows a slug as it is typed.
+func TestListApprovalsByPartOfADropsSlug(t *testing.T) {
+	f := newConnectorFixture(t, open)
+	ctx := context.Background()
+	c := f.s.Connectors()
+	other, trashed := f.newDrop(t, "sales-archive", ""), f.newDrop(t, "sales-old", "")
+	f.liveListings(t, f.drop, listing{name: "signups", description: "Signups per month."})
+	f.liveListings(t, other, listing{name: "leavers", description: "Leavers per month."})
+	f.liveListings(t, trashed, listing{name: "gone", description: "Gone."})
+	require.NoError(t, f.s.Drops().SoftDelete(ctx, trashed.ID, store.ReasonDeleted, T))
+
+	slugs := func(has string) []string {
+		page, err := c.ListApprovals(ctx, store.ApprovalListOptions{DropSlugHas: has})
+		require.NoError(t, err)
+		out := []string{}
+		for _, row := range page.Items {
+			out = append(out, row.DropSlug)
+		}
+		return out
+	}
+	require.ElementsMatch(t, []string{"sales-board", "sales-archive"}, slugs("sales"), "every drop whose slug has the text, and none in the trash")
+	require.Equal(t, []string{"sales-board"}, slugs("s-bo"), "the text may be anywhere in the slug")
+	require.Equal(t, []string{"sales-board"}, slugs("sales-board"))
+	require.Empty(t, slugs("nothing-has-this"), "text no drop has lists nothing")
+	require.Empty(t, slugs("%"), "the text is matched as it is, never as a pattern")
+}

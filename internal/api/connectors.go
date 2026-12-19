@@ -738,14 +738,9 @@ func (h *handlers) listQueryApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 		opts.Limit = n
 	}
-	if slug := q.Get("drop"); slug != "" {
-		d, err := h.Store.Drops().GetBySlug(r.Context(), slug)
-		if err != nil {
-			writeErr(w, r, err)
-			return
-		}
-		opts.DropID = d.ID
-	}
+	// Part of a slug is enough, and text no drop has lists nothing: the dashboard filters as the
+	// admin types. A slug is lower case.
+	opts.DropSlugHas = strings.ToLower(strings.TrimSpace(q.Get("drop")))
 	page, err := h.Admin.ListApprovals(r.Context(), opts)
 	if err != nil {
 		writeErr(w, r, err)

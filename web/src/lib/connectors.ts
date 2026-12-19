@@ -73,7 +73,7 @@ export function sortGrants<T extends { kind: string; value?: string }>(gs: T[]):
 export const driverName = (d: string) => (d === 'snowflake' ? 'Snowflake' : d === 'postgres' ? 'Postgres' : d === 'mcp' ? 'MCP server' : d)
 
 /** kindWord is a source's kind in words, which every row, header and query shows beside its icon. */
-export const kindWord = (kind: string) => (kind === 'mcp' ? 'MCP server' : kind === 'documents' ? 'This drop’s documents' : 'Database')
+export const kindWord = (kind: string) => (kind === 'mcp' ? 'MCP server' : kind === 'documents' ? 'Documents' : 'Database')
 
 /** signInWord is how members sign in to an MCP server, as its row and header say it. */
 export const signInWord = (auth: string | number | undefined) => (auth === 'none' ? 'No sign-in' : auth === 'token' ? 'Token' : 'OAuth')

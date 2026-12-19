@@ -556,6 +556,10 @@ func (r *connectors) ListApprovals(ctx context.Context, opts store.ApprovalListO
 			conds = append(conds, fmt.Sprintf("%s = $%d", f.col, len(args)))
 		}
 	}
+	if opts.DropSlugHas != "" {
+		args = append(args, opts.DropSlugHas)
+		conds = append(conds, fmt.Sprintf("strpos(drops.slug, $%d) > 0 AND drops.deleted_at IS NULL", len(args)))
+	}
 	switch {
 	case opts.Under != nil && opts.Under.Role:
 		args = append(args, store.GrantRole)

@@ -5,6 +5,7 @@ import { detailOf } from '../../api/client'
 import { useBulkConnectors, useDecideQuery, useQueryApprovals, useSources } from '../../api/connectors'
 import { BatchStopped, useMe } from '../../api/queries'
 import type { GrantRef, QueryApproval, QueryFilters, QueryStateName } from '../../api/types'
+import { useDebounced } from '../../hooks/useDebounced'
 import { relative } from '../../lib/expiry'
 import { bindingCell, bindingSentence, kindWord, plural, queryKey, refKey, rowKeys, runsWith, sortGrants } from '../../lib/connectors'
 import { grantKindUI } from '../../lib/extend'
@@ -61,11 +62,14 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
   const [notice, setNotice] = useState<{ text: string; alert?: boolean } | null>(null)
   const sourceName = fixed ?? params.get('source') ?? ''
   const source = sources.data?.find((s) => s.name === sourceName)
+  // The drop filter is sent once the typing pauses, so a slug being typed is one request and not
+  // one for each letter. The server matches any part of a slug.
+  const dropText = useDebounced((params.get('drop') ?? '').trim(), 250)
   const filters: QueryFilters = {
     state: (params.get('state') as QueryStateName | null) ?? undefined,
     source: source?.id,
     under: params.get('under') ?? undefined,
-    drop: params.get('drop') ?? undefined,
+    drop: dropText || undefined,
   }
   const ready = !sourceName || !!source
   const list = useQueryApprovals(filters, ready)
@@ -78,7 +82,9 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
   const [placed, setPlaced] = useState<{ data: unknown; filters: string; keys: string[]; seen: Record<string, QueryApproval> }>({ data: undefined, filters: '', keys: [], seen: {} })
   let now = placed
   // Adjusted while rendering when an answer or the filters change, as React advises for state derived from props.
-  if (placed.data !== list.data || placed.filters !== filterKey) {
+  // While new filters load, the list still holds the last filters' answer: the rows stay as they
+  // are until the new answer is in, or it would be taken for the new filters' own.
+  if (!list.isPlaceholderData && (placed.data !== list.data || placed.filters !== filterKey)) {
     const fresh = (list.data?.pages.flatMap((p) => p.items) ?? []).slice().sort(order)
     const seen = { ...placed.seen, ...Object.fromEntries(fresh.map((q) => [queryKey(q), q])) }
     const keys = placed.filters === filterKey ? [...placed.keys, ...fresh.map(queryKey).filter((k) => !placed.keys.includes(k))] : fresh.map(queryKey)
@@ -262,7 +268,8 @@ export default function QueriesTab({ fixed }: { fixed?: string }) {
                         <span className="flex items-center gap-2">
                           <KindTile kind={kind} />
                           <span className="min-w-0">
-                            <span className="block truncate font-mono text-label">{q.source.name}</span>
+                            {/* The built-in source has no name anyone chose: a query on it names the collection it reads. */}
+                            <span className="block truncate font-mono text-label">{q.docs ? q.docs.collection : q.source.name}</span>
                             <span className="block text-xs text-text-muted @max-[720px]:inline">{kindWord(kind)}</span>
                           </span>
                         </span>

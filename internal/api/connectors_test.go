@@ -243,6 +243,17 @@ func TestAdminQueries(t *testing.T) {
 	require.Equal(t, "q", row["name"])
 	require.Equal(t, "pending", row["state"])
 	require.Contains(t, row["sql"], "marketing.daily_signups")
+
+	// The drop filter takes part of a slug, in any case, and text no drop has lists nothing: the
+	// dashboard sends what the admin has typed so far.
+	for _, part := range []string{"dash", "as", "DA"} {
+		rr, out = f.do(t, call{method: "GET", path: "/api/v1/admin/queries?drop=" + part, user: "admin"})
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.Len(t, out["items"].([]any), 1, part)
+	}
+	rr, out = f.do(t, call{method: "GET", path: "/api/v1/admin/queries?drop=dail", user: "admin"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Empty(t, out["items"].([]any))
 	require.Equal(t, hash, row["hash"])
 	rr, _ = f.do(t, call{method: "GET", path: "/api/v1/admin/queries", user: "alice"})
 	require.Equal(t, http.StatusForbidden, rr.Code)

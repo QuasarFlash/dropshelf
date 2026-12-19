@@ -391,7 +391,11 @@ test('a query on a drop’s own documents shows what it reads, the listing’s s
   page()
   const table = await screen.findByRole('table', { name: 'Queries' })
   const row = within(table).getByRole('button', { name: 'totals' }).closest('tr') as HTMLElement
-  expect(within(row).getByText('This drop’s documents')).toBeInTheDocument()
+  // The source cell names the collection the query reads, over the kind of source, as a database's
+  // cell names the database over Database. The built-in source's own name is not shown.
+  expect(within(row).getByText('votes')).toBeInTheDocument()
+  expect(within(row).getByText('Documents')).toBeInTheDocument()
+  expect(within(row).queryByText('documents')).not.toBeInTheDocument()
   expect(within(row).getByText('Runs for whoever may open the drop')).toBeInTheDocument()
   expect(row).not.toHaveTextContent('Database')
 
@@ -432,7 +436,23 @@ test('the Queries tab filters to the built-in source by its name, which the sour
   expect(within(table).getByRole('button', { name: 'totals' })).toBeInTheDocument()
   expect(s.calls.filter((c) => c.url.startsWith('/api/v1/admin/queries')).at(-1)!.url).toBe('/api/v1/admin/queries?source=DOCS')
   const pick = screen.getByRole('combobox', { name: 'Source' })
-  expect(within(pick).getByRole('option', { name: 'Source: This drop’s documents' })).toHaveValue('documents')
+  expect(within(pick).getByRole('option', { name: 'Source: Documents' })).toHaveValue('documents')
   await user.selectOptions(pick, 'sales')
   await waitFor(() => expect(s.calls.filter((c) => c.url.startsWith('/api/v1/admin/queries')).at(-1)!.url).toBe('/api/v1/admin/queries?source=SRC1'))
+})
+
+test('the drop filter narrows the list by part of a slug, and text no drop has shows no failure', async () => {
+  connectorServer({ queries: [approved, blocked, approval()] })
+  page()
+  const table = await screen.findByRole('table', { name: 'Queries' })
+  const box = screen.getByRole('textbox', { name: 'Filter by drop' })
+  await userEvent.type(box, 'campaign')
+  await waitFor(() => expect(within(table).getAllByRole('row').slice(1)).toHaveLength(1))
+  expect(within(table).getByRole('button', { name: 'costs_raw' })).toBeInTheDocument()
+  expect(screen.getByText('1 query matches')).toBeInTheDocument()
+
+  await userEvent.clear(box)
+  await userEvent.type(box, 'dail')
+  await waitFor(() => expect(screen.getByText('0 queries match')).toBeInTheDocument())
+  expect(screen.queryByText('The queries could not be loaded.')).not.toBeInTheDocument()
 })

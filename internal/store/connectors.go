@@ -250,6 +250,9 @@ type ApprovalRow struct {
 // clock.
 type ApprovalListOptions struct {
 	SourceID, DropID, State string
+	// DropSlugHas, when set, keeps the queries of the drops out of the trash whose slug has this
+	// text in it, so a list can be narrowed while the slug is still being typed.
+	DropSlugHas string
 	// Under, when set, keeps the queries bound to the role, or to any of its grants.
 	Under  *BoundUnder
 	Limit  int

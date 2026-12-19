@@ -249,7 +249,7 @@ export interface paths {
         };
         /**
          * Queries of every drop
-         * @description Admin only. Every query of every drop, newest decision first, with its state, the SQL of the version that serves it, who deployed it, what it runs under and its last seven days. Filter by source (id), drop (slug), state and under.
+         * @description Admin only. Every query of every drop, newest decision first, with its state, the SQL of the version that serves it, who deployed it, what it runs under and its last seven days. Filter by source (id), drop (part of its slug), state and under.
          */
         get: operations["listQueryApprovals"];
         put?: never;
@@ -4168,7 +4168,7 @@ export interface operations {
             query?: {
                 /** @description A source id. */
                 source?: string;
-                /** @description A drop's slug. */
+                /** @description A drop's slug, or part of one: the queries of every drop whose slug has it. Text that no drop has lists nothing. */
                 drop?: string;
                 /** @description What queries run under: <kind>:<value> such as email:<address>, a kind that names nobody such as everyone, or role. */
                 under?: string;
