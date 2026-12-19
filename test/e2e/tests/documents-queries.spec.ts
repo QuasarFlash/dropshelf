@@ -181,5 +181,31 @@ test.describe.serial('a query on the drop’s own documents', () => {
     const dialog = admin.getByRole('dialog', { name: 'totals' })
     await expect(dialog.getByRole('region', { name: 'What totals reads' })).toHaveText('votes, grouped by place, count, ordered by place')
     await expect(dialog.getByRole('region', { name: 'Listed for agents' }).getByText(description)).toBeVisible()
+    // In the list, the source cell names the collection over the kind of source.
+    await admin.keyboard.press('Escape')
+    const row = table.getByRole('row').filter({ has: admin.getByRole('button', { name: 'totals', exact: true }) }).first()
+    await expect(row).toContainText('votes')
+    await expect(row).toContainText('Documents')
+  })
+
+  test('the owner sees the query under its collection, and opens it under Ask your drop', async ({ browser }) => {
+    const user = await signedIn(browser, 'user@example.com')
+    await user.goto(`${baseURL}/drops/${slug}#settings`)
+    const data = user.locator('[data-section="data"]')
+    // The drop reads no outside source, so nothing is connected.
+    await expect(data.getByRole('button', { name: /Ask your drop/ })).toContainText('1 listed for agents')
+    await expect(data.getByRole('button', { name: /Connected sources/ })).toHaveCount(0)
+
+    // Under Saved data the query sits with the collection it reads, marked Listed, and leads to its entry.
+    await data.getByRole('button', { name: /Saved data/ }).click()
+    const votes = data.getByRole('listitem', { name: 'votes', exact: true })
+    await votes.getByRole('button', { name: /totals.*Listed/ }).click()
+    const entry = data.getByRole('region', { name: 'votes', exact: true }).getByRole('button', { name: /totals/ })
+    await expect(entry).toHaveAttribute('aria-expanded', 'true')
+    const open = data.getByRole('region', { name: 'The query totals' })
+    await expect(open).toContainText('Listed for agents')
+    await expect(open).toContainText('votes, grouped by place, count, ordered by place')
+    await expect(open.locator('pre')).toContainText('collection: votes')
+    await expect(votes.getByRole('region')).toHaveCount(0)
   })
 })

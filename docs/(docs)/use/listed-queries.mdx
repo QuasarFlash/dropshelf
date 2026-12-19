@@ -238,19 +238,26 @@ answer that is never cut.
 To see a listed query's asks:
 
 1. Open the drop, and select the **Settings** tab in its panel.
-2. Under **Data**, open **Connected sources** and select the query.
+2. Under **Data**, open **Ask your drop**.
 
-The line under the query's entry counts the asks of the last seven days. It also counts the asks
-that stopped because the asker was not connected to the query's MCP server.
+The listed queries are grouped by where their data comes from. Each shows its asks of the last
+seven days.
 
-An admin can stop a single listing, with a reason, on **Admin > Connectors > Queries**. The same
-line then says so. The query still runs on the drop's page.
+To see the query itself, select it. The opened entry also counts the asks that stopped because the
+asker was not connected to the query's MCP server.
+
+A listed query is also marked **Listed** where its data is. A query on a database or an MCP server
+is under **Connected sources**. A query on the drop's own documents is under its collection in
+**Saved data**.
+
+An admin can stop a single listing, with a reason, on **Admin > Connectors > Queries**. The query's
+entry under **Ask your drop** then says so. The query still runs on the drop's page.
 
 ## Confirm it worked
 
-Open **Connected sources** again and select the query. The line under its entry starts with
-**Listed for agents**. Then ask your agent for the drop's listed queries: over MCP it calls
-`find_queries` with the drop's name, and the query is in the answer with its description.
+Open **Ask your drop** again. The query is in the list. Then ask your agent for the drop's
+listed queries: over MCP it calls `find_queries` with the drop's name, and the query is in the
+answer with its description.
 
 From a terminal, the CLI shows the same list and asks a query:
 

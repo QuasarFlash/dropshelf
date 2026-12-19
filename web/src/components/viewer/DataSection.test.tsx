@@ -146,41 +146,81 @@ test('saved data and uploaded assets each say their size against the limit, and 
   expect(await screen.findByRole('listitem', { name: 'pins' })).toBeInTheDocument()
 })
 
-test('a listed query tells its owner how often agents asked it, and when an admin stopped the listing', async () => {
+test('Ask your drop counts its listings while closed, and groups them under their sources with their asks', async () => {
   server([
     q({ runs7d: { ...runs, asks: 17, asksStopped: 0 }, listing: { name: 'daily_signups', description: 'Sign-ups per day.', note: '', denied: false } }),
-    q({ name: 'issues', source: 'tracker', tool: 'list_issues', runs7d: { ...runs, asks: 1, asksStopped: 4 }, listing: { name: 'issues', description: 'Open issues.', note: '', denied: false } }),
+    q({ name: 'issues', source: 'tracker', tool: 'list_issues', cache: '', runs7d: { ...runs, asks: 1, asksStopped: 4 }, listing: { name: 'issues', description: 'Open issues.', note: '', denied: false } }),
     q({ name: 'spend', runs7d: { ...runs, asks: 9, asksStopped: 0 }, listing: { name: 'spend', description: 'Spend per day.', note: '', denied: true, deniedReason: 'Not for agents yet.' } }),
+    q({ name: 'costs' }),
+  ])
+  renderApp(<DataSection drop={drop('sales-dashboard')} instance={on} />)
+  const row = await screen.findByRole('button', { name: /Ask your drop/ })
+  // One chip for the listings an admin stopped and one for those agents can ask, as Connected sources counts its states.
+  expect(row).toHaveTextContent('Ask your drop1 stopped by an admin2 listed for agents')
+  await userEvent.click(row)
+  const body = document.getElementById('data-listed')!
+  const sales = await within(body).findByRole('region', { name: 'sales' })
+  await vi.waitFor(() => expect(sales).toHaveTextContent(/^salesPostgres/))
+  expect(within(sales).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'))).toEqual(['daily_signups', 'spend'])
+  expect(within(sales).getByRole('button', { name: /daily_signups/ })).toHaveTextContent('daily_signups17 asks in 7 days')
+  // A stopped listing says so on its line, with the admin's reason under it.
+  expect(within(sales).getByRole('listitem', { name: 'spend' })).toHaveTextContent('spendStopped9 asks in 7 daysNot for agents yet.')
+  const tracker = within(body).getByRole('region', { name: 'tracker' })
+  expect(within(tracker).getByRole('button', { name: /issues/ })).toHaveTextContent('issues1 ask in 7 days')
+  // What is not listed is not here.
+  expect(within(body).queryByText('costs')).not.toBeInTheDocument()
+
+  // An entry opens to the query itself, one at a time: its status, what is known of it, and its block of the file.
+  await userEvent.click(within(sales).getByRole('button', { name: /daily_signups/ }))
+  const open = await within(sales).findByRole('region', { name: 'The query daily_signups' })
+  expect(open).toHaveTextContent('Listed for agents')
+  expect(open).toHaveTextContent('Runs in 7 days412, 3 failed')
+  expect(open).toHaveTextContent('Cache1h')
+  expect(open).toHaveTextContent(/Last run.+ago/)
+  expect(open).not.toHaveTextContent('Asks stopped')
+  await vi.waitFor(() => expect(open.querySelector('pre')?.textContent).toContain('SELECT day, count(*) AS signups'))
+  await userEvent.click(within(sales).getByRole('button', { name: /spend/ }))
+  expect(within(sales).queryByRole('region', { name: 'The query daily_signups' })).not.toBeInTheDocument()
+  const stopped = await within(sales).findByRole('region', { name: 'The query spend' })
+  expect(stopped).toHaveTextContent('Stopped by an adminReasonNot for agents yet.On the pageStill runs')
+  // The drop's owner reads it; only an admin changes it.
+  expect(within(body).queryByRole('button', { name: /listing/i })).not.toBeInTheDocument()
+  // Asks that found no connection to run on are counted, when there are any. A query with no cache time says nothing of one.
+  await userEvent.click(within(tracker).getByRole('button', { name: /issues/ }))
+  const issues = await within(tracker).findByRole('region', { name: 'The query issues' })
+  expect(issues).toHaveTextContent('Toollist_issues')
+  expect(issues).toHaveTextContent('Asks stopped4 with no connection')
+  expect(issues).not.toHaveTextContent('Cache')
+})
+
+test('where its data is, a listed query is a chip tagged Listed that leads to Ask your drop', async () => {
+  server([
+    q({ listing: { name: 'daily_signups', description: 'Sign-ups per day.', note: '', denied: false } }),
+    q({ name: 'spend', listing: { name: 'spend', description: 'Spend per day.', note: '', denied: true } }),
     q({ name: 'costs' }),
   ])
   renderApp(<DataSection drop={drop('sales-dashboard')} instance={on} />)
   await userEvent.click(await screen.findByRole('button', { name: /Connected sources/ }))
   const sales = await screen.findByRole('region', { name: 'sales' })
-  await userEvent.click(await within(sales).findByRole('button', { name: /daily_signups/ }))
-  expect(await within(sales).findByText('Listed for agents: 17 asks in 7 days.')).toBeInTheDocument()
-  await userEvent.click(within(sales).getByRole('button', { name: /spend/ }))
-  expect(await within(sales).findByText('An admin stopped this listing: Not for agents yet. The page still runs the query. 9 asks in 7 days.')).toBeInTheDocument()
-  // The drop's owner reads it; only an admin changes it.
-  expect(within(sales).queryByRole('button', { name: /listing/i })).not.toBeInTheDocument()
-  await userEvent.click(within(sales).getByRole('button', { name: /costs/ }))
-  expect(within(sales).queryByText(/Listed for agents|stopped this listing/)).not.toBeInTheDocument()
-  // Asks that found no connection to run on are counted beside the asks, when there are any.
-  const tracker = screen.getByRole('region', { name: 'tracker' })
-  await userEvent.click(within(tracker).getByRole('button', { name: /issues/ }))
-  expect(await within(tracker).findByText('Listed for agents: 1 ask in 7 days, 4 stopped with no connection.')).toBeInTheDocument()
+  expect(within(sales).getByRole('button', { name: /^daily_signups, Running, ?Listed$/ })).not.toHaveAttribute('aria-expanded')
+  expect(within(sales).getByRole('button', { name: /^spend, Running, ?Listing stopped$/ })).toBeInTheDocument()
+  // One that is not listed opens in place, with no word on a listing.
+  await userEvent.click(within(sales).getByRole('button', { name: 'costs, Running' }))
+  expect(await within(sales).findByRole('region', { name: 'The query costs' })).not.toHaveTextContent(/Listed for agents|stopped this listing/)
+
+  await userEvent.click(within(sales).getByRole('button', { name: /daily_signups/ }))
+  expect(within(sales).queryByRole('region', { name: 'The query daily_signups' })).not.toBeInTheDocument()
+  const list = await screen.findByRole('list', { name: 'Queries agents can ask on sales' })
+  const entry = within(list).getByRole('button', { name: /daily_signups/ })
+  expect(entry).toHaveAttribute('aria-expanded', 'true')
+  expect(entry).toHaveAttribute('data-ringed', 'true')
+  expect(await within(list).findByRole('region', { name: 'The query daily_signups' })).toBeInTheDocument()
 })
 
-test('a query on the drop’s own documents sits under This drop’s documents, with what it reads in words', async () => {
+test('with no Saved data to sit under, a query on the drop’s own documents is under This drop’s documents, with what it reads in words', async () => {
   server([
     q({}),
-    q({
-      name: 'totals',
-      source: 'documents',
-      boundTo: [],
-      docs: { collection: 'goals', where: [{ field: 'year', op: 'eq', value: '{{year}}' }], groupBy: 'track', count: true },
-      runs7d: { ...runs, asks: 5, asksStopped: 0 },
-      listing: { name: 'totals', description: 'Goals per track.', note: '', denied: false },
-    }),
+    q({ name: 'totals', source: 'documents', boundTo: [], docs: { collection: 'goals', where: [{ field: 'year', op: 'eq', value: '{{year}}' }], groupBy: 'track', count: true } }),
   ])
   renderApp(<DataSection drop={drop('sales-dashboard')} instance={on} />)
   await userEvent.click(await screen.findByRole('button', { name: /Connected sources/ }))
@@ -193,7 +233,80 @@ test('a query on the drop’s own documents sits under This drop’s documents, 
   await userEvent.click(chip)
   const shown = await within(docs).findByRole('region', { name: 'The query totals' })
   expect(within(shown).getByText('goals where year = {{year}}, grouped by track, count')).toBeInTheDocument()
-  expect(await within(docs).findByText('Listed for agents: 5 asks in 7 days.')).toBeInTheDocument()
   // The other source is as before.
   await vi.waitFor(() => expect(screen.getByRole('region', { name: 'sales' })).toHaveTextContent('salesDatabasePostgresRunning'))
+})
+
+// With the drop database on, a query on the drop's own saved data sits with that data, and what
+// agents may ask is gathered in a row of its own.
+const MB = 2 ** 20
+const withDB = { ...instance, platform: { connectors: { enabled: true }, db: { enabled: true, limits: { maxCollectionsPerDrop: 50, maxDocsPerDrop: 10000, maxDocsPerMemberPerDrop: 5000, maxDocBytes: 65536, maxBytesPerDrop: 50 * MB, maxImportBytes: 1 << 20, writesPerMinutePerMember: 300, maxSubscribersPerDrop: 500, maxSubscribersPerMember: 20 } }, assets: { enabled: false } } } as typeof instance
+const own = (over: Partial<DropQuery>): DropQuery => q({ name: 'seats_by_day', source: 'documents', boundTo: [], docs: { collection: 'guests', groupBy: 'date', count: true }, ...over })
+
+function serverWithDB(queries: DropQuery[]) {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input).replace(/^https?:\/\/[^/]+/, '')
+    if (url === '/api/v1/drops/sales-dashboard/queries') return new Response(JSON.stringify({ queries }))
+    if (url === '/api/v1/drops/sales-dashboard/db') return new Response(JSON.stringify({ docs: 12, bytes: 2048, collections: [{ name: 'guests', docs: 12, bytes: 2048, shared: false }] }))
+    if (url === '/api/v1/connectors') return new Response(JSON.stringify({ sources: [{ name: 'sales', kind: 'sql', driver: 'postgres', scope: {}, grants: [] }] }))
+    if (url === '/api/v1/drops/sales-dashboard/deploys/D1/files/_dropshelf/queries.yaml') return new Response(yaml)
+    return new Response('{}', { status: 404 })
+  }))
+}
+
+test('a query on the drop’s own saved data sits under its collection, and Connected sources holds outside sources only', async () => {
+  serverWithDB([q({}), own({}), own({ name: 'new_today', docs: { collection: 'arrivals', count: true } })])
+  renderApp(<DataSection drop={drop('sales-dashboard')} instance={withDB} />)
+  // One query runs on a source outside the drop, so one is counted there.
+  const src = await screen.findByRole('button', { name: /Connected sources/ })
+  await vi.waitFor(() => expect(src).toHaveTextContent('Connected sources1 running'))
+  await userEvent.click(src)
+  expect(await screen.findByRole('region', { name: 'sales' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'This drop’s documents' })).not.toBeInTheDocument()
+  expect(within(document.getElementById('data-src')!).queryByRole('button', { name: /seats_by_day/ })).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: /Saved data/ }))
+  const guests = await screen.findByRole('listitem', { name: 'guests' })
+  expect(guests).toHaveTextContent('12 records')
+  const chip = within(within(guests).getByRole('list', { name: 'Queries on guests' })).getByRole('button', { name: 'seats_by_day, Running' })
+  await userEvent.click(chip)
+  expect(within(await within(guests).findByRole('region', { name: 'The query seats_by_day' })).getByText('guests, grouped by date, count')).toBeInTheDocument()
+  // A collection only a query names is listed too, with nothing in it yet.
+  const arrivals = screen.getByRole('listitem', { name: 'arrivals' })
+  expect(arrivals).toHaveTextContent('No records yet')
+  expect(within(arrivals).getByRole('button', { name: 'new_today, Running' })).toBeInTheDocument()
+})
+
+test('Ask your drop gathers the listed queries of both, and a query on saved data is under its collection there', async () => {
+  serverWithDB([
+    q({ runs7d: { ...runs, asks: 41, asksStopped: 0 }, listing: { name: 'daily_signups', description: 'Sign-ups per day.', note: '', denied: false } }),
+    q({ name: 'costs' }),
+    own({ runs7d: { ...runs, asks: 1, asksStopped: 0 }, listing: { name: 'seats_by_day', description: 'Seats per day.', note: '', denied: false } }),
+    own({ name: 'names', docs: { collection: 'guests', fields: ['name'] } }),
+  ])
+  renderApp(<DataSection drop={drop('sales-dashboard')} instance={withDB} />)
+  const row = await screen.findByRole('button', { name: /Ask your drop/ })
+  expect(row).toHaveTextContent('Ask your drop2 listed for agents')
+  await userEvent.click(row)
+  const body = document.getElementById('data-listed')!
+  expect(within(within(body).getByRole('region', { name: 'sales' })).getByRole('button', { name: /daily_signups/ })).toHaveTextContent('daily_signups41 asks in 7 days')
+  const mine = within(body).getByRole('region', { name: 'guests' })
+  expect(mine).toHaveTextContent(/^guestsSaved data/)
+  expect(within(mine).getByRole('button', { name: /seats_by_day/ })).toHaveTextContent('seats_by_day1 ask in 7 days')
+
+  // Under its collection in Saved data the listed one is tagged and leads here; the other opens in place.
+  await userEvent.click(screen.getByRole('button', { name: /Saved data/ }))
+  const guests = await screen.findByRole('listitem', { name: 'guests' })
+  expect(within(guests).getByRole('button', { name: 'names, Running' })).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(within(guests).getByRole('button', { name: /^seats_by_day, Running, ?Listed$/ }))
+  expect(within(guests).queryByRole('region')).not.toBeInTheDocument()
+  const open = await within(document.getElementById('data-listed')!).findByRole('region', { name: 'The query seats_by_day' })
+  expect(open).toHaveTextContent('Readsguests, grouped by date, count')
+})
+
+test('no Ask your drop row when nothing is listed', async () => {
+  serverWithDB([q({}), own({})])
+  renderApp(<DataSection drop={drop('sales-dashboard')} instance={withDB} />)
+  await screen.findByRole('button', { name: /Connected sources/ })
+  expect(screen.queryByText('Ask your drop')).not.toBeInTheDocument()
 })

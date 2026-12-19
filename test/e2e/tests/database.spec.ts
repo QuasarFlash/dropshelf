@@ -124,9 +124,12 @@ test.describe.serial('the drop database', () => {
     const row = v.getByRole('listitem', { name: 'questions' })
     await row.getByRole('button', { name: 'Clear questions' }).click()
     await admin.getByRole('dialog', { name: 'Clear questions' }).getByRole('button', { name: 'Clear questions' }).click()
-    // An emptied collection leaves the list; the two ballots in upvotes are all that is left.
-    await expect(row).toHaveCount(0)
-    await expect(v.getByRole('list', { name: 'Collections' }).getByRole('listitem')).toHaveCount(1)
+    // The drop's queries read questions, so the emptied collection stays in the list with them,
+    // and with nothing to export or clear. The two ballots in upvotes are all that is saved.
+    await expect(row).toContainText('No records yet')
+    await expect(row.getByRole('button', { name: 'Clear questions' })).toHaveCount(0)
+    // The collections themselves: a collection's own queries are a list inside its item.
+    await expect(v.getByRole('list', { name: 'Collections' }).locator('> li')).toHaveCount(2)
     await expect(v.getByRole('listitem', { name: 'upvotes' })).toContainText('2 records')
     // The wipe resets the tab's stream, and sync re-lists after a random pause of up to ten seconds,
     // which is what keeps a wipe from being one simultaneous burst of lists. A ballot's vote on a
@@ -136,12 +139,14 @@ test.describe.serial('the drop database', () => {
     await user.bringToFront()
     await expect(user.getByRole('status')).toHaveText(sampleStats, { timeout: 25_000 })
 
-    // Clearing the last collection leaves nothing saved: the row says so and no longer opens.
+    // Clearing the last collection leaves nothing saved. No query reads upvotes, so it leaves the
+    // list, and the collection the queries read is all that is shown.
     await admin.bringToFront()
     await v.getByRole('listitem', { name: 'upvotes' }).getByRole('button', { name: 'Clear upvotes' }).click()
     await admin.getByRole('dialog', { name: 'Clear upvotes' }).getByRole('button', { name: 'Clear upvotes' }).click()
-    await expect(v.getByText('No data', { exact: true })).toBeVisible()
-    await expect(saved).toHaveCount(0)
+    await expect(v.getByRole('listitem', { name: 'upvotes' })).toHaveCount(0)
+    await expect(v.getByRole('list', { name: 'Collections' }).locator('> li')).toHaveCount(1)
+    await expect(row).toContainText('No records yet')
 
     await adminCtx.close()
     await userCtx.close()

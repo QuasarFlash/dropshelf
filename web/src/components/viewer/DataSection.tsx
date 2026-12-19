@@ -1,6 +1,6 @@
-import { ChevronRight, Database, Image, Plug } from 'lucide-react'
+import { Bot, ChevronRight, Database, Image, Plug } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { useDropQueries } from '../../api/connectors'
 import { useDropDB, useDropAssets } from '../../api/queries'
 import type { Drop, DropQuery, Instance } from '../../api/types'
@@ -10,10 +10,10 @@ import { assetKinds, bytesByKind } from '../drop/assetKinds'
 import { formatBinary, formatLimit } from '../../lib/format'
 import { cn } from '../ui/cn'
 import { Slot } from '../Slot'
-import QuerySources from './QuerySources'
+import QuerySources, { AskQueries } from './QuerySources'
 import { sectionHead, sectionTitle } from './box'
 
-type Kind = 'saved' | 'assets' | 'src'
+type Kind = 'saved' | 'assets' | 'src' | 'listed'
 
 // At this share of its limit a row's numbers turn amber: it needs attention soon.
 const NEAR = 0.8
@@ -24,7 +24,7 @@ const NEAR = 0.8
  * under them, and a chevron. It is collapsed by default and opens in place; the body mounts only
  * while open, so a closed row costs nothing past its numbers.
  */
-function Row({ kind, icon, title, value, meter, empty, open, onToggle, children }: { kind: Kind; icon: ReactNode; title: string; value: ReactNode; meter?: ReactNode; empty?: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+function Row({ kind, icon, title, value, meter, empty, ai, open, onToggle, children }: { kind: Kind; icon: ReactNode; title: string; value: ReactNode; meter?: ReactNode; empty?: string; ai?: boolean; open: boolean; onToggle: () => void; children: ReactNode }) {
   const id = `data-${kind}`
   // Nothing in it: one quiet word at the right, and nothing to open.
   if (empty) {
@@ -44,7 +44,8 @@ function Row({ kind, icon, title, value, meter, empty, open, onToggle, children 
   return (
     <div>
       <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle} className="grid w-full cursor-pointer grid-cols-[28px_minmax(0,1fr)_16px] items-center gap-2.5 p-3 text-left transition-colors duration-[120ms] hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus">
-        <span aria-hidden="true" className="grid size-7 place-items-center rounded-md bg-sunken text-text-muted shadow-[inset_0_0_0_1px_var(--line)] [&_svg]:size-[15px]">
+        {/* The tile of what agents use takes their colour, as the app's other agent surfaces do. */}
+        <span aria-hidden="true" className={cn('grid size-7 place-items-center rounded-md [&_svg]:size-[15px]', ai ? 'bg-ai-soft text-ai' : 'bg-sunken text-text-muted shadow-[inset_0_0_0_1px_var(--line)]')}>
           {icon}
         </span>
         <span className="grid min-w-0 gap-[7px]">
@@ -83,9 +84,9 @@ function Used({ used, max }: { used: number; max: number }) {
   )
 }
 
-/** StateCount is one of Connected sources' closed chips: a dot and a count, its meaning in words for a screen reader and on hover. */
-function StateCount({ n, tone, words }: { n: number; tone: 'danger' | 'warning' | 'success'; words: string }) {
-  const tones = { danger: 'bg-danger-soft text-danger', warning: 'bg-warning-soft text-warning', success: 'bg-success-soft text-success' }
+/** StateCount is one of the closed chips of Connected sources and Ask your drop: a dot and a count, its meaning in words for a screen reader and on hover. */
+function StateCount({ n, tone, words }: { n: number; tone: 'danger' | 'warning' | 'success' | 'ai'; words: string }) {
+  const tones = { danger: 'bg-danger-soft text-danger', warning: 'bg-warning-soft text-warning', success: 'bg-success-soft text-success', ai: 'bg-ai-soft text-ai' }
   return (
     <span title={`${n} ${words}`} className={cn("inline-flex h-5 items-center gap-[5px] rounded-sm px-[7px] font-sans text-[11px] font-medium before:size-1.5 before:shrink-0 before:rounded-full before:bg-current before:content-['']", tones[tone])}>
       {n}
@@ -108,14 +109,33 @@ function SourceCounts({ list }: { list: DropQuery[] }) {
   )
 }
 
+/** ListedCounts is Ask your drop's closed chips: how many queries agents can ask, and how many listings an admin stopped. */
+function ListedCounts({ list }: { list: DropQuery[] }) {
+  const stopped = list.filter((q) => q.listing?.denied).length
+  const offered = list.length - stopped
+  return (
+    <>
+      {stopped > 0 && <StateCount n={stopped} tone="danger" words="stopped by an admin" />}
+      {offered > 0 && <StateCount n={offered} tone="ai" words="listed for agents" />}
+    </>
+  )
+}
+
 /**
  * DataSection is Settings' Data (design explorations/data-section-explorations.html, the final
  * pick): one heading for everything the drop keeps or reads, and one smart row per kind that applies,
  * in one rounded group. Saved data, when the instance has the drop database on, says its size against
  * its limit; Uploaded assets, when uploaded assets are on, its storage against its limit split by
- * type; Connected sources, when connectors are on and the live version has queries, a chip per state
- * with its count. With none of them the section is absent. A notification opens it at #query-<name>,
- * which opens Connected sources and rings that query.
+ * type; Connected sources, when connectors are on and the live version has queries on sources
+ * outside the drop, a chip per state with its count; Ask your drop, when the live version lists a
+ * query, a chip for those agents can ask and one for those an admin stopped. With none of them the section is absent.
+ *
+ * A query sits where its data is: one on a database or an MCP server under Connected sources, one
+ * on the drop's own saved data under the collection it reads in Saved data. Ask your drop gathers
+ * the listed ones of both, since whether agents may ask a query is not a matter of where its data
+ * lives. A listed query opens there, and where its data is it is a chip tagged Listed that leads
+ * there. A notification opens the section at #query-<name>, which opens the row that query opens
+ * in and rings it.
  */
 export default function DataSection({ drop, instance, className = '' }: { drop: Drop; instance: Instance; className?: string }) {
   const location = useLocation()
@@ -127,13 +147,27 @@ export default function DataSection({ drop, instance, className = '' }: { drop: 
   const queries = useDropQueries(drop.slug, srcOn)
   const asked = /^#query-(.+)$/.exec(location.hash)?.[1]
   const wanted = asked ? safeDecode(asked) : undefined
+  const navigate = useNavigate()
   const [open, setOpen] = useState<Partial<Record<Kind, boolean>>>({})
-  const isOpen = (k: Kind) => open[k] ?? (k === 'src' && !!wanted)
-  const toggle = (k: Kind) => setOpen({ ...open, [k]: !isOpen(k) })
 
-  const srcList = queries.data ?? []
-  const showSrc = srcOn && (queries.isPending || queries.isError || srcList.length > 0)
-  if (!limits && !assetsOn && !showSrc) return null
+  const all = queries.data ?? []
+  // A query on the drop's own saved data goes with that data. Where the instance shows no Saved
+  // data to put it under, it stays with the other queries.
+  const ownList = limits ? all.filter((q) => !!q.docs) : []
+  const srcList = all.filter((q) => !ownList.includes(q))
+  const listed = all.filter((q) => !!q.listing)
+  // A listed query opens under Ask your drop, any other where its data is.
+  const rowOf = (name: string): Kind => (listed.some((q) => q.name === name) ? 'listed' : ownList.some((q) => q.name === name) ? 'saved' : 'src')
+  const isOpen = (k: Kind) => open[k] ?? (!!wanted && (queries.data ? rowOf(wanted) : 'src') === k)
+  const toggle = (k: Kind) => setOpen({ ...open, [k]: !isOpen(k) })
+  // A listed query's chip leads to its entry under Ask your drop, which opens, as a notification's does.
+  const show = (name: string) => {
+    setOpen({ ...open, [rowOf(name)]: true })
+    void navigate({ hash: `#query-${encodeURIComponent(name)}` }, { replace: true })
+  }
+  const wantedGone = !!wanted && !!queries.data && !all.some((q) => q.name === wanted)
+  const showSrc = srcOn && (queries.isPending || queries.isError || srcList.length > 0 || wantedGone)
+  if (!limits && !assetsOn && !showSrc && listed.length === 0) return null
 
   const loading = (q: { isPending: boolean; isError: boolean }) => (q.isPending ? 'Loading' : 'Could not be loaded')
 
@@ -166,8 +200,8 @@ export default function DataSection({ drop, instance, className = '' }: { drop: 
       <div className="overflow-hidden rounded-card shadow-[0_0_0_1px_var(--line)] [&>*+*]:shadow-[0_-1px_0_var(--line)]">
         {limits && (
           <Row kind="saved" icon={<Database />} title="Saved data" open={isOpen('saved')} onToggle={() => toggle('saved')}
-            value={savedValue} meter={savedMeter} empty={db.data && db.data.collections.length === 0 ? 'No data' : undefined}>
-            <DataCard drop={drop} />
+            value={savedValue} meter={savedMeter} empty={db.data && db.data.collections.length === 0 && ownList.length === 0 ? 'No data' : undefined}>
+            <DataCard drop={drop} queries={ownList} wanted={wanted} onListed={show} />
           </Row>
         )}
         {assetsOn && (
@@ -179,8 +213,14 @@ export default function DataSection({ drop, instance, className = '' }: { drop: 
         {showSrc && (
           <Row kind="src" icon={<Plug />} title="Connected sources" open={isOpen('src')} onToggle={() => toggle('src')}
             value={srcValue}>
-            <QuerySources drop={drop} queries={queries} wanted={wanted} />
+            <QuerySources drop={drop} queries={queries} list={srcList} wanted={wanted} wantedGone={wantedGone} onListed={show} />
             <Slot name="drop.data.sources" slug={drop.slug} />
+          </Row>
+        )}
+        {listed.length > 0 && (
+          <Row kind="listed" ai icon={<Bot />} title="Ask your drop" open={isOpen('listed')} onToggle={() => toggle('listed')}
+            value={<ListedCounts list={listed} />}>
+            <AskQueries key={wanted} drop={drop} list={listed} own={ownList} wanted={wanted} />
           </Row>
         )}
       </div>
