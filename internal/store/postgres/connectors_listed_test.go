@@ -347,3 +347,42 @@ func TestSearchListedCountsItsWordsAfterTheCommonOnes(t *testing.T) {
 	require.Empty(t, find(long), "the words past the limit are not searched by")
 	require.LessOrEqual(t, len(listedWords(long)), maxAskedWords)
 }
+
+// A row's drop and source are read after the row, so either can be gone by then: that row is left
+// out and the others are still answered.
+func TestListedLeavesOutWhatWentSinceItsRowWasRead(t *testing.T) {
+	f := newConnectorFixture(t, open)
+	ctx := context.Background()
+	trashed := f.newDrop(t, "old-board", "")
+	f.liveListings(t, f.drop, listing{name: "signups", description: "Signups per month."})
+	f.liveListings(t, trashed, listing{name: "leavers", description: "Leavers per month."})
+	rows, err := f.s.Connectors().ListedAll(ctx, T, 50, "", "")
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	kept, gone := rows[1], rows[0]
+	require.Equal(t, "signups", kept.Query.Name)
+
+	// What the first read found, as it stands once the drops and the source have changed.
+	require.NoError(t, f.s.Drops().SoftDelete(ctx, trashed.ID, store.ReasonDeleted, T))
+	noSource := kept
+	noSource.Query.SourceID = newID()
+	c, isRepo := f.s.Connectors().(*connectors)
+	require.True(t, isRepo)
+	got, err := c.withDropAndSource(ctx, []store.ListedQuery{gone, kept, kept, noSource}, []string{trashed.ID, newID(), f.drop.ID, f.drop.ID})
+	require.NoError(t, err, "a drop or a source that is gone fails nothing")
+	require.Len(t, got, 1, "a drop in the trash, a drop that is gone and a source that is gone are each left out")
+	require.Equal(t, "signups", got[0].Query.Name)
+	require.Equal(t, f.drop.ID, got[0].Drop.ID)
+	require.Equal(t, f.src.ID, got[0].Source.ID)
+}
+
+// A drop's title is searched as a description is. The description's reading is written out in the
+// migration and the title's in Go, so the two are held to the same words here.
+func TestListedTitleIsReadAsADescriptionIs(t *testing.T) {
+	sqlText, err := migrationFS.ReadFile("migrations/0002_listed_queries.sql")
+	require.NoError(t, err)
+	for _, reading := range []string{wordsAsWritten("description"), hyphensClosed("description")} {
+		require.Contains(t, string(sqlText), "setweight("+reading+", 'A')")
+	}
+	require.Equal(t, "("+wordsAsWritten(dropTitle)+" || "+hyphensClosed(dropTitle)+")", listedTitle)
+}

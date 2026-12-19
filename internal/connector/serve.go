@@ -3,6 +3,8 @@ package connector
 import (
 	"context"
 	"errors"
+	"net/url"
+	"time"
 
 	"github.com/dropshelf/dropshelf/internal/store"
 )
@@ -103,4 +105,93 @@ func SignsMembersIn(src *store.ConnectorSource) bool {
 	}
 	_, ok := k.(OwnAccessKind)
 	return ok
+}
+
+// ViewerOf is who a served query's viewer parameters are filled from: the member's own row, read
+// only when the query has such parameters and somebody is signed in. A cookie or a token names the
+// member and nothing else of them. users is where members are read by id.
+func ViewerOf(ctx context.Context, users interface {
+	Get(ctx context.Context, id string) (*store.User, error)
+}, q *store.DropQuery, userID, email string) (Viewer, error) {
+	viewer := Viewer{UserID: userID, Email: email}
+	if len(q.ViewerParams) == 0 || userID == "" {
+		return viewer, nil
+	}
+	u, err := users.Get(ctx, userID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return viewer, err
+	}
+	if u != nil {
+		viewer.Email, viewer.User = u.Email, u
+	}
+	return viewer, nil
+}
+
+// Args is the arguments a run of the query takes, from the request's values and the viewer. A
+// *ParamError is the caller's mistake; any other error is the query's or its source's.
+func (sq *ServedQuery) Args(values url.Values, viewer Viewer, now time.Time) ([]any, error) {
+	kind, err := KindOf(sq.Source)
+	if err != nil {
+		return nil, err
+	}
+	return kind.Args(sq.Query, sq.Source, values, viewer, now)
+}
+
+// CacheFor is how long an answer of the query is kept: the query's own time, else its source's
+// default, and never less than the source's least.
+func (sq *ServedQuery) CacheFor() time.Duration {
+	cacheFor := sq.Source.CacheDefault
+	if sq.Query.Cache != nil {
+		cacheFor = *sq.Query.Cache
+	}
+	return max(cacheFor, sq.Source.CacheMin)
+}
+
+// Failure is why a run did not answer, as far as whoever asked is told. Each caller words it for
+// its own reader; which failure an error is, is decided here once.
+type Failure int
+
+const (
+	// FailedOther is anything not named below: the caller logs it and says only that it failed.
+	FailedOther Failure = iota
+	FailedRateLimited
+	FailedBusy
+	FailedTimeout
+	FailedTooManyRows
+	FailedTooLarge
+	// FailedSource is the source's own refusal, a *SourceError.
+	FailedSource
+	FailedToolNotAllowed
+	FailedTool
+	FailedNotConnected
+	FailedNeedsReauth
+)
+
+// FailureOf reads a run's error. An error that is several of these is the first of them.
+func FailureOf(err error) Failure {
+	var limited *RateLimitError
+	var se *SourceError
+	switch {
+	case errors.As(err, &limited):
+		return FailedRateLimited
+	case errors.Is(err, ErrBusy):
+		return FailedBusy
+	case errors.Is(err, ErrTimeout):
+		return FailedTimeout
+	case errors.Is(err, ErrTooManyRows):
+		return FailedTooManyRows
+	case errors.Is(err, ErrTooLarge):
+		return FailedTooLarge
+	case errors.As(err, &se):
+		return FailedSource
+	case errors.Is(err, ErrToolNotAllowed):
+		return FailedToolNotAllowed
+	case errors.Is(err, ErrToolFailed):
+		return FailedTool
+	case errors.Is(err, ErrNotConnected):
+		return FailedNotConnected
+	case errors.Is(err, ErrNeedsReauth):
+		return FailedNeedsReauth
+	}
+	return FailedOther
 }

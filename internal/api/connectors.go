@@ -423,13 +423,9 @@ func (h *handlers) testConnectorSource(w http.ResponseWriter, r *http.Request) {
 	if !h.adminConnectors(w, r) {
 		return
 	}
-	src, err := h.Store.Connectors().GetSource(r.Context(), r.PathValue("id"))
+	src, err := admin.ManagedSource(r.Context(), h.Store.Connectors(), r.PathValue("id"))
 	if err != nil {
-		writeErr(w, r, err)
-		return
-	}
-	if connector.BuiltIn(src) {
-		h.connectorErr(w, r, admin.ErrBuiltIn)
+		h.connectorErr(w, r, err)
 		return
 	}
 	if src.Kind != sqlKind {
@@ -501,7 +497,8 @@ func (h *handlers) listConnectorMembers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	out := []SourceMemberRepr{}
-	if src.Kind == sqlKind || connector.BuiltIn(src) {
+	if !connector.SignsMembersIn(src) {
+		// A database, or the built-in source: nobody connects to it.
 		writeJSON(w, http.StatusOK, map[string]any{"members": out})
 		return
 	}
@@ -540,12 +537,8 @@ func (h *handlers) testConnectorFields(w http.ResponseWriter, r *http.Request) {
 	var cur *store.ConnectorSource
 	if id := r.URL.Query().Get("source"); id != "" {
 		var err error
-		if cur, err = h.Store.Connectors().GetSource(r.Context(), id); err != nil {
-			writeErr(w, r, err)
-			return
-		}
-		if connector.BuiltIn(cur) {
-			h.connectorErr(w, r, admin.ErrBuiltIn)
+		if cur, err = admin.ManagedSource(r.Context(), h.Store.Connectors(), id); err != nil {
+			h.connectorErr(w, r, err)
 			return
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -186,4 +187,38 @@ func TestServedRefusesBeforeItResolves(t *testing.T) {
 	require.ErrorIs(t, err, down, "a page serves a query that is not listed")
 	_, err = connector.Served(ctx, e.st, in("barred"))
 	require.ErrorIs(t, err, down, "and one whose listing was denied")
+}
+
+// A page and an ask word a failed run for their own readers, and both read which failure it is
+// here: an error that is two of them is the first, whoever asks.
+func TestFailureOf(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want connector.Failure
+	}{
+		{&connector.RateLimitError{RetryAfter: time.Second}, connector.FailedRateLimited},
+		{fmt.Errorf("slot: %w", connector.ErrBusy), connector.FailedBusy},
+		{connector.ErrTimeout, connector.FailedTimeout},
+		{connector.ErrTooManyRows, connector.FailedTooManyRows},
+		{connector.ErrTooLarge, connector.FailedTooLarge},
+		{&connector.SourceError{Msg: "relation does not exist"}, connector.FailedSource},
+		{fmt.Errorf("%w: it writes", connector.ErrToolNotAllowed), connector.FailedToolNotAllowed},
+		{fmt.Errorf("%w: no", connector.ErrToolFailed), connector.FailedTool},
+		{connector.ErrNotConnected, connector.FailedNotConnected},
+		{connector.ErrNeedsReauth, connector.FailedNeedsReauth},
+		{errors.Join(connector.ErrNeedsReauth, connector.ErrTimeout), connector.FailedTimeout},
+		{errors.New("anything else"), connector.FailedOther},
+	} {
+		require.Equal(t, tc.want, connector.FailureOf(tc.err), "%v", tc.err)
+	}
+}
+
+// An answer is kept for the query's own time, else its source's default, and never for less than
+// the source's least.
+func TestServedQueryCacheFor(t *testing.T) {
+	src := &store.ConnectorSource{CacheDefault: 15 * time.Minute, CacheMin: time.Minute}
+	short, long := 10*time.Second, time.Hour
+	require.Equal(t, 15*time.Minute, (&connector.ServedQuery{Source: src, Query: &store.DropQuery{}}).CacheFor())
+	require.Equal(t, time.Hour, (&connector.ServedQuery{Source: src, Query: &store.DropQuery{Cache: &long}}).CacheFor())
+	require.Equal(t, time.Minute, (&connector.ServedQuery{Source: src, Query: &store.DropQuery{Cache: &short}}).CacheFor())
 }

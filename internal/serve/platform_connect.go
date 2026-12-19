@@ -84,25 +84,14 @@ func (p *Platform) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kind, err := connector.KindOf(src)
-	if err != nil {
-		p.connectFailure(w, r, manager, err)
-		return
-	}
 	// Viewer parameters come from the member's row: a visitor's cookie names the member and nothing
 	// else of them.
-	viewer := connector.Viewer{UserID: pr.principal.UserID, Email: pr.principal.Email}
-	if len(q.ViewerParams) > 0 && pr.principal.UserID != "" {
-		u, err := p.Users.Get(ctx, pr.principal.UserID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			p.storeFailure(w, r, err)
-			return
-		}
-		if u != nil {
-			viewer.Email, viewer.User = u.Email, u
-		}
+	viewer, err := connector.ViewerOf(ctx, p.Users, q, pr.principal.UserID, pr.principal.Email)
+	if err != nil {
+		p.storeFailure(w, r, err)
+		return
 	}
-	args, err := kind.Args(q, src, r.URL.Query(), viewer, p.Now())
+	args, err := sq.Args(r.URL.Query(), viewer, p.Now())
 	var pe *connector.ParamError
 	if errors.As(err, &pe) {
 		WriteProblemCode(w, r, http.StatusBadRequest, "bad_parameter", "Bad parameter", pe.Error())
@@ -112,14 +101,8 @@ func (p *Platform) connect(w http.ResponseWriter, r *http.Request) {
 		p.connectFailure(w, r, manager, err)
 		return
 	}
-
-	cacheFor := src.CacheDefault
-	if q.Cache != nil {
-		cacheFor = *q.Cache
-	}
-	cacheFor = max(cacheFor, src.CacheMin)
 	ans, err := run.Run(ctx, connector.RunRequest{Source: src, Query: q, DropID: pr.drop.ID, Args: args, ViewerID: pr.principal.UserID,
-		CacheFor: cacheFor, Manager: manager, Info: connector.RunInfo{DropSlug: pr.drop.Slug, Query: name}, As: ra.Member})
+		CacheFor: sq.CacheFor(), Manager: manager, Info: connector.RunInfo{DropSlug: pr.drop.Slug, Query: name}, As: ra.Member})
 	if err != nil {
 		p.runFailure(w, r, manager, own, pr.principal.UserID != "", name, src, err)
 		return
@@ -139,28 +122,31 @@ func (p *Platform) connect(w http.ResponseWriter, r *http.Request) {
 func (p *Platform) runFailure(w http.ResponseWriter, r *http.Request, manager, own, signedIn bool, name string, src *store.ConnectorSource, err error) {
 	var limited *connector.RateLimitError
 	var se *connector.SourceError
+	_, _ = errors.As(err, &limited), errors.As(err, &se)
+	f := connector.FailureOf(err)
+	gone := f == connector.FailedNotConnected || f == connector.FailedNeedsReauth
 	switch {
-	case errors.As(err, &limited):
+	case f == connector.FailedRateLimited:
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
 		WriteProblemCode(w, r, http.StatusTooManyRequests, "rate_limited", "Too many queries", "This drop ran more queries than it may in a minute. Try again shortly.")
-	case errors.Is(err, connector.ErrBusy):
+	case f == connector.FailedBusy:
 		w.Header().Set("Retry-After", strconv.Itoa(int(connector.BusyRetryAfter.Seconds())))
 		WriteProblemCode(w, r, http.StatusServiceUnavailable, "busy", "Source busy", fmt.Sprintf("Source %s is answering as many queries as it may. Try again shortly.", src.Name))
-	case errors.Is(err, connector.ErrTimeout):
+	case f == connector.FailedTimeout:
 		WriteProblemCode(w, r, http.StatusGatewayTimeout, "timeout", "Query timed out", fmt.Sprintf("Query %s ran longer than source %s allows (%s).", name, src.Name, src.Timeout))
-	case errors.Is(err, connector.ErrTooManyRows):
+	case f == connector.FailedTooManyRows:
 		WriteProblemCode(w, r, http.StatusUnprocessableEntity, "too_large", "Too many rows",
 			fmt.Sprintf("Query %s returned more than %d rows; aggregate it or add a LIMIT.", name, src.MaxRows))
-	case errors.Is(err, connector.ErrTooLarge):
+	case f == connector.FailedTooLarge:
 		WriteProblemCode(w, r, http.StatusUnprocessableEntity, "too_large", "Answer too large",
 			fmt.Sprintf("Query %s's answer is larger than %d bytes; ask for less.", name, src.MaxBytes))
-	case errors.As(err, &se):
+	case f == connector.FailedSource:
 		detail := fmt.Sprintf("Source %s could not answer query %s.", src.Name, name)
 		if manager {
 			detail += " The database said: " + se.Msg
 		}
 		WriteProblemCode(w, r, http.StatusBadGateway, "source_failed", "Source failed", detail)
-	case errors.Is(err, connector.ErrToolNotAllowed):
+	case f == connector.FailedToolNotAllowed:
 		// The source does not let a drop call this tool: it is not on its list, or it does not say
 		// that it only reads. Which, is the drop's managers' to see.
 		detail := fmt.Sprintf("Query %s is blocked: source %s does not allow the tool it calls.", name, src.Name)
@@ -168,27 +154,27 @@ func (p *Platform) runFailure(w http.ResponseWriter, r *http.Request, manager, o
 			detail += " " + strings.TrimPrefix(err.Error(), connector.ErrToolNotAllowed.Error()+": ") + "."
 		}
 		WriteProblemCode(w, r, http.StatusForbidden, "blocked", "Query blocked", detail)
-	case errors.Is(err, connector.ErrToolFailed):
+	case f == connector.FailedTool:
 		// The tool's own words can name what it reads, so they are the drop's managers' to see.
 		detail := fmt.Sprintf("The tool behind query %s on source %s reported an error.", name, src.Name)
 		if manager {
 			detail += " It said: " + strings.TrimPrefix(err.Error(), connector.ErrToolFailed.Error()+": ")
 		}
 		WriteProblemCode(w, r, http.StatusBadGateway, "tool_error", "Tool failed", detail)
-	case own && !signedIn && errors.Is(err, connector.ErrNotConnected):
+	case own && !signedIn && f == connector.FailedNotConnected:
 		WriteProblemCode(w, r, http.StatusForbidden, "connect_required", "Not signed in",
 			fmt.Sprintf("Query %s runs with each visitor's own access to source %s. Sign in to dropshelf and connect to it to load this drop's data.", name, src.Name))
-	case own && errors.Is(err, connector.ErrNotConnected):
+	case own && f == connector.FailedNotConnected:
 		WriteProblemCode(w, r, http.StatusForbidden, "connect_required", "Not connected",
 			fmt.Sprintf("This drop loads its data with your own access, and you are not connected to source %s. Connect from the toolbar's Data item.", src.Name))
-	case own && errors.Is(err, connector.ErrNeedsReauth):
+	case own && f == connector.FailedNeedsReauth:
 		WriteProblemCode(w, r, http.StatusForbidden, "reconnect_required", "Sign in again",
 			fmt.Sprintf("Source %s no longer accepts your sign-in. Sign in again from the toolbar's Data item.", src.Name))
-	case connector.SourceNeedsNoSignIn(src) && (errors.Is(err, connector.ErrNotConnected) || errors.Is(err, connector.ErrNeedsReauth)):
+	case gone && connector.SourceNeedsNoSignIn(src):
 		// The source is set up as one that asks nobody to sign in, and the server asked anyway.
 		WriteProblemCode(w, r, http.StatusBadGateway, "source_failed", "Source failed",
 			fmt.Sprintf("Source %s asked for a sign-in, and it is set up as a server that asks for none. An admin changes how members sign in to it.", src.Name))
-	case errors.Is(err, connector.ErrNotConnected), errors.Is(err, connector.ErrNeedsReauth):
+	case gone:
 		// The member whose connection a resolver chose has no working one just now.
 		WriteProblemCode(w, r, http.StatusForbidden, "blocked", "Query blocked",
 			fmt.Sprintf("Query %s is blocked: the access it runs with on source %s needs signing in again.", name, src.Name))

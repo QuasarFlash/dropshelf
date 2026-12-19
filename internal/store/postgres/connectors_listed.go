@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -23,12 +24,23 @@ const listedFrom = `FROM drop_queries q
 	WHERE q.listed AND drops.deleted_at IS NULL AND (drops.expires_at IS NULL OR drops.expires_at > $1)
 		AND NOT EXISTS (SELECT 1 FROM listing_denials n WHERE n.drop_id = drops.id AND n.name = q.name)`
 
-// listedTitle is the words of a drop's title, as listing_tsv keeps a description's: as written,
-// which parts a hyphenated word, and its hyphenated words alone with their hyphens closed.
-const listedTitle = `(to_tsvector('english', COALESCE(drops.name, '')) || to_tsvector('english', regexp_replace(regexp_replace(COALESCE(drops.name, ''), '(^|\s)[^\s-]+(?=\s|$)', ' ', 'g'), '(\w)-(\w)', '\1\2', 'g')))`
+// wordsAsWritten and hyphensClosed are the two readings listing_tsv keeps of a description, for
+// text, an expression: its words as written, which parts a hyphenated word, and its hyphenated
+// words alone with their hyphens closed. The migration that makes listing_tsv spells the same two
+// out for description, which a test holds.
+func wordsAsWritten(text string) string { return `to_tsvector('english', ` + text + `)` }
+
+func hyphensClosed(text string) string {
+	return `to_tsvector('english', regexp_replace(regexp_replace(` + text + `, '(^|\s)[^\s-]+(?=\s|$)', ' ', 'g'), '(\w)-(\w)', '\1\2', 'g'))`
+}
+
+const dropTitle = `COALESCE(drops.name, '')`
+
+// listedTitle is the words of a drop's title, read as listing_tsv reads a description.
+var listedTitle = `(` + wordsAsWritten(dropTitle) + ` || ` + hyphensClosed(dropTitle) + `)`
 
 // A match in the description or the name counts twice a match in the drop's title.
-const listedRank = `(ts_rank(q.listing_tsv, (SELECT anyword FROM ask)) * 2 + ts_rank(` + listedTitle + `, (SELECT anyword FROM ask)))`
+var listedRank = `(ts_rank(q.listing_tsv, (SELECT anyword FROM ask)) * 2 + ts_rank(` + listedTitle + `, (SELECT anyword FROM ask)))`
 
 // The most words of a question that are searched by.
 const maxListedWords = 16
@@ -131,23 +143,44 @@ func (r *connectors) listed(ctx context.Context, stmt string, args ...any) ([]st
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
+	return r.withDropAndSource(ctx, out, dropIDs)
+}
+
+// withDropAndSource gives each row its drop, dropIDs[i] for rows[i], and its source. They are read
+// after the rows, so either may have gone since: a row whose drop or source is no longer there, or
+// whose drop went to the trash, is left out, as the next read of the rows would leave it out.
+func (r *connectors) withDropAndSource(ctx context.Context, rows []store.ListedQuery, dropIDs []string) ([]store.ListedQuery, error) {
+	// nil marks one that was looked for and is gone, so it is read once too.
 	drops, sources := map[string]*store.Drop{}, map[string]*store.ConnectorSource{}
-	for i := range out {
+	out := make([]store.ListedQuery, 0, len(rows))
+	for i := range rows {
 		d, ok := drops[dropIDs[i]]
 		if !ok {
-			if d, err = r.db.Drops().Get(ctx, dropIDs[i]); err != nil {
+			var err error
+			if d, err = r.db.Drops().Get(ctx, dropIDs[i]); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return nil, err
+			}
+			if err != nil || d.DeletedAt != nil {
+				d = nil
 			}
 			drops[dropIDs[i]] = d
 		}
-		s, ok := sources[out[i].Query.SourceID]
+		s, ok := sources[rows[i].Query.SourceID]
 		if !ok {
-			if s, err = r.GetSource(ctx, out[i].Query.SourceID); err != nil {
+			var err error
+			if s, err = r.GetSource(ctx, rows[i].Query.SourceID); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return nil, err
 			}
-			sources[out[i].Query.SourceID] = s
+			if err != nil {
+				s = nil
+			}
+			sources[rows[i].Query.SourceID] = s
 		}
-		out[i].Drop, out[i].Source = *d, *s
+		if d == nil || s == nil {
+			continue
+		}
+		rows[i].Drop, rows[i].Source = *d, *s
+		out = append(out, rows[i])
 	}
 	return out, nil
 }

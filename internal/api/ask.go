@@ -151,24 +151,13 @@ func (h *handlers) askListedQuery(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	kind, err := connector.KindOf(src)
+	// Viewer parameters are the caller's own, from their row, whatever the request passes.
+	viewer, err := connector.ViewerOf(ctx, h.Store.Users(), q, p.UserID, p.Email)
 	if err != nil {
-		h.askFailure(w, r, sq, name, err)
+		writeErr(w, r, err)
 		return
 	}
-	// Viewer parameters are the caller's own, from their row, whatever the request passes.
-	viewer := connector.Viewer{UserID: p.UserID, Email: p.Email}
-	if len(q.ViewerParams) > 0 {
-		u, err := h.Store.Users().Get(ctx, p.UserID)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			writeErr(w, r, err)
-			return
-		}
-		if u != nil {
-			viewer.Email, viewer.User = u.Email, u
-		}
-	}
-	args, err := kind.Args(q, src, values, viewer, now)
+	args, err := sq.Args(values, viewer, now)
 	var pe *connector.ParamError
 	if errors.As(err, &pe) {
 		problemCode(w, r, http.StatusBadRequest, "bad_parameter", "Bad parameter", pe.Error())
@@ -178,15 +167,11 @@ func (h *handlers) askListedQuery(w http.ResponseWriter, r *http.Request) {
 		h.askFailure(w, r, sq, name, err)
 		return
 	}
-	run.Args = args
-	run.CacheFor = src.CacheDefault
-	if q.Cache != nil {
-		run.CacheFor = *q.Cache
-	}
-	run.CacheFor = max(run.CacheFor, src.CacheMin)
+	run.Args, run.CacheFor = args, sq.CacheFor()
 	ans, err := h.Admin.Connectors.Run(ctx, run)
 	if err != nil {
-		stopped = errors.Is(err, connector.ErrNotConnected) || errors.Is(err, connector.ErrNeedsReauth)
+		f := connector.FailureOf(err)
+		stopped = f == connector.FailedNotConnected || f == connector.FailedNeedsReauth
 		h.askFailure(w, r, sq, name, err)
 		return
 	}
@@ -274,26 +259,27 @@ func (h *handlers) askFailure(w http.ResponseWriter, r *http.Request, sq *connec
 	src := sq.Source
 	where := h.PublicOrigin + "/connections"
 	var limited *connector.RateLimitError
-	var se *connector.SourceError
-	notConnected, needsReauth := errors.Is(err, connector.ErrNotConnected), errors.Is(err, connector.ErrNeedsReauth)
+	_ = errors.As(err, &limited)
+	f := connector.FailureOf(err)
+	notConnected, needsReauth := f == connector.FailedNotConnected, f == connector.FailedNeedsReauth
 	switch {
-	case errors.As(err, &limited):
+	case f == connector.FailedRateLimited:
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(limited.RetryAfter.Seconds()))))
 		problemCode(w, r, http.StatusTooManyRequests, "rate_limited", "Too many queries", "This drop ran more queries than it may in a minute. Try again shortly.")
-	case errors.Is(err, connector.ErrBusy):
+	case f == connector.FailedBusy:
 		w.Header().Set("Retry-After", strconv.Itoa(int(connector.BusyRetryAfter.Seconds())))
 		problemCode(w, r, http.StatusServiceUnavailable, "busy", "Source busy", fmt.Sprintf("Source %s is answering as many queries as it may. Try again shortly.", src.Name))
-	case errors.Is(err, connector.ErrTimeout):
+	case f == connector.FailedTimeout:
 		problemCode(w, r, http.StatusGatewayTimeout, "timeout", "Query timed out", fmt.Sprintf("Query %s ran longer than source %s allows (%s).", name, src.Name, src.Timeout))
-	case errors.Is(err, connector.ErrTooManyRows), errors.Is(err, connector.ErrTooLarge):
+	case f == connector.FailedTooManyRows, f == connector.FailedTooLarge:
 		problemCode(w, r, http.StatusUnprocessableEntity, "too_large", "Answer too large",
 			fmt.Sprintf("Query %s's answer is larger than source %s allows. Ask with narrower inputs.", name, src.Name))
-	case errors.As(err, &se):
+	case f == connector.FailedSource:
 		problemCode(w, r, http.StatusBadGateway, "source_failed", "Source failed", fmt.Sprintf("Source %s could not answer query %s.", src.Name, name))
-	case errors.Is(err, connector.ErrToolNotAllowed):
+	case f == connector.FailedToolNotAllowed:
 		problemCode(w, r, http.StatusForbidden, "blocked", "Query blocked",
 			fmt.Sprintf("Query %s cannot be asked: source %s does not allow the tool it calls, or the tool does not say that it only reads.", name, src.Name))
-	case errors.Is(err, connector.ErrToolFailed):
+	case f == connector.FailedTool:
 		problemCode(w, r, http.StatusBadGateway, "tool_error", "Tool failed", fmt.Sprintf("The tool behind query %s on source %s reported an error.", name, src.Name))
 	case sq.Own && notConnected:
 		WriteProblemWith(w, r, http.StatusConflict, "Not connected",
@@ -303,7 +289,7 @@ func (h *handlers) askFailure(w http.ResponseWriter, r *http.Request, sq *connec
 		WriteProblemWith(w, r, http.StatusConflict, "Sign in again",
 			fmt.Sprintf("Source %s no longer accepts your sign-in. Sign in again at %s, then ask again.", src.Name, where),
 			map[string]any{"code": "reconnect_required", "connectUrl": where})
-	case connector.SourceNeedsNoSignIn(src) && (notConnected || needsReauth):
+	case (notConnected || needsReauth) && connector.SourceNeedsNoSignIn(src):
 		problemCode(w, r, http.StatusBadGateway, "source_failed", "Source failed",
 			fmt.Sprintf("Source %s asked for a sign-in, and it is set up as a server that asks for none. An admin changes how members sign in to it.", src.Name))
 	case notConnected, needsReauth:

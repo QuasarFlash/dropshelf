@@ -461,12 +461,9 @@ func (s *Service) UpdateSource(ctx context.Context, a Actor, id string, in Sourc
 	if err := s.needConnectors(); err != nil {
 		return nil, nil, err
 	}
-	stored, err := s.Store.Connectors().GetSource(ctx, id)
+	stored, err := managedSource(ctx, s.Store.Connectors(), id)
 	if err != nil {
 		return nil, nil, err
-	}
-	if connector.BuiltIn(stored) {
-		return nil, nil, ErrBuiltIn
 	}
 	// Read outside the transaction: checking added tools asks the server what they are.
 	if err := s.checkMCPInput(ctx, a, stored, in); err != nil {
@@ -646,6 +643,24 @@ var ErrNoCatalog = errors.New("admin: this source has tools, read with your own 
 // and nobody sets up.
 var ErrBuiltIn = fmt.Errorf("%w: the source is built in", store.ErrConflict)
 
+// ManagedSource is the source an admin set up, by id. The one the instance makes is ErrBuiltIn:
+// every path that changes, tests, deletes or reads the tables of a source starts here, so none of
+// them reaches it.
+func ManagedSource(ctx context.Context, repo store.ConnectorRepo, id string) (*store.ConnectorSource, error) {
+	return managedSource(ctx, repo, id)
+}
+
+func managedSource(ctx context.Context, repo store.ConnectorRepo, id string) (*store.ConnectorSource, error) {
+	src, err := repo.GetSource(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if connector.BuiltIn(src) {
+		return nil, ErrBuiltIn
+	}
+	return src, nil
+}
+
 var ErrGrantsChanged = fmt.Errorf("%w: the source's grants changed since they were read", store.ErrConflict)
 
 // Impact is what a re-check did, or a dry run would do: queries blocked, restored and blocked as not
@@ -664,12 +679,9 @@ func (s *Service) GrantsImpact(ctx context.Context, id string, grants []store.So
 	if err := s.needConnectors(); err != nil {
 		return Impact{}, err
 	}
-	cur, err := s.Store.Connectors().GetSource(ctx, id)
+	cur, err := managedSource(ctx, s.Store.Connectors(), id)
 	if err != nil {
 		return Impact{}, err
-	}
-	if connector.BuiltIn(cur) {
-		return Impact{}, ErrBuiltIn
 	}
 	if cur.Kind != kindSQL {
 		return Impact{}, inputErr("An MCP source takes no grants: the server decides what each member may see.")
@@ -1139,12 +1151,9 @@ func (s *Service) DeleteSource(ctx context.Context, a Actor, id string) error {
 	}
 	var name string
 	err := s.Store.Tx(ctx, func(tx store.Store) error {
-		src, err := tx.Connectors().GetSource(ctx, id)
+		src, err := managedSource(ctx, tx.Connectors(), id)
 		if err != nil {
 			return err
-		}
-		if connector.BuiltIn(src) {
-			return ErrBuiltIn
 		}
 		name = src.Name
 		return tx.Connectors().DeleteSource(ctx, id)
@@ -1203,12 +1212,9 @@ func (s *Service) TestSource(ctx context.Context, id string) (TestResult, error)
 	if err := s.needConnectors(); err != nil {
 		return TestResult{}, err
 	}
-	src, err := s.Store.Connectors().GetSource(ctx, id)
+	src, err := managedSource(ctx, s.Store.Connectors(), id)
 	if err != nil {
 		return TestResult{}, err
-	}
-	if connector.BuiltIn(src) {
-		return TestResult{}, ErrBuiltIn
 	}
 	if src.Kind != kindSQL {
 		return TestResult{}, ErrNoCatalog
@@ -1234,12 +1240,9 @@ func (s *Service) TestTyped(ctx context.Context, id string, in SourceInput) (Tes
 	}
 	src := &store.ConnectorSource{}
 	if id != "" {
-		cur, err := s.Store.Connectors().GetSource(ctx, id)
+		cur, err := managedSource(ctx, s.Store.Connectors(), id)
 		if err != nil {
 			return TestResult{}, err
-		}
-		if connector.BuiltIn(cur) {
-			return TestResult{}, ErrBuiltIn
 		}
 		src = cur
 		if in.Name == "" {
@@ -1291,12 +1294,9 @@ func (s *Service) SourceCatalog(ctx context.Context, id string, scope *connector
 	if err := s.needConnectors(); err != nil {
 		return connector.Catalog{}, err
 	}
-	src, err := s.Store.Connectors().GetSource(ctx, id)
+	src, err := managedSource(ctx, s.Store.Connectors(), id)
 	if err != nil {
 		return connector.Catalog{}, err
-	}
-	if connector.BuiltIn(src) {
-		return connector.Catalog{}, ErrBuiltIn
 	}
 	if src.Kind != kindSQL {
 		return connector.Catalog{}, ErrNoCatalog

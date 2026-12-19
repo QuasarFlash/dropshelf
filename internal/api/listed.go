@@ -163,6 +163,14 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 		opens[k] = ok
 		return ok, nil
 	}
+	// offered is whether a row goes into the answer: of its drop's live version, askable by
+	// somebody, and of a drop the caller may open. The drop is asked last, since it may need a read.
+	offered := func(m *store.ListedQuery) (bool, error) {
+		if !live(m) || !askable(m) {
+			return false, nil
+		}
+		return mayOpen(&m.Drop)
+	}
 
 	var kept []store.ListedQuery
 	nextCursor := ""
@@ -177,12 +185,12 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			for i := range rows {
-				ok, err := mayOpen(&rows[i].Drop)
+				ok, err := offered(&rows[i])
 				if err != nil {
 					writeErr(w, r, err)
 					return
 				}
-				if !ok || !live(&rows[i]) || !askable(&rows[i]) {
+				if !ok {
 					continue
 				}
 				if len(kept) == maxListedAll {
@@ -223,12 +231,12 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 				for i := range rows {
 					// The drop beside each row is the one its query was read with, which may no
 					// longer be the drop that was opened above.
-					ok, err := mayOpen(&rows[i].Drop)
+					ok, err := offered(&rows[i])
 					if err != nil {
 						writeErr(w, r, err)
 						return
 					}
-					if ok && live(&rows[i]) && askable(&rows[i]) {
+					if ok {
 						kept = append(kept, rows[i])
 					}
 				}
@@ -268,10 +276,10 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 				if slug != "" && row.Drop.Slug != slug {
 					continue
 				}
-				if perDrop[row.Drop.ID] >= maxListedPerDrop || !live(&row) || !askable(&row) {
+				if perDrop[row.Drop.ID] >= maxListedPerDrop {
 					continue
 				}
-				ok, err := mayOpen(&row.Drop)
+				ok, err := offered(&row)
 				if err != nil {
 					writeErr(w, r, err)
 					return
