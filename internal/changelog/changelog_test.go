@@ -50,7 +50,7 @@ func TestRepositoryFilesAreSound(t *testing.T) {
 	}
 	for _, r := range releases {
 		_, first, _ := Find(releases, r.Tag())
-		if notes := Notes(r, first); strings.Contains(notes, emDash) {
+		if notes := Notes(r, first, Credits{}); strings.Contains(notes, emDash) {
 			t.Errorf("%s: the notes hold an em-dash", r.Tag())
 		}
 	}
@@ -62,7 +62,7 @@ func TestNotesLinkPagesThatExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notes := Notes(sound(), false) + Notes(sound(), true)
+	notes := Notes(sound(), false, Credits{}) + Notes(sound(), true, Credits{})
 	const prefix = "(" + site
 	for _, part := range strings.Split(notes, prefix)[1:] {
 		path := part[:strings.IndexAny(part, ")#")]
@@ -97,6 +97,9 @@ func TestProblems(t *testing.T) {
 		{"an open backtick", func(r *Release) { r.ReadFirst[0].Body = "Use `write_drop_files." }, "", "read first 1: a backtick is not closed"},
 		{"a link that is not a docs path", func(r *Release) { r.Items[0].Href = "https://example.com" }, "", "href must be a docs path"},
 		{"a docs page that is not there", func(r *Release) { r.Items[0].Href = "/docs/use/nothing" }, "", "is not a docs page"},
+		{"a pull request on a note", func(r *Release) { r.ReadFirst[0].PRs = []int{13} }, "", "read first 1: a Read first note names no pull requests"},
+		{"a pull request that is no number", func(r *Release) { r.Items[0].PRs = []int{0} }, "", "item 1: pull request 0 is not a number"},
+		{"a pull request named twice", func(r *Release) { r.Items[1].PRs = []int{13, 13} }, "", "item 2: pull request 13 is named twice"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -192,7 +195,7 @@ func TestPages(t *testing.T) {
 }
 
 func TestNotes(t *testing.T) {
-	later := Notes(sound(), false)
+	later := Notes(sound(), false, Credits{})
 	for _, want := range []string{
 		"MCP servers become a second kind of connector.\n\n## Read first\n\n- **`deploy_site` is gone.** Use `write_drop_files`.\n",
 		"\n## New\n\n- **MCP servers as sources.** A page calls declared tools.\n",
@@ -214,12 +217,12 @@ func TestNotes(t *testing.T) {
 	// A patch has fixes only, and a section with nothing in it is left out.
 	patch := sound()
 	patch.ReadFirst, patch.Items = nil, patch.Items[2:]
-	if got := Notes(patch, false); strings.Contains(got, "## New") || strings.Contains(got, "## Read first") || !strings.Contains(got, "## Fixed") {
+	if got := Notes(patch, false, Credits{}); strings.Contains(got, "## New") || strings.Contains(got, "## Read first") || !strings.Contains(got, "## Fixed") {
 		t.Errorf("a patch's notes have the wrong sections:\n%s", got)
 	}
 
 	// The first release lists what is in it by area, in the areas' order, and has nothing to upgrade from.
-	first := Notes(sound(), true)
+	first := Notes(sound(), true, Credits{})
 	if strings.Contains(first, "## New") || strings.Contains(first, "Upgrade an instance") {
 		t.Errorf("the first release's notes compare with an earlier one:\n%s", first)
 	}

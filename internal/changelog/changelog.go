@@ -63,6 +63,10 @@ type Change struct {
 	Body  string `json:"body"`
 	// Href is a docs page that says more, as a site path: /docs/use/share.
 	Href string `json:"href,omitempty"`
+	// PRs are the pull requests the change came from, by number. The notes thank the people who
+	// opened them and the co-authors their commits name, other than the maintainers (see Credits).
+	// An item may carry them; a Read first note may not.
+	PRs []int `json:"prs,omitempty"`
 }
 
 // Release is a release file.
@@ -148,6 +152,19 @@ func Problems(r Release, name string, pages map[string]bool) []string {
 			out = append(out, where+": href must be a docs path, such as /docs/use/share")
 		case pages != nil && !pages[c.Href]:
 			out = append(out, fmt.Sprintf("%s: href %s is not a docs page", where, c.Href))
+		}
+		if !withKind && len(c.PRs) > 0 {
+			out = append(out, where+": a Read first note names no pull requests; name them on the item")
+		}
+		seen := map[int]bool{}
+		for _, n := range c.PRs {
+			switch {
+			case n <= 0:
+				out = append(out, fmt.Sprintf("%s: pull request %d is not a number GitHub gives", where, n))
+			case seen[n]:
+				out = append(out, fmt.Sprintf("%s: pull request %d is named twice", where, n))
+			}
+			seen[n] = true
 		}
 	}
 	if len(r.Items) == 0 {
@@ -294,16 +311,23 @@ const (
 //
 // first is whether this is the first release, which has no earlier version to compare with: its
 // changes are what is in it rather than what is new, and nobody upgrades to it.
-func Notes(r Release, first bool) string {
+//
+// credits are the people to thank, as Thank works them out from the pull requests; the zero value
+// thanks nobody. An item ends with the people of the pull requests it names, and the people of any
+// other pull request in the release are thanked in one line after the changes.
+func Notes(r Release, first bool, credits Credits) string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	item := func(c Change) {
+		line("- **%s.** %s%s", c.Title, c.Body, credits.thanks(c))
+	}
 	list := func(heading string, changes []Change) {
 		if len(changes) == 0 {
 			return
 		}
 		line("\n## %s\n", heading)
 		for _, c := range changes {
-			line("- **%s.** %s", c.Title, c.Body)
+			item(c)
 		}
 	}
 	of := func(kind string) []Change {
@@ -333,13 +357,17 @@ func Notes(r Release, first bool) string {
 			}
 			line("\n### %s\n", a.Label)
 			for _, c := range in {
-				line("- **%s.** %s", c.Title, c.Body)
+				item(c)
 			}
 		}
 	} else {
 		list("New", of(KindNew))
 		list("Improved", of(KindImproved))
 		list("Fixed", of(KindFixed))
+	}
+
+	if len(credits.Others) > 0 {
+		line("\nAlso thanks to %s for their contributions to this release.", people(credits.Others))
 	}
 
 	line("\n## Get it\n")

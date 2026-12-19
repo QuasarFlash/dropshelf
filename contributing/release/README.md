@@ -77,7 +77,9 @@ make release-notes VERSION=vX.Y.Z
 ```
 
 It checks every release file first and refuses a file with a mistake. Check every command, tool,
-key and number in the entry against the code, not from memory.
+key and number in the entry against the code, not from memory. The notes thank the people of the
+release's pull requests ([Credit](entry.md#credit)): name each pull request from outside the
+maintainers on its item, and read whose names the command says are thanked only in the closing line.
 
 ### 4. Propose, and wait
 

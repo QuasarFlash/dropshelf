@@ -42,7 +42,8 @@ One file per release, named by the version with no "v":
   two or three largest changes. The first release says what dropshelf is.
 - `readFirst`: only when there is something. See "Read first" below.
 - `items`: the changes, each with one `area`, one `kind`, a `title`, a `body` and, where a docs page
-  says more, an `href` to it (a site path that starts with `/docs`).
+  says more, an `href` to it (a site path that starts with `/docs`). An item that came from someone
+  outside the maintainers names its pull requests in `prs`, by number. See "Credit" below.
 
 There is no date. A release's date is its tag's, and a file that carries one is refused.
 
@@ -163,6 +164,22 @@ member who cannot open a drop asks its owner." Read each item that way before yo
 - Within an area, order the items by how much they matter to the reader, `new` before `improved`
   before `fixed` when in doubt. The notes list a kind's items in the file's order.
 
+## Credit
+
+The notes thank everyone outside the maintainers who opened or co-authored a pull request in the
+release. Nobody writes their names: the entry names the pull request, and the notes look up who
+made it.
+
+- Put the pull request's number on the item it became: `"prs": [13]`. That item's line in the notes
+  ends with "Thanks to" and each person's GitHub account.
+- A pull request no item names still gets its people thanked, in one line after the changes. `make
+  release-notes` says whose, so you can name it on the item it belongs to.
+- The people are the account that opened the pull request and each `Co-authored-by` in its merged
+  commit whose address is GitHub's no-reply one. The maintainers, listed in
+  [`maintainers`](maintainers), and accounts GitHub runs are left out.
+- The look-up uses `gh`, so `make release-notes` needs it signed in. A Read first note names no
+  pull requests.
+
 ## Read first
 
 **What would an operator or someone maintaining an integration need to check, change or plan
@@ -210,4 +227,5 @@ Leave `readFirst` out when there is nothing. Never write "No breaking changes".
 - [ ] Every title says what the reader gets, and every body is at most two sentences.
 - [ ] Each `readFirst` note gives a concrete upgrade task that stands alone. No task is missing.
 - [ ] Every command, tool, key and number is checked against the code.
+- [ ] Every pull request from outside the maintainers is named on the item it became.
 - [ ] `go test ./internal/changelog/` passes, and `make release-notes` prints notes that read well.

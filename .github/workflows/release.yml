@@ -230,10 +230,17 @@ jobs:
           # keeps GitHub's generated list, and so does a release tagged without one, with a warning:
           # by this step the image and the chart are published, and a release with thin notes is
           # better than one with no CLI. make release-notes is the check to run before tagging.
+          # The notes thank the people of the release's pull requests, asking GitHub who opened each.
+          # If that fails, the notes go out without the thanks, with a warning, rather than as the
+          # generated list: make release-notes VERSION=$VERSION | gh release edit $VERSION --notes-file -
+          # puts them back.
           notes=--generate-notes
           if [ -z "$prerelease" ]; then
-            if go run ./internal/changelog/changelognotes -version "$VERSION" > release-notes.md; then
+            if go run ./internal/changelog/changelognotes -version "$VERSION" -repo "$GITHUB_REPOSITORY" > release-notes.md; then
               notes=--notes-file=release-notes.md
+            elif go run ./internal/changelog/changelognotes -version "$VERSION" -credits=false > release-notes.md; then
+              notes=--notes-file=release-notes.md
+              echo "::warning::$VERSION's notes thank nobody: the credits could not be worked out. Once they can: make release-notes VERSION=$VERSION | gh release edit $VERSION --notes-file -"
             else
               echo "::warning::$VERSION has no sound entry in docs/changelog/, so its notes are GitHub's generated list. Add the entry, then: make release-notes VERSION=$VERSION | gh release edit $VERSION --notes-file -"
             fi
