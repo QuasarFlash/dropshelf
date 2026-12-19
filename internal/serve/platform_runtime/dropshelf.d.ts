@@ -84,6 +84,8 @@ export type QueryColumn = { name: string; type: string }
 export type QueryResult = {
   columns: QueryColumn[]
   rows: unknown[][]
+  /** For a query on the drop's own documents: how many documents a sum, min, max or avg left out, since their value is neither a number nor null. Absent when none. */
+  skipped?: number
   fetchedAt: string
   cachedUntil: string
   /** The rows as objects keyed by column name. */

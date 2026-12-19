@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/dropshelf/dropshelf/internal/access"
 	"github.com/dropshelf/dropshelf/internal/admin"
 	"github.com/dropshelf/dropshelf/internal/connector"
+	"github.com/dropshelf/dropshelf/internal/connector/dockind"
 	"github.com/dropshelf/dropshelf/internal/connector/mcpkind"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
@@ -23,7 +25,9 @@ import (
 const (
 	maxListedMatches = 10
 	maxListedPerDrop = 3
-	listedPage       = 50
+	// maxListedAll is a page of everything the caller may ask.
+	maxListedAll = 50
+	listedPage   = 50
 	// maxQuestionChars is how much of a question is read.
 	maxQuestionChars = 500
 )
@@ -47,6 +51,10 @@ func searchable(question string) bool {
 // askable is whether anybody could ask a match: false for a call its source no longer lets a
 // member make on their own connection. Such a match takes no place in an answer.
 func askable(m *store.ListedQuery) bool {
+	if connector.BuiltIn(&m.Source) {
+		// The source's row outlives a server whose document database was switched off.
+		return dockind.Ready()
+	}
 	return m.Source.Kind == sqlKind || connector.OwnAccessAllowed(&m.Query, &m.Source)
 }
 
@@ -66,16 +74,21 @@ type ListedQueryRepr struct {
 	Kind        string            `json:"kind"`
 	Description string            `json:"description"`
 	Inputs      []connector.Param `json:"inputs"`
+	// Collection is the collection a query on the drop's own documents reads. Whoever may open the
+	// drop may read it through the drop, so its name is no more than they could find.
+	Collection string `json:"collection,omitempty"`
 	// Availability is ready, connect_required or reconnect_required, read from the caller's stored
 	// connection alone: the source is not asked. ConnectURL is where to connect, when not ready.
 	Availability string `json:"availability"`
 	ConnectURL   string `json:"connectUrl,omitempty"`
 }
 
-// ListedQueryMatchesRepr answers findListedQueries. Hint is set only with no matches.
+// ListedQueryMatchesRepr answers findListedQueries. Hint is set only with no matches, and
+// NextCursor only when a list of everything has more.
 type ListedQueryMatchesRepr struct {
-	Matches []ListedQueryRepr `json:"matches"`
-	Hint    string            `json:"hint,omitempty"`
+	Matches    []ListedQueryRepr `json:"matches"`
+	Hint       string            `json:"hint,omitempty"`
+	NextCursor string            `json:"nextCursor,omitempty"`
 }
 
 // listedOn answers 404 when listed queries are off on this instance, so their routes do not exist.
@@ -91,7 +104,8 @@ func (h *handlers) listedOn(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // findListedQueries is GET /api/v1/listed-queries: the listed queries of the drops the caller may
-// open that match a question, best first, or every listed query of one drop.
+// open that match a question, best first, every listed query of one drop, or with neither every
+// listed query the caller may ask, in pages.
 func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 	if !h.listedOn(w, r) {
 		return
@@ -104,6 +118,17 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 		question = string([]rune(question)[:maxQuestionChars])
 	}
 	slug := strings.TrimSpace(r.URL.Query().Get("drop"))
+	// With no question and no drop the answer is everything, in pages. A question that was passed
+	// and says nothing is not that: it is answered with what to pass.
+	everything := !r.URL.Query().Has("question") && slug == ""
+	afterSlug, afterName := "", ""
+	if c := r.URL.Query().Get("cursor"); c != "" {
+		var ok bool
+		if afterSlug, afterName, ok = listedCursorOf(c); !ok || !everything {
+			WriteProblem(w, r, http.StatusBadRequest, "Invalid cursor", "Pass the nextCursor of the previous page, with no question and no drop: only the list of everything has pages.")
+			return
+		}
+	}
 	vague := question != "" && !searchable(question)
 	if vague {
 		question = ""
@@ -140,7 +165,40 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var kept []store.ListedQuery
+	nextCursor := ""
 	switch {
+	case everything:
+		// Read on past what the caller may not open, until a page is full and one more is seen.
+	all:
+		for {
+			rows, err := repo.ListedAll(ctx, now, listedPage, afterSlug, afterName)
+			if err != nil {
+				writeErr(w, r, err)
+				return
+			}
+			for i := range rows {
+				ok, err := mayOpen(&rows[i].Drop)
+				if err != nil {
+					writeErr(w, r, err)
+					return
+				}
+				if !ok || !live(&rows[i]) || !askable(&rows[i]) {
+					continue
+				}
+				if len(kept) == maxListedAll {
+					// Where the page ended, as the last row the caller got: nothing they may not
+					// open is counted into it.
+					last := &kept[len(kept)-1]
+					nextCursor = listedCursor(last.Drop.Slug, last.Query.Name)
+					break all
+				}
+				kept = append(kept, rows[i])
+			}
+			if len(rows) < listedPage {
+				break
+			}
+			afterSlug, afterName = rows[len(rows)-1].Drop.Slug, rows[len(rows)-1].Query.Name
+		}
 	case vague:
 		// Too little to search by lists nothing, with or without a drop: the hint says what to pass.
 	case slug != "" && question == "":
@@ -233,7 +291,7 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := ListedQueryMatchesRepr{Matches: []ListedQueryRepr{}}
+	out := ListedQueryMatchesRepr{Matches: []ListedQueryRepr{}, NextCursor: nextCursor}
 	owners, err := h.listedOwners(r, kept)
 	if err != nil {
 		writeErr(w, r, err)
@@ -249,12 +307,14 @@ func (h *handlers) findListedQueries(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(out.Matches) == 0 {
 		switch {
+		case everything:
+			out.Hint = "No drop you can open lists a query."
 		case vague || (question == "" && slug == ""):
-			out.Hint = "Pass a question in a few plain words, or a drop's slug to see every query it lists."
+			out.Hint = "Pass a question in a few plain words, a drop's slug to see every query it lists, or neither to see every query you can ask."
 		case question == "":
 			out.Hint = "No drop you can open by that slug lists a query. Pass a question to search every drop you can open."
 		default:
-			out.Hint = "No listed query matches that question. The search matches whole words in a query's name, its description and its drop's title, so try fewer or other words."
+			out.Hint = "No listed query matches a word of that question. The search reads a query's name, its description and its drop's title, so try other words, or ask with no question to see every query you can ask."
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -272,6 +332,21 @@ func (h *handlers) listedOwners(r *http.Request, rows []store.ListedQuery) (map[
 		return nil, nil
 	}
 	return h.Store.Users().GetMany(r.Context(), ids)
+}
+
+// listedCursor is where a page of everything ended: the drop's slug and the query's name of its
+// last row. listedCursorOf reads one back, and is false for anything else.
+func listedCursor(slug, name string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(slug + "\n" + name))
+}
+
+func listedCursorOf(c string) (slug, name string, ok bool) {
+	b, err := base64.RawURLEncoding.DecodeString(c)
+	if err != nil {
+		return "", "", false
+	}
+	slug, name, ok = strings.Cut(string(b), "\n")
+	return slug, name, ok && slug != "" && name != "" && !strings.ContainsAny(slug+name, "\n\x00")
 }
 
 // listedRepr is one match as the caller sees it.
@@ -298,6 +373,16 @@ func (h *handlers) listedRepr(r *http.Request, m *store.ListedQuery, owners map[
 		}
 	}
 	if src.Kind == sqlKind {
+		return out, nil
+	}
+	if connector.BuiltIn(src) {
+		// The drop's own documents: whoever may open the drop may ask.
+		out.Kind = connector.DocsKind
+		var def connector.DocsDef
+		if err := json.Unmarshal(q.Docs, &def); err != nil {
+			return out, err
+		}
+		out.Collection = def.Collection
 		return out, nil
 	}
 	out.Kind = "mcp"

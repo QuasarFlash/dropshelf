@@ -232,7 +232,7 @@ func TestThePlatformGuideIsRenderedForTheInstance(t *testing.T) {
 	require.Contains(t, off, "This instance does not enable uploaded assets: skip the section \"Accept uploaded assets\".")
 	require.Equal(t, 1, strings.Count(string(PlatformGuide()), "<!-- instance -->"))
 
-	require.Contains(t, off, "This instance does not enable connectors: skip the section \"Read company data\".")
+	require.Contains(t, off, "This instance does not enable connectors: skip the sections \"Read company data\" and \"A query on the drop's own documents\".")
 	on.Platform.Connectors = PlatformConnectorsRepr{Enabled: true}
 	got = string(RenderPlatformGuide(on))
 	require.Contains(t, got, "This instance enables connectors: `list_sources` names the sources you may use.")

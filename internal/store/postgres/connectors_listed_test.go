@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -283,4 +285,65 @@ func TestListApprovalsPrefersTheListedNameOfTwins(t *testing.T) {
 		require.Equal(t, names[1], page.Items[0].Name)
 		require.True(t, page.Items[0].Listing.Listed)
 	}
+}
+
+func TestSearchListedMatchesAnyWordByItsStem(t *testing.T) {
+	f := newConnectorFixture(t, open)
+	ctx := context.Background()
+	c := f.s.Connectors()
+	f.liveListings(t, f.drop, listing{name: "daily", description: "Sign-ups per day and channel."},
+		listing{name: "accounts", description: "Customers per month."})
+	retro := f.newDrop(t, "sprint-notes", "Team retrospective")
+	f.liveListings(t, retro, listing{name: "actions", description: "Open follow-up actions."})
+	find := func(q string) []string { return names(t)(c.SearchListed(ctx, q, T, 50, 0)) }
+
+	require.Equal(t, []string{"sales-board/daily"}, find("signups"), "a hyphenated word is found written as one word")
+	require.Equal(t, []string{"sales-board/daily"}, find("sign-ups"))
+	require.Equal(t, []string{"sales-board/daily"}, find("channels"), "a plural finds the singular")
+	require.Equal(t, []string{"sales-board/accounts"}, find("customer"), "and a singular the plural")
+	require.Equal(t, []string{"sprint-notes/actions"}, find("retro"), "the start of a longer word finds it")
+	require.Equal(t, []string{"sales-board/daily"}, find("sign-ups by channel last seven days"), "a word that matches nothing does not hide what the others find")
+	require.Equal(t, []string{"sprint-notes/actions"}, find("retrospective follow-up actions open"))
+	require.Equal(t, []string{"sales-board/daily", "sales-board/accounts"}, find("signups channel month"), "more of the question's words first")
+	require.Empty(t, find("the of and"), "words too common to search by find nothing")
+	require.Empty(t, find("churn"))
+}
+
+// A hyphenated word is found by each of its parts as well as written as one word, in a description
+// and in a drop's title.
+func TestSearchListedFindsEachPartOfAHyphenatedWord(t *testing.T) {
+	f := newConnectorFixture(t, open)
+	ctx := context.Background()
+	c := f.s.Connectors()
+	f.liveListings(t, f.drop, listing{name: "leads", description: "High-quality signups, year-to-date."})
+	titled := f.newDrop(t, "ops", "Real-time uptime")
+	f.liveListings(t, titled, listing{name: "minutes", description: "Minutes down."})
+	find := func(q string) []string { return names(t)(c.SearchListed(ctx, q, T, 50, 0)) }
+
+	for _, q := range []string{"quality", "high", "highquality", "high-quality", "date", "year", "yeartodate"} {
+		require.Equal(t, []string{"sales-board/leads"}, find(q), q)
+	}
+	for _, q := range []string{"time", "real", "realtime", "real-time"} {
+		require.Equal(t, []string{"ops/minutes"}, find(q), q)
+	}
+}
+
+// The words a question is searched by are counted after the ones too common to search by are left
+// out, so a long, polite question still reaches its last word.
+func TestSearchListedCountsItsWordsAfterTheCommonOnes(t *testing.T) {
+	f := newConnectorFixture(t, open)
+	ctx := context.Background()
+	c := f.s.Connectors()
+	f.liveListings(t, f.drop, listing{name: "leads", description: "High-quality signups."})
+	find := func(q string) []string { return names(t)(c.SearchListed(ctx, q, T, 50, 0)) }
+
+	require.Equal(t, []string{"sales-board/leads"}, find("can you tell me how many of them there were and what we should do about signups"))
+	// A question of very many words is still searched by a bounded number of them.
+	var many []string
+	for i := range 40 {
+		many = append(many, fmt.Sprintf("word%d", i))
+	}
+	long := strings.Join(many, " ") + " signups"
+	require.Empty(t, find(long), "the words past the limit are not searched by")
+	require.LessOrEqual(t, len(listedWords(long)), maxAskedWords)
 }

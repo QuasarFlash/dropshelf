@@ -219,7 +219,7 @@ func Run(ctx context.Context, env Env, args []string) int {
 		if errors.Is(err, flag.ErrHelp) {
 			return ExitOK
 		}
-		msg := a.describe(err)
+		msg := a.describe(err) + a.fetchPointer(args[0], err)
 		if a.json || jsonRequested(args[1:]) {
 			writeErrorDoc(env.Stdout, err, exitFor(err), msg)
 		}
@@ -235,6 +235,25 @@ func (a *app) describe(err error) string {
 		return "the instance did not accept your sign-in: run dropshelf login, or check DROPSHELF_TOKEN"
 	}
 	return err.Error()
+}
+
+// fetchPointer follows a refusal of a command only a drop's owner or editor runs, where fetch
+// reads the same thing for anybody who may open the drop: a member who asks a question of a
+// drop they do not edit is otherwise left with no way on.
+func (a *app) fetchPointer(cmd string, err error) string {
+	var p *client.Problem
+	if !errors.As(err, &p) || p.Status != http.StatusForbidden || !strings.Contains(p.Detail, "Only the owner, an editor or an admin") {
+		return ""
+	}
+	path := map[string]string{"db": "/_dropshelf/db/<collection>", "ls": "/<path>", "cat": "/<path>"}[cmd]
+	if path == "" {
+		return ""
+	}
+	drop := ""
+	if a.drop != "" {
+		drop = " -d " + a.drop
+	}
+	return "\nIf you may open the drop, dropshelf fetch " + path + drop + " reads what its pages read."
 }
 
 // helpGroups is the order root help lists the commands in: by the job a person has in mind, since

@@ -26,7 +26,7 @@ func init() {
 }
 
 const queriesUsage = `dropshelf queries                                       the queries a drop lists, and what each takes: -d SLUG, or the folder's link
-dropshelf queries find <question>                       search the listed queries of every drop you may open; -d SLUG searches one drop
+dropshelf queries find [<question>]                     search the listed queries of every drop you may open; -d SLUG searches one drop; with no question, every query you can ask
 dropshelf queries ask <query> [--param name=value]...   ask one of the drop's listed queries, and get the answer its page gets`
 
 func (a *app) queries(args []string) error {
@@ -42,14 +42,18 @@ func (a *app) queries(args []string) error {
 	return usage("unknown queries command %q:\n%s", sub, queriesUsage)
 }
 
-// listed reads the listed queries that match a question, a drop's, or both.
-func (a *app) listed(c *client.Client, question, drop string) (client.ListedQueryMatches, error) {
+// listed reads the listed queries that match a question, a drop's, or both, or with neither a
+// page of every query the caller can ask.
+func (a *app) listed(c *client.Client, question, drop, cursor string) (client.ListedQueryMatches, error) {
 	q := url.Values{}
 	if question != "" {
 		q.Set("question", question)
 	}
 	if drop != "" {
 		q.Set("drop", drop)
+	}
+	if cursor != "" {
+		q.Set("cursor", cursor)
 	}
 	var out client.ListedQueryMatches
 	err := c.Do(a.ctx, "GET", "/api/v1/listed-queries?"+q.Encode(), nil, "", &out)
@@ -61,20 +65,21 @@ func (a *app) listed(c *client.Client, question, drop string) (client.ListedQuer
 
 func (a *app) queriesFind(args []string) error {
 	fs := a.flags("queries find")
+	cursor := fs.String("cursor", "", "the next page of every query you can ask, as the last page named it")
 	pos, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
 	question := strings.TrimSpace(strings.Join(pos, " "))
-	if question == "" {
-		return usage("give a question in a few plain words:\n%s", queriesUsage)
+	if *cursor != "" && (question != "" || a.drop != "") {
+		return usage("--cursor pages the list of every query you can ask: pass it with no question and no -d")
 	}
 	c, _, err := a.client()
 	if err != nil {
 		return err
 	}
 	// Only a drop named with -d narrows the search: the folder's link does not.
-	found, err := a.listed(c, question, a.drop)
+	found, err := a.listed(c, question, a.drop, *cursor)
 	if err != nil {
 		return err
 	}
@@ -91,6 +96,9 @@ func (a *app) queriesFind(args []string) error {
 	b.WriteString("\nAsk one:\n")
 	for _, m := range found.Matches {
 		b.WriteString("  " + askCommand(m) + "\n")
+	}
+	if next := client.Val(found.NextCursor); next != "" {
+		b.WriteString("\nMore: dropshelf queries find --cursor " + next + "\n")
 	}
 	return a.out(found, b.String())
 }
@@ -114,7 +122,7 @@ func (a *app) queriesOfDrop(args []string) error {
 	if err != nil {
 		return err
 	}
-	found, err := a.listed(c, "", slug)
+	found, err := a.listed(c, "", slug, "")
 	if err != nil {
 		return err
 	}
@@ -128,7 +136,7 @@ func (a *app) queriesOfDrop(args []string) error {
 		}
 		b.WriteString(m.Query + "\n")
 		b.WriteString("  " + shown(m.Description) + "\n")
-		b.WriteString("  reads " + m.Source + " (" + listedKind(m) + "), " + askNow(m) + "\n")
+		b.WriteString("  " + readsText(m) + "\n")
 		if len(m.Inputs) > 0 {
 			takes := make([]string, 0, len(m.Inputs))
 			for _, in := range m.Inputs {
@@ -142,9 +150,26 @@ func (a *app) queriesOfDrop(args []string) error {
 	return a.out(found, b.String())
 }
 
+// readsText is what a listed query reads and whether it can be asked now. The built-in source's
+// name says nothing a reader needs, so a query on a drop's own documents names those and their
+// collection instead.
+func readsText(m client.ListedQuery) string {
+	if m.Kind == "documents" {
+		// The collection is what a member fetches when the query answers less than they need.
+		if m.Collection != nil && *m.Collection != "" {
+			return "reads " + listedKind(m) + " (collection " + *m.Collection + "), " + askNow(m)
+		}
+		return "reads " + listedKind(m) + ", " + askNow(m)
+	}
+	return "reads " + m.Source + " (" + listedKind(m) + "), " + askNow(m)
+}
+
 func listedKind(m client.ListedQuery) string {
-	if m.Kind == "sql" {
+	switch m.Kind {
+	case "sql":
 		return "database"
+	case "documents":
+		return "this drop's documents"
 	}
 	return "MCP server"
 }
@@ -321,7 +346,7 @@ func (a *app) askErr(c *client.Client, slug, name string, err error) error {
 	case code == "connect_required" || code == "reconnect_required":
 		// The refusal does not name the source as a field; the drop's listing does.
 		source, auth := "", ""
-		if found, lerr := a.listed(c, "", slug); lerr == nil {
+		if found, lerr := a.listed(c, "", slug, ""); lerr == nil {
 			for _, m := range found.Matches {
 				if m.Query == name {
 					source = m.Source
@@ -360,42 +385,52 @@ func (a *app) askErr(c *client.Client, slug, name string, err error) error {
 	return err
 }
 
-// sqlAnswer reads a result as a statement's rows: exactly columns and rows, each column a name and
-// a type, each row as wide as the columns. A tool's answer that only looks like it is not one.
-func sqlAnswer(raw json.RawMessage) (client.QueryAnswer, bool) {
+// rowsAnswer reads a result as rows: exactly columns and rows, each column a name and a type, each
+// row as wide as the columns, and beside them only how many documents a sum over a drop's documents
+// left out, zero when it says none. A tool's answer that only looks like it is not one.
+func rowsAnswer(raw json.RawMessage) (client.QueryAnswer, int64, bool) {
 	var shape struct {
 		Columns *[]struct {
 			Name *string `json:"name"`
 			Type *string `json:"type"`
 		} `json:"columns"`
-		Rows *[][]json.RawMessage `json:"rows"`
+		Rows    *[][]json.RawMessage `json:"rows"`
+		Skipped *int64               `json:"skipped"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&shape) != nil || shape.Columns == nil || shape.Rows == nil {
-		return client.QueryAnswer{}, false
+		return client.QueryAnswer{}, 0, false
 	}
 	ans := client.QueryAnswer{Rows: *shape.Rows}
 	for _, col := range *shape.Columns {
 		if col.Name == nil || col.Type == nil {
-			return client.QueryAnswer{}, false
+			return client.QueryAnswer{}, 0, false
 		}
 		ans.Columns = append(ans.Columns, client.QueryAnswerColumns{Name: shown(*col.Name), Type: *col.Type})
 	}
 	for _, row := range ans.Rows {
 		if len(row) != len(ans.Columns) {
-			return client.QueryAnswer{}, false
+			return client.QueryAnswer{}, 0, false
 		}
 	}
-	return ans, true
+	if shape.Skipped != nil {
+		return ans, *shape.Skipped, true
+	}
+	return ans, 0, true
 }
 
 // askText is an answer for a person: a statement's rows as a table and a call's answer as the tool
 // gave it, then the writer's note, what was left out of a cut answer, and where it came from.
 func askText(ans client.AskAnswer) string {
 	var b strings.Builder
-	if rows, ok := sqlAnswer(ans.Result); ok {
+	if rows, skipped, ok := rowsAnswer(ans.Result); ok {
 		b.WriteString(rowsText(rows))
+		if skipped == 1 {
+			b.WriteString("\n\nSkipped: 1 document had a value that is not a number, and is not in the sums.")
+		} else if skipped > 1 {
+			fmt.Fprintf(&b, "\n\nSkipped: %d documents had a value that is not a number, and are not in the sums.", skipped)
+		}
 	} else {
 		b.WriteString(toolResultText(ans.Result))
 	}
@@ -424,7 +459,11 @@ func askText(ans client.AskAnswer) string {
 			}
 			parts = append(parts, fmt.Sprintf("%d %s", n, unit))
 		}
-		b.WriteString("\nCut: " + strings.Join(parts, " and ") + " " + verb + " left out. If the query takes parameters, narrower ones get the rest.\n")
+		b.WriteString("\nCut: " + strings.Join(parts, " and ") + " " + verb + " left out.")
+		if hint := client.Val(ans.Hint); hint != "" {
+			b.WriteString(" " + hint)
+		}
+		b.WriteString("\ndropshelf queries -d " + ans.Drop.Slug + " shows what else the drop lists.\n")
 	}
 	from := fmt.Sprintf("\nFrom %s, version %d", ans.Drop.Slug, ans.Drop.Version)
 	if !ans.FetchedAt.IsZero() {

@@ -115,7 +115,7 @@ func (s *server) listVersionsTool(srv *mcp.Server) {
 }
 
 type platformGuideIn struct {
-	Section string `json:"section,omitempty" jsonschema:"one section of the full guide by its heading or a word of it (visitor, store, outside, sync, uploaded, company, routes, rules, tokens), or all for the whole guide; the short start when omitted"`
+	Section string `json:"section,omitempty" jsonschema:"one section of the full guide by its heading or a word of it (visitor, store, outside, sync, uploaded, company, documents, routes, rules, tokens), or all for the whole guide; the short start when omitted"`
 }
 
 // guideSection is one "## " section of the platform guide: its heading and its text, heading included.

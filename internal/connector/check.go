@@ -72,6 +72,9 @@ func (c *Checker) Check(ctx context.Context, p auth.Principal, dropID, visibilit
 		src, ok := sources[def.Source]
 		if !ok {
 			src, err = c.Store.Connectors().GetSourceByName(ctx, def.Source)
+			if errors.Is(err, store.ErrNotFound) && def.Docs != nil {
+				return nil, refuse(def.Name, "query %s reads collection %s, and this server has no built-in source for a drop's documents; it is made when the server starts with platform.db.enabled on", def.Name, def.Docs.Collection)
+			}
 			if errors.Is(err, store.ErrNotFound) {
 				return nil, refuse(def.Name, "query %s names source %s, which does not exist; list the sources you may use with list_sources", def.Name, def.Source)
 			}
@@ -79,6 +82,10 @@ func (c *Checker) Check(ctx context.Context, p auth.Principal, dropID, visibilit
 				return nil, err
 			}
 			sources[def.Source] = src
+		}
+		if def.Docs != nil && !BuiltIn(src) {
+			return nil, refuse(def.Name, "query %s reads collection %s, and this server has a source named %s of its own, so a query cannot read a drop's documents; an admin can rename that source and restart the server to turn this on",
+				def.Name, def.Docs.Collection, DocsSource)
 		}
 		k, err := KindOf(src)
 		if err != nil {

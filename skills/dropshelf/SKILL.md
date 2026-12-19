@@ -202,6 +202,8 @@ Where the instance enables connectors (`platform.connectors.enabled` in `GET /ap
    - When an admin narrows or removes the grant a query runs under, it is `blocked` until the grant covers it again or someone it does cover redeploys it.
    - `GET /api/v1/drops/{slug}/queries` shows the live version's queries.
 
+A query can also read the drop's own documents, with no source: it counts or totals a collection for the page, and a member's agent can ask it. The platform guide's "A query on the drop's own documents" has its keys.
+
 ## Connect over MCP
 
 If your agent runtime speaks the Model Context Protocol, connect it to the instance's MCP server. Its tools do what the routes above do, with the same rules and the same refusals, and each tool's description says how to use it.

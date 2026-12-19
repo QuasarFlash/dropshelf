@@ -10,13 +10,16 @@ can find it and ask it, and what those agents get back.
 ## Prerequisites
 
 - The drop reads a connector source through `_dropshelf/queries.yaml`, as
-  [Use company data in a drop](/docs/use/company-data) describes.
+  [Use company data in a drop](/docs/use/company-data) describes, or it saves documents of its own,
+  as [Build on the drop platform](/docs/agents/platform) describes.
 - You are the drop's owner or one of its editors.
 - Listed queries are on. They are on wherever connectors are, unless an admin switched them off, as
   [Turn on optional features](/docs/self-host/configure/features#listed-queries) describes.
 
 To try it before you list a query of your own, ask your agent about the demo drops. Where an
-instance has them, **Signups by channel** and **Issues overview** list their queries.
+instance has them, **Signups by channel** and **Issues overview** list their queries. **Lunch
+roulette**, **Design review**, **Team retrospective** and **All-hands Q&A** list queries on the
+documents their pages save.
 
 ## List a query
 
@@ -77,6 +80,95 @@ note: a unit, a cut-off, a status that must not be recomputed.
 Changing a description or a note needs a new version, like any change to the file. Publishing checks
 every query in the file again, under your own access to its source.
 
+## List a query on the drop's own documents
+
+A drop that saves documents with `dropshelf.db` can list a query on them, with no outside database
+or MCP server behind it. It needs connectors and drop data on, which an admin does as
+[Turn on optional features](/docs/self-host/configure/features) describes.
+
+To return documents, name a `collection` in place of a `source`, and the fields an answer carries:
+
+```yaml
+queries:
+  goals:
+    collection: goals
+    where:
+      - [year, eq, "{{year}}"]
+      - [team, eq, "{{team}}"]
+    order_by: track
+    fields: [track, team, goal, target, latest, status]
+    params:
+      year: { type: int, default: 2026 }
+      team: { type: string }
+    listed: true
+    description: Every goal for one year with its target, latest figure and status.
+    note: Status is given. Do not recompute it from the figures.
+```
+
+To count or add up documents, group them by a field:
+
+```yaml
+queries:
+  orders_by_place:
+    collection: orders
+    group_by: place
+    count: true
+    sum: amount
+    order_by: count
+    order: desc
+    listed: true
+    description: How many lunch orders each place has, and what they cost together.
+```
+
+The keys of a query on a collection are these:
+
+| Key | Takes | What it does |
+| --- | --- | --- |
+| `collection` | A collection's name | Names the collection of this drop to read. It takes the place of `source`. |
+| `where` | Up to 8 conditions, each `[field, op, value]` | Chooses the documents. Every condition must hold. `op` is `eq`, `ne`, `gt`, `gte`, `lt`, `lte` or `in`. |
+| `fields` | Up to 20 field names | Returns one row per document, with these columns. |
+| `group_by` | One field | Returns one row per value of the field. Without it, a count or an aggregate answers one row. |
+| `count` | `true` | Adds a `count` column. |
+| `sum`, `min`, `max`, `avg` | One field each | Adds a column named after the function and the field, such as `sum_amount`. |
+| `count_distinct` | One field | Adds a column such as `count_distinct_customer`: how many different values the field holds. |
+| `order_by` | A field, or for a grouped read the group's field, `count` or an aggregate's column | Orders the rows. |
+| `order` | `asc` or `desc` | Sets the direction. It is `asc` when left out. |
+
+A query has `fields`, or it counts and aggregates. It cannot do both.
+
+These rules decide what a query reads:
+
+- A query reads top-level fields of a document, and the six fields dropshelf keeps: `id`, `rev`,
+  `createdAt`, `updatedAt`, `createdBy` and `updatedBy`.
+- A value in `where` is written in the file, or it is one parameter, as `"{{name}}"`. A parameter is
+  compared as its declared type: an `int` matches the number `2026` and not the text `"2026"`.
+- A date or a time in a document's own field is compared as text. Store them in one format.
+- `sum`, `min`, `max` and `avg` read a field only where it is a number. When documents hold
+  another value there, the answer's `skipped` counts them, each document once. A document where
+  the field is missing or `null` is not counted as skipped.
+- `count_distinct` reads a field of any type, or `createdBy` or `updatedBy`. A document where the
+  field is missing or `null` is not counted. The number `1` and the text `"1"` are two values.
+  `createdBy` and `updatedBy` are counted by member, so two members with the same name are two.
+- A query that answers more than 1,000 rows is refused as too large, for the page and for an
+  agent. Narrow it with `where`.
+- `createdBy` and `updatedBy` answer the member's name. A condition on them compares the member's
+  id.
+- A parameter compared with `createdAt` or `updatedAt` is a `timestamp`. A `date` is a day, and a
+  publish refuses it there.
+- A group that no document belongs to has no row.
+- A query compares a field with a value, never two fields of one document. Where a page counts only
+  the documents whose `id` equals their `createdBy`, the query counts every document. Add
+  `count_distinct: createdBy`, so the answer shows the members beside the documents.
+
+Such a query runs from the moment its version is live, and its answer is never cached. It reads
+for anyone who can open the drop, as the drop's page does.
+
+The page can ask the same query, so the page and an agent share one definition of a total:
+
+```js
+const totals = await dropshelf.connect('documents').run('orders_by_place');
+```
+
 ## Who can find and ask
 
 A listed query is found and asked by any member who can open the drop, and by nobody else. A member
@@ -86,12 +178,23 @@ Members' agents use two tools on the instance's MCP server:
 
 - `find_queries` takes a question in a few plain words and answers at most 10 matches, at most 3
   from one drop. With a drop's slug in place of a question, it answers everything that drop lists.
+  With neither, it answers every query the member can ask, 50 to a page.
 - `ask_query` runs one match and answers what the drop's page gets, with the description, the note,
   the drop's address and version, and when the figures were read.
+
+A question matches a query when the query's name, its description or its drop's title has any of
+the question's words. A query that has more of the words comes first. A plural finds the singular,
+a hyphenated word is found by each of its parts and written as one word, and a word of four letters
+or more finds the longer words it starts. So "sign-ups by channel last week" finds a query described
+as "Signups per day and channel", and "quality" finds one described as "High-quality leads". Words
+too common to search by, such as "the" and "of", are left out, and the first 16 of the rest are
+searched by.
 
 An ask runs as the page's own call does. A query on a database runs under the access of the member
 who published it, so every asker gets the figures the page shows. A query on an MCP server runs with
 the asker's own connection to that server. An asker who is not connected is told where to connect.
+A query on the drop's own documents reads them for any asker who can open the drop. A match for
+such a query names its collection, which the asker may also read through the drop.
 
 The drop's page is not touched: listing a query changes nothing for its visitors.
 
@@ -117,14 +220,18 @@ An answer to an agent is kept small. What happens to a large one depends on what
 
 | Answer | What the agent gets |
 | --- | --- |
-| Rows from a database | At most 200 rows and at most 64 KB. `leftOut.rows` counts the rows left out. |
+| Rows from a database or from the drop's documents | At most 200 rows and at most 64 KB. `leftOut.rows` counts the rows left out. |
 | A list from a tool | Whole items up to 64 KB. `leftOut.items` counts the items left out. |
 | Text from a tool | The first 64 KB, cut between characters. `leftOut.bytes` counts the bytes left out. |
 | Anything else from a tool, over 64 KB | No part of it. The ask fails with the code `too_large` and asks for narrower inputs. |
 
 Every answer has `complete`. It is `false` when the answer was cut, so the agent does not add up a
-partial result. Give a query parameters that narrow it, such as a date or a channel, when its full
-answer is larger than that.
+partial result. A cut answer also has `hint`, which names the parameters the query takes, or says
+that it takes none.
+
+When a query's full answer is larger than that, give it parameters that narrow it, such as a date
+or a channel. List a query that counts or totals beside it, so a question about the whole has an
+answer that is never cut.
 
 ## See how often a query is asked
 
@@ -152,11 +259,13 @@ dropshelf queries -d tickets
 dropshelf queries ask open_tickets -d tickets --param team=support
 ```
 
-`dropshelf queries find <question>` searches the listed queries of every drop you can open.
+`dropshelf queries find <question>` searches the listed queries of every drop you can open. With no
+question, it lists every query you can ask.
 
 ## Next steps
 
 - [Use company data in a drop](/docs/use/company-data)
 - [Use an MCP server's data in a drop](/docs/use/mcp-data)
+- [Build on the drop platform](/docs/agents/platform)
 - [Connect an agent](/docs/agents/connect)
 - [MCP server](/docs/reference/mcp)

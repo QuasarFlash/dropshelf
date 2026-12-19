@@ -271,8 +271,13 @@ func (g *gen) goType(owner, prop string, s schema) (string, bool, error) {
 				rest = append(rest, fmt.Sprint(t))
 			}
 		}
-		if len(rest) != 1 {
+		if len(rest) == 0 {
 			return "", false, fmt.Errorf("%s: type %v is not supported", where, ts)
+		}
+		if len(rest) > 1 {
+			// A value of several types stays as it came, like free-form JSON.
+			g.json = true
+			return "json.RawMessage", nullable, nil
 		}
 		typ = rest[0]
 	}

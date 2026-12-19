@@ -9,7 +9,9 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dropshelf/dropshelf/internal/access"
@@ -37,6 +39,32 @@ type AskAnswerRepr struct {
 	// as rows, items or bytes.
 	Complete bool             `json:"complete"`
 	LeftOut  map[string]int64 `json:"leftOut,omitempty"`
+	// Hint is set on a cut answer: what an asker can do about it, which depends on whether the
+	// query takes a parameter to narrow by.
+	Hint string `json:"hint,omitempty"`
+}
+
+// cutHint is what to do about a cut answer. Only a query with a parameter can be asked for less.
+func cutHint(q *store.DropQuery) string {
+	var params []connector.Param
+	if len(q.Params) > 0 {
+		_ = json.Unmarshal(q.Params, &params)
+	}
+	var names []string
+	for _, p := range params {
+		if !slices.Contains(q.ViewerParams, p.Name) {
+			names = append(names, p.Name)
+		}
+	}
+	first := "This query takes no parameters, so asking again brings the same part."
+	switch len(names) {
+	case 0:
+	case 1:
+		first = "Another value for " + names[0] + " may bring a smaller answer."
+	default:
+		first = "Other values for " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " may bring a smaller answer."
+	}
+	return first + " Do not add up, average or rank a cut result. A query of the same drop that counts or totals answers such a question whole: see what else the drop lists."
 }
 
 func problemCode(w http.ResponseWriter, r *http.Request, status int, code, title, detail string) {
@@ -162,7 +190,7 @@ func (h *handlers) askListedQuery(w http.ResponseWriter, r *http.Request) {
 		h.askFailure(w, r, sq, name, err)
 		return
 	}
-	result, complete, leftOut, err := cutAnswer(ans.Body, src.Kind == sqlKind)
+	result, complete, leftOut, err := cutAnswer(ans.Body, src.Kind == sqlKind || connector.BuiltIn(src))
 	if errors.Is(err, errTooLarge) {
 		problemCode(w, r, http.StatusUnprocessableEntity, "too_large", "Answer too large", "The answer is larger than 64 KB and cannot be cut. Ask with narrower inputs.")
 		return
@@ -182,9 +210,13 @@ func (h *handlers) askListedQuery(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(AskAnswerRepr{Result: result, Description: q.Description, Note: q.Note,
+	out := AskAnswerRepr{Result: result, Description: q.Description, Note: q.Note,
 		Drop:      AskDropRepr{Slug: d.Slug, URL: h.DropURL(d.Slug), Version: dep.Version},
-		FetchedAt: ans.FetchedAt.UTC().Format(time.RFC3339Nano), Complete: complete, LeftOut: leftOut})
+		FetchedAt: ans.FetchedAt.UTC().Format(time.RFC3339Nano), Complete: complete, LeftOut: leftOut}
+	if !complete {
+		out.Hint = cutHint(q)
+	}
+	_ = enc.Encode(out)
 }
 
 // askParams reads an ask's parameters from its body, {"params": {"name": value}}, as the values a

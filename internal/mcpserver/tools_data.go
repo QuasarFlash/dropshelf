@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -122,6 +123,21 @@ func (s *server) shareCollectionTool(srv *mcp.Server) {
 	})
 }
 
+// fetchPointer follows the refusal of a reading tool only a drop's owner or editor calls, where
+// fetch_from_drop reads the same documents for anybody who may open the drop: a member who asks a
+// question of a drop they do not edit is otherwise left with no way on.
+func fetchPointer(fail *mcp.CallToolResult, collection string) *mcp.CallToolResult {
+	if fail == nil || len(fail.Content) != 1 {
+		return fail
+	}
+	txt, isText := fail.Content[0].(*mcp.TextContent)
+	if !isText || !strings.Contains(txt.Text, "Only the owner, an editor or an admin") {
+		return fail
+	}
+	txt.Text += " If you may open the drop, fetch_from_drop with path /_dropshelf/db/" + collection + " reads what its pages read."
+	return fail
+}
+
 func (s *server) listCollectionsTool(srv *mcp.Server) {
 	t := &mcp.Tool{Name: "list_collections", Description: "A drop's collections with their document counts and bytes, and the drop's totals against its limits. Owner, editor or admin.",
 		Annotations: readOnly}
@@ -132,7 +148,7 @@ func (s *server) listCollectionsTool(srv *mcp.Server) {
 		}
 		out, fail, err := s.readJSON(ctx, outer(req.Extra), tok, dropPath(in.Slug)+"/db", in.Slug)
 		if err != nil || fail != nil {
-			return fail, nil, err
+			return fetchPointer(fail, "<collection>"), nil, err
 		}
 		cols, _ := out["collections"].([]any)
 		noun := "collections"
@@ -169,7 +185,7 @@ func (s *server) listDocumentsTool(srv *mcp.Server) {
 		}
 		page, fail, err := s.readJSON(ctx, outer(req.Extra), tok, path, in.Slug)
 		if err != nil || fail != nil {
-			return fail, nil, err
+			return fetchPointer(fail, in.Collection), nil, err
 		}
 		items, _ := page["items"].([]any)
 		noun := "documents"

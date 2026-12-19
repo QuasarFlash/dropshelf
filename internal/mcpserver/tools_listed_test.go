@@ -3,9 +3,11 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +18,9 @@ import (
 
 	"github.com/dropshelf/dropshelf/internal/admin"
 	"github.com/dropshelf/dropshelf/internal/api"
+	"github.com/dropshelf/dropshelf/internal/connector/dockind"
 	"github.com/dropshelf/dropshelf/internal/obs"
+	"github.com/dropshelf/dropshelf/internal/store"
 )
 
 const listedYAML = `queries:
@@ -143,16 +147,27 @@ func TestListedToolsSayWhatTheyAre(t *testing.T) {
 	require.Equal(t, 2, seen)
 }
 
-func TestListedFindQueriesNeedsAQuestionOrADrop(t *testing.T) {
+// With neither a question nor a drop the answer is every query the member can ask, so an agent
+// can show that nothing answers a question.
+func TestListedFindQueriesWithNothingListsEverything(t *testing.T) {
 	h := listedHarness(t)
-	s := h.session(t, "alice")
+	s := h.session(t, "bob")
 	for _, args := range []map[string]any{nil, {"drop": ""}} {
 		res := call(t, s, "find_queries", args)
-		require.True(t, res.IsError)
-		require.Contains(t, text(res), "question")
-		require.Contains(t, text(res), "drop")
-		require.Equal(t, "invalid input", res.StructuredContent.(map[string]any)["title"])
+		require.False(t, res.IsError, text(res))
+		require.Equal(t, "6 listed queries you can ask", text(res))
+		requireOutput(t, s, "find_queries", res)
+		require.Len(t, res.StructuredContent.(map[string]any)["matches"], 6)
 	}
+	// A cursor is where a page ended: the drop and the query of its last row.
+	all := call(t, s, "find_queries", map[string]any{}).StructuredContent.(map[string]any)["matches"].([]any)
+	fourth := all[3].(map[string]any)
+	cursor := base64.RawURLEncoding.EncodeToString([]byte(fourth["drop"].(map[string]any)["slug"].(string) + "\n" + fourth["query"].(string)))
+	res := call(t, s, "find_queries", map[string]any{"cursor": cursor})
+	require.False(t, res.IsError, text(res))
+	require.Equal(t, "2 listed queries you can ask", text(res), "from where a page left off")
+	res = call(t, s, "find_queries", map[string]any{"question": "day", "cursor": cursor})
+	require.True(t, res.IsError, "a search has no pages")
 }
 
 // A question that was given and says nothing is not an error: the answer is no match and a
@@ -396,4 +411,53 @@ func TestListedInstructionsNameTheToolsWhenOn(t *testing.T) {
 	off := Instructions(inst)
 	require.NotContains(t, off, "find_queries", "a tool the instance does not serve is not named")
 	require.NotContains(t, off, "ask_query")
+}
+
+// A query on a drop's own documents is found and asked like any other, and answers rows.
+func TestListedAskQueryOnDocuments(t *testing.T) {
+	h := listedHarness(t)
+	ctx := context.Background()
+	require.NoError(t, dockind.Ensure(ctx, h.st, h.now))
+	dockind.Setup(dockind.Options{Docs: h.st.Docs()})
+	t.Cleanup(func() { dockind.Setup(dockind.Options{}) })
+	h.seed(t, "alice", "lunch", map[string]string{"index.html": "<p>lunch</p>", "_dropshelf/queries.yaml": `queries:
+  totals:
+    collection: votes
+    group_by: place
+    count: true
+    sum: amount
+    order_by: count
+    order: desc
+    listed: true
+    description: Votes and money per lunch place.
+`})
+	d, err := h.st.Drops().GetBySlug(ctx, "lunch")
+	require.NoError(t, err)
+	lim := store.DocLimits{MaxCollectionsPerDrop: 50, MaxDocsPerDrop: 20000, MaxBytesPerDrop: 64 << 20, MaxDocBytes: 64 << 10}
+	for i, data := range []string{`{"place":"Pho","amount":12}`, `{"place":"Pho","amount":"n/a"}`, `{"place":"Taco Truck","amount":4.5}`} {
+		_, err := h.st.Docs().Create(ctx, &store.Doc{DropID: d.ID, Collection: "votes", ID: "v" + strconv.Itoa(i), Data: json.RawMessage(data),
+			CreatedBy: d.OwnerID, UpdatedBy: d.OwnerID, CreatedAt: h.now, UpdatedAt: h.now}, store.Actor{UserID: d.OwnerID}, lim)
+		require.NoError(t, err)
+	}
+	alice := h.session(t, "alice")
+
+	res := call(t, alice, "find_queries", map[string]any{"drop": "lunch"})
+	require.False(t, res.IsError, text(res))
+	requireOutput(t, alice, "find_queries", res)
+	m := res.StructuredContent.(map[string]any)["matches"].([]any)[0].(map[string]any)
+	require.Equal(t, "totals", m["query"])
+	require.Equal(t, "documents", m["kind"])
+	require.Equal(t, "ready", m["availability"])
+	require.Equal(t, "votes", m["collection"], "the collection the query reads")
+
+	res = call(t, alice, "ask_query", map[string]any{"drop": "lunch", "query": "totals"})
+	require.False(t, res.IsError, text(res))
+	requireOutput(t, alice, "ask_query", res)
+	require.Equal(t, "totals on lunch: 2 rows", text(res))
+	out := res.StructuredContent.(map[string]any)
+	require.Equal(t, true, out["complete"])
+	wire := mustJSON(t, out["result"])
+	require.Contains(t, wire, `["Pho",2,12]`)
+	require.Contains(t, wire, `["Taco Truck",1,4.5]`)
+	require.Contains(t, wire, `"skipped":1`)
 }

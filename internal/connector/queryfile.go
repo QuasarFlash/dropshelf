@@ -35,9 +35,12 @@ const (
 type QueryDef struct {
 	Name, Source, SQL string
 	// Tool and Args are a tool call, for a source whose kind calls tools: Args is the file's
-	// mapping as canonical JSON, keys sorted. A query has SQL or a Tool, never both.
+	// mapping as canonical JSON, keys sorted.
 	Tool string
 	Args json.RawMessage
+	// Docs is a read of one of the drop's own collections, on the built-in source DocsSource. A
+	// query has exactly one of SQL, Tool and Docs.
+	Docs *DocsDef
 	// As names the grant the query runs under, kind:value, everyone or role; empty lets the deploy
 	// pick (grants addendum 3).
 	As     string
@@ -77,6 +80,20 @@ type queryYAML struct {
 	Listed      *bool                `yaml:"listed"`
 	Description *string              `yaml:"description"`
 	Note        *string              `yaml:"note"`
+	// A collection query's own keys (queryfile_docs.go).
+	Collection string    `yaml:"collection"`
+	Where      yaml.Node `yaml:"where"`
+	OrderBy    *string   `yaml:"order_by"`
+	Order      *string   `yaml:"order"`
+	Fields     yaml.Node `yaml:"fields"`
+	GroupBy    *string   `yaml:"group_by"`
+	Count      *bool     `yaml:"count"`
+	Sum        yaml.Node `yaml:"sum"`
+	Min        yaml.Node `yaml:"min"`
+	Max        yaml.Node `yaml:"max"`
+	Avg        yaml.Node `yaml:"avg"`
+	// CountDistinct is count_distinct: the field whose different values are counted.
+	CountDistinct yaml.Node `yaml:"count_distinct"`
 }
 
 type paramYAML struct {
@@ -118,11 +135,31 @@ func (q queryYAML) def(name string) (QueryDef, error) {
 	if !queryName.MatchString(name) {
 		return QueryDef{}, fmt.Errorf("query %s: a name is lower-case letters, digits and _, starting with a letter or digit, at most 64 characters", name)
 	}
+	hasArgs := q.Args.Kind != 0 && !nullNode(&q.Args)
+	collection := q.Collection != ""
+	if keys := q.docsKeys(); !collection && len(keys) > 0 {
+		return fail("%s is for a collection query, one that names a collection of the drop's own documents", keys[0])
+	}
+	if collection {
+		switch {
+		case q.Source != "":
+			return fail("names a collection and a source; a collection query reads the drop's own documents and takes no source")
+		case q.SQL != "" || q.Tool != "":
+			return fail("has a collection beside sql or tool; a query is one statement, one tool call or one collection")
+		case hasArgs:
+			return fail("has args, which are for a tool call")
+		case q.Cache != nil:
+			return fail("has a cache, which a collection query does not take: it reads the documents as they are at each ask")
+		case q.As != nil:
+			return fail("has as, which a collection query does not take: it reads what anyone who can open the drop can read")
+		}
+		q.Source = DocsSource
+	}
 	if q.Source == "" {
 		return fail("names no source")
 	}
-	hasArgs := q.Args.Kind != 0 && !nullNode(&q.Args)
 	switch {
+	case collection:
 	case q.SQL == "" && q.Tool == "":
 		return fail("has no sql and no tool")
 	case q.SQL != "" && q.Tool != "":
@@ -180,6 +217,13 @@ func (q queryYAML) def(name string) (QueryDef, error) {
 		d.Params = append(d.Params, param)
 	}
 	d.Params = canonicalParams(d.Params)
+	if collection {
+		docs, err := q.docs(d.Params)
+		if err != nil {
+			return fail("%v", err)
+		}
+		d.Docs = docs
+	}
 	if q.Description != nil {
 		d.Description = strings.TrimSpace(*q.Description)
 		if strings.ContainsAny(d.Description, "\r\n\v\f\u0085\u2028\u2029") {

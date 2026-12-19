@@ -160,6 +160,8 @@ func cutRows(body []byte) ([]byte, bool, map[string]int64, error) {
 	var ans struct {
 		Columns json.RawMessage   `json:"columns"`
 		Rows    []json.RawMessage `json:"rows"`
+		// Skipped is how many documents a sum over a drop's own documents left out; it is kept.
+		Skipped json.RawMessage `json:"skipped"`
 	}
 	if err := json.Unmarshal(body, &ans); err != nil || ans.Columns == nil || ans.Rows == nil {
 		return nil, false, nil, errNoAnswer
@@ -167,14 +169,18 @@ func cutRows(body []byte) ([]byte, bool, map[string]int64, error) {
 	if len(ans.Rows) <= askMaxRows && wire(body) <= askMaxBytes {
 		return body, true, nil, nil
 	}
-	room := askMaxBytes - len(rowsOpen) - wire(ans.Columns) - len(rowsMid) - len("[]") - len(rowsClose)
+	tail := rowsClose
+	if len(ans.Skipped) > 0 {
+		tail = `,"skipped":` + string(ans.Skipped) + rowsClose
+	}
+	room := askMaxBytes - len(rowsOpen) - wire(ans.Columns) - len(rowsMid) - len("[]") - len(tail)
 	if room < 0 {
 		return nil, false, nil, errTooLarge
 	}
 	kept := leading(ans.Rows, room, askMaxRows)
 	out := make([]byte, 0, askMaxBytes)
 	out = append(append(append(out, rowsOpen...), ans.Columns...), rowsMid...)
-	out = list(out, kept, []byte(rowsClose))
+	out = list(out, kept, []byte(tail))
 	if len(kept) == len(ans.Rows) {
 		return out, true, nil, nil
 	}

@@ -149,6 +149,9 @@ func TestGuidePlatform(t *testing.T) {
 	var sec struct{ Type, Section, Guide string }
 	require.NoError(t, json.Unmarshal(e.out.Bytes(), &sec))
 	require.Equal(t, "Read company data", sec.Section)
+	// A query on the drop's own documents is a section of its own, not a part of company data.
+	require.Equal(t, ExitOK, e.run("guide", "platform", "documents"), e.err.String())
+	require.True(t, strings.HasPrefix(e.out.String(), "## A query on the drop's own documents"), e.out.String()[:80])
 	require.Equal(t, ExitUsage, e.run("guide", "platform", "no-such-thing"))
 	require.Contains(t, e.err.String(), "The sections are: ")
 	require.Equal(t, ExitOK, e.run("guide", "site"), e.err.String())

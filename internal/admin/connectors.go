@@ -175,6 +175,10 @@ func (s *Service) needConnectors() error {
 // apply checks in against the defaults, the ceilings and the driver, and writes it onto src. create
 // says whether nil limits take the instance defaults or keep src's.
 func (s *Service) apply(src *store.ConnectorSource, in SourceInput, create bool) error {
+	// A source that had the name before it was kept may keep it; none is made with it or renamed to it.
+	if in.Name == connector.DocsSource && src.Name != connector.DocsSource {
+		return inputErr("The name %s is kept for the built-in source that reads a drop's own documents.", connector.DocsSource)
+	}
 	if !sourceName.MatchString(in.Name) {
 		return inputErr("A source name is lower-case letters, digits, _ and -, starting with a letter or digit, at most 64 characters.")
 	}
@@ -461,6 +465,9 @@ func (s *Service) UpdateSource(ctx context.Context, a Actor, id string, in Sourc
 	if err != nil {
 		return nil, nil, err
 	}
+	if connector.BuiltIn(stored) {
+		return nil, nil, ErrBuiltIn
+	}
 	// Read outside the transaction: checking added tools asks the server what they are.
 	if err := s.checkMCPInput(ctx, a, stored, in); err != nil {
 		return nil, nil, err
@@ -635,6 +642,10 @@ func approveWaiting(ctx context.Context, tx store.Store, src *store.ConnectorSou
 // are read with the caller's own connection (SourceTools).
 var ErrNoCatalog = errors.New("admin: this source has tools, read with your own connection, not tables")
 
+// ErrBuiltIn is a change, a test or a deletion of the built-in source, which the instance makes
+// and nobody sets up.
+var ErrBuiltIn = fmt.Errorf("%w: the source is built in", store.ErrConflict)
+
 var ErrGrantsChanged = fmt.Errorf("%w: the source's grants changed since they were read", store.ErrConflict)
 
 // Impact is what a re-check did, or a dry run would do: queries blocked, restored and blocked as not
@@ -656,6 +667,9 @@ func (s *Service) GrantsImpact(ctx context.Context, id string, grants []store.So
 	cur, err := s.Store.Connectors().GetSource(ctx, id)
 	if err != nil {
 		return Impact{}, err
+	}
+	if connector.BuiltIn(cur) {
+		return Impact{}, ErrBuiltIn
 	}
 	if cur.Kind != kindSQL {
 		return Impact{}, inputErr("An MCP source takes no grants: the server decides what each member may see.")
@@ -818,6 +832,10 @@ func (s *Service) recheck(ctx context.Context, a Actor, sourceID, dropID string,
 		return impact, err
 	}
 	if len(qs) == 0 {
+		return impact, nil
+	}
+	if connector.BuiltIn(src) {
+		// Nothing decides a read of the drop's own documents but who may open the drop.
 		return impact, nil
 	}
 	if src.Kind != kindSQL {
@@ -1125,6 +1143,9 @@ func (s *Service) DeleteSource(ctx context.Context, a Actor, id string) error {
 		if err != nil {
 			return err
 		}
+		if connector.BuiltIn(src) {
+			return ErrBuiltIn
+		}
 		name = src.Name
 		return tx.Connectors().DeleteSource(ctx, id)
 	})
@@ -1186,6 +1207,9 @@ func (s *Service) TestSource(ctx context.Context, id string) (TestResult, error)
 	if err != nil {
 		return TestResult{}, err
 	}
+	if connector.BuiltIn(src) {
+		return TestResult{}, ErrBuiltIn
+	}
 	if src.Kind != kindSQL {
 		return TestResult{}, ErrNoCatalog
 	}
@@ -1213,6 +1237,9 @@ func (s *Service) TestTyped(ctx context.Context, id string, in SourceInput) (Tes
 		cur, err := s.Store.Connectors().GetSource(ctx, id)
 		if err != nil {
 			return TestResult{}, err
+		}
+		if connector.BuiltIn(cur) {
+			return TestResult{}, ErrBuiltIn
 		}
 		src = cur
 		if in.Name == "" {
@@ -1267,6 +1294,9 @@ func (s *Service) SourceCatalog(ctx context.Context, id string, scope *connector
 	src, err := s.Store.Connectors().GetSource(ctx, id)
 	if err != nil {
 		return connector.Catalog{}, err
+	}
+	if connector.BuiltIn(src) {
+		return connector.Catalog{}, ErrBuiltIn
 	}
 	if src.Kind != kindSQL {
 		return connector.Catalog{}, ErrNoCatalog
@@ -1536,6 +1566,10 @@ func (s *Service) SourcesFor(ctx context.Context, p auth.Principal, groups []str
 	}
 	out := []MemberSource{}
 	for _, src := range all {
+		if connector.BuiltIn(&src) {
+			// Not a source to write a statement or a call for: a drop reads its own documents.
+			continue
+		}
 		if src.Kind != kindSQL {
 			// Every member may use a source that signs each of them in: it decides what they see.
 			out = append(out, MemberSource{Source: src})
@@ -1562,6 +1596,9 @@ func (s *Service) RunAdHoc(ctx context.Context, p auth.Principal, groups []strin
 	src, err := s.Store.Connectors().GetSourceByName(ctx, sourceName)
 	if err != nil {
 		return nil, err
+	}
+	if connector.BuiltIn(src) {
+		return nil, store.ErrNotFound
 	}
 	if src.Kind != kindSQL {
 		return nil, inputErr("Source %s is an MCP server: give run_query a tool and its args, not sql.", src.Name)

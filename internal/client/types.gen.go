@@ -98,11 +98,13 @@ type AskAnswer struct {
 	Drop        AskAnswerDrop `json:"drop"`
 	// When the source gave this answer; earlier than now when it comes from the cache.
 	FetchedAt time.Time `json:"fetchedAt"`
+	// Present when complete is false: what an asker can do, which names the parameters the query takes when it takes any.
+	Hint *string `json:"hint,omitempty"`
 	// Present when complete is false: how much was dropped, as rows, items or bytes.
 	LeftOut map[string]int `json:"leftOut,omitempty"`
 	// How to read the answer, in its writer's words; empty when there is none.
 	Note string `json:"note"`
-	// For a statement, {columns, rows} as the drop's page gets them. For a call on an MCP server, what the tool returned.
+	// For a statement, {columns, rows} as the drop's page gets them. For a read of the drop's own documents, the same, with skipped when a sum left documents out: how many had a value that is not a number. For a call on an MCP server, what the tool returned.
 	Result json.RawMessage `json:"result"`
 }
 
@@ -150,6 +152,41 @@ type CatalogRelationColumns struct {
 	Name string `json:"name"`
 	// string, int, number, bool, date, timestamp, json or bytes.
 	Type string `json:"type"`
+}
+
+type CollectionRead struct {
+	// The aggregates each row has, as columns named fn_field. A document whose field is not a number is left out of sum, min, max and avg. count_distinct is how many different values the field holds: a missing field and null are not counted.
+	Aggs []CollectionReadAggs `json:"aggs,omitempty"`
+	// The collection of the drop's own documents it reads.
+	Collection string `json:"collection"`
+	// True when each row has a count column.
+	Count *bool `json:"count,omitempty"`
+	// True for descending order.
+	Desc *bool `json:"desc,omitempty"`
+	// The fields each row returns, in order. Absent for a read that counts or aggregates.
+	Fields []string `json:"fields,omitempty"`
+	// The field whose values the rows are grouped by. Absent for one row over the whole collection.
+	GroupBy *string `json:"groupBy,omitempty"`
+	// What the rows are ordered by: a field for a read of fields; the group, count or an aggregate's column for a grouped read.
+	OrderBy *string `json:"orderBy,omitempty"`
+	// The conditions a document meets to be read. All of them hold.
+	Where []CollectionReadWhere `json:"where,omitempty"`
+}
+
+type CollectionReadAggs struct {
+	// The numeric field it reads. For count_distinct a field of any type, or createdBy or updatedBy.
+	Field string `json:"field"`
+	// sum, min, max, avg or count_distinct.
+	Fn string `json:"fn"`
+}
+
+type CollectionReadWhere struct {
+	// A top-level field of a document, or one of id, rev, createdAt, updatedAt, createdBy and updatedBy.
+	Field string `json:"field"`
+	// eq, ne, gt, gte, lt, lte or in.
+	Op string `json:"op"`
+	// The value: text, a number, true or false, for in a list of those, or the text {{name}} for a parameter.
+	Value json.RawMessage `json:"value"`
 }
 
 type CollectionStat struct {
@@ -245,6 +282,8 @@ type Connection struct {
 }
 
 type ConnectorSource struct {
+	// Present and true for the source that is built in: it reads each drop's own documents, and it is not changed, tested or deleted.
+	BuiltIn *bool `json:"builtIn,omitempty"`
 	// A duration such as 15m.
 	CacheDefault string `json:"cacheDefault"`
 	// A duration such as 1m.
@@ -255,14 +294,14 @@ type ConnectorSource struct {
 	Connections *int `json:"connections,omitempty"`
 	// When it was connected.
 	CreatedAt time.Time `json:"createdAt"`
-	// postgres, snowflake or mcp.
+	// postgres, snowflake, mcp or documents.
 	Driver string        `json:"driver"`
 	Grants []SourceGrant `json:"grants"`
 	// Send it back with grants, so a save over another admin's is refused.
 	GrantsVersion int64 `json:"grantsVersion"`
 	// The source id.
 	ID string `json:"id"`
-	// sql for a database, mcp for an MCP server.
+	// sql for a database, mcp for an MCP server, documents for the built-in source.
 	Kind          string `json:"kind"`
 	MaxBytes      int64  `json:"maxBytes"`
 	MaxConcurrent int    `json:"maxConcurrent"`
@@ -484,6 +523,8 @@ type DropQuery struct {
 	// The query's own cache time, empty for the source's default.
 	Cache   string             `json:"cache"`
 	Columns []DropQueryColumns `json:"columns"`
+	// For a query on the drop's own documents: what it reads.
+	Docs *CollectionRead `json:"docs,omitempty"`
 	// Present for a query the live version lists for members' agents.
 	Listing *QueryListing `json:"listing,omitempty"`
 	Name    string        `json:"name"`
@@ -693,8 +734,10 @@ type InstancePlatformDB struct {
 }
 
 type ListedQuery struct {
-	// Whether the caller could ask it now, as far as their stored connection to the source says; the source itself is not asked. A database is always ready. One of: ready, connect_required, reconnect_required.
+	// Whether the caller could ask it now, as far as their stored connection to the source says; the source itself is not asked. A database and a drop's own documents are always ready. One of: ready, connect_required, reconnect_required.
 	Availability string `json:"availability"`
+	// The collection a query of kind documents reads. The caller may read it through the drop too: fetch /_dropshelf/db/{collection} on the drop's address. Absent for the other kinds.
+	Collection *string `json:"collection,omitempty"`
 	// Where the caller connects to the source. Present unless availability is ready.
 	ConnectURL *string `json:"connectUrl,omitempty"`
 	// What the query answers, in its writer's one line.
@@ -702,7 +745,7 @@ type ListedQuery struct {
 	Drop        ListedQueryDrop `json:"drop"`
 	// The parameters an ask may pass. One with a default may be left out.
 	Inputs []ListedQueryInput `json:"inputs"`
-	// sql for a statement on a database, mcp for a call on an MCP server. One of: sql, mcp.
+	// sql for a statement on a database, mcp for a call on an MCP server, documents for a read of the drop's own documents. One of: sql, mcp, documents.
 	Kind string `json:"kind"`
 	// The query's name within its drop.
 	Query string `json:"query"`
@@ -734,6 +777,8 @@ type ListedQueryMatches struct {
 	// With no matches: what to pass instead.
 	Hint    *string       `json:"hint,omitempty"`
 	Matches []ListedQuery `json:"matches"`
+	// Present when a list of every query the caller can ask has more: pass it as cursor for the next page.
+	NextCursor *string `json:"nextCursor,omitempty"`
 }
 
 type LiveMoved struct {
@@ -1036,8 +1081,10 @@ type QueryApproval struct {
 	// The admin, empty for an automatic decision.
 	DecidedBy *string `json:"decidedBy,omitempty"`
 	// Who deployed the version that serves it.
-	DeployedBy *string           `json:"deployedBy,omitempty"`
-	Drop       QueryApprovalDrop `json:"drop"`
+	DeployedBy *string `json:"deployedBy,omitempty"`
+	// For a query on a drop's own documents: what it reads.
+	Docs *CollectionRead   `json:"docs,omitempty"`
+	Drop QueryApprovalDrop `json:"drop"`
 	// What approval is keyed on, with the drop and source.
 	Hash string `json:"hash"`
 	// Present for a query the drop's live version lists for members' agents.
@@ -1051,7 +1098,7 @@ type QueryApproval struct {
 	// An admin's reason, or why it was blocked.
 	Reason string              `json:"reason"`
 	Source QueryApprovalSource `json:"source"`
-	// The newest version's SQL; empty for a query that calls an MCP server.
+	// The newest version's SQL; empty for a query that calls an MCP server or reads the drop's own documents.
 	SQL string `json:"sql"`
 	// One of: approved, pending, denied, blocked.
 	State   string     `json:"state"`

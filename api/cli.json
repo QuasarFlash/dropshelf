@@ -618,8 +618,14 @@
       "subcommands": [
         {
           "name": "queries find",
-          "synopsis": "dropshelf queries find <question>",
-          "flags": []
+          "synopsis": "dropshelf queries find [<question>]",
+          "flags": [
+            {
+              "name": "--cursor",
+              "value": true,
+              "usage": "the next page of every query you can ask, as the last page named it"
+            }
+          ]
         },
         {
           "name": "queries ask",

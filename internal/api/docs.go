@@ -219,7 +219,7 @@ func RenderPlatformGuide(inst InstanceRepr) []byte {
 	if inst.Platform.Connectors.Enabled {
 		para += " This instance enables connectors: `list_sources` names the sources you may use."
 	} else {
-		para += " This instance does not enable connectors: skip the section \"Read company data\"."
+		para += " This instance does not enable connectors: skip the sections \"Read company data\" and \"A query on the drop's own documents\"."
 	}
 	out := make([]byte, 0, len(b)+len(para))
 	out = append(out, b[:start]...)

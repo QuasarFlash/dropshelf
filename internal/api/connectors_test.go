@@ -14,6 +14,7 @@ import (
 	"github.com/dropshelf/dropshelf/internal/admin"
 	"github.com/dropshelf/dropshelf/internal/connector"
 	"github.com/dropshelf/dropshelf/internal/connector/connectortest"
+	"github.com/dropshelf/dropshelf/internal/connector/dockind"
 	_ "github.com/dropshelf/dropshelf/internal/connector/postgres"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
@@ -367,4 +368,108 @@ func TestADropsQueriesReadEveryApproval(t *testing.T) {
 	qs := out["queries"].([]any)
 	require.Len(t, qs, 1)
 	require.Equal(t, "approved", qs[0].(map[string]any)["state"])
+}
+
+// builtInSource is the fixture with connectors on and the documents source there.
+func builtInSource(t *testing.T) (*fixture, *store.ConnectorSource) {
+	t.Helper()
+	f := newFixture(t)
+	withConnectors(t, f)
+	require.NoError(t, dockind.Ensure(context.Background(), f.st, f.now))
+	src, err := f.st.Connectors().GetSourceByName(context.Background(), connector.DocsSource)
+	require.NoError(t, err)
+	return f, src
+}
+
+func TestTheBuiltInSourceIsNotListedForMembers(t *testing.T) {
+	f, _ := builtInSource(t)
+	rr, out := f.do(t, call{method: "GET", path: "/api/v1/connectors", user: "alice"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Empty(t, out["sources"], "it is not a source a member writes a statement or a call for")
+	rr, out = f.do(t, call{method: "GET", path: "/api/v1/connections", user: "alice"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.Empty(t, out["connections"], "there is nothing to sign in to")
+	rr, _ = f.do(t, call{method: "GET", path: "/api/v1/connectors/documents", user: "alice"})
+	require.Equal(t, http.StatusNotFound, rr.Code, "as a source that is not there")
+	rr, _ = f.do(t, call{method: "POST", path: "/api/v1/connectors/documents/run", user: "alice", body: `{"sql":"SELECT 1"}`, contentType: "application/json"})
+	require.Equal(t, http.StatusNotFound, rr.Code)
+}
+
+func TestTheBuiltInSourceCannotBeChanged(t *testing.T) {
+	f, src := builtInSource(t)
+	// An admin sees it, marked as built in.
+	rr, out := f.do(t, call{method: "GET", path: "/api/v1/admin/connectors", user: "admin"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	list := out["sources"].([]any)
+	require.Len(t, list, 1)
+	require.Equal(t, true, list[0].(map[string]any)["builtIn"])
+	require.Equal(t, "documents", list[0].(map[string]any)["kind"])
+
+	for name, c := range map[string]call{
+		"change": {method: "PATCH", path: "/api/v1/admin/connectors/" + src.ID, body: `{"maxRows":5}`, contentType: "application/json"},
+		"rename": {method: "PATCH", path: "/api/v1/admin/connectors/" + src.ID, body: `{"name":"mine"}`, contentType: "application/json"},
+		"delete": {method: "DELETE", path: "/api/v1/admin/connectors/" + src.ID},
+		"test":   {method: "POST", path: "/api/v1/admin/connectors/" + src.ID + "/test", body: `{}`, contentType: "application/json"},
+		"typed":  {method: "POST", path: "/api/v1/admin/connectors/test?source=" + src.ID, body: `{"driver":"postgres","config":{"host":"db"}}`, contentType: "application/json"},
+	} {
+		c.user = "admin"
+		rr, _ := f.do(t, c)
+		require.Equal(t, http.StatusConflict, rr.Code, "%s: %s", name, rr.Body.String())
+		require.Contains(t, rr.Body.String(), "built in", name)
+	}
+	got, err := f.st.Connectors().GetSource(context.Background(), src.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1000, got.MaxRows)
+	require.Equal(t, connector.DocsSource, got.Name)
+}
+
+func TestASourceCannotTakeTheReservedName(t *testing.T) {
+	f := newFixture(t)
+	withConnectors(t, f)
+	rr, _ := f.do(t, call{method: "POST", path: "/api/v1/admin/connectors", user: "admin", body: sourceBody(t, "documents", nil), contentType: "application/json"})
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "kept for the built-in source")
+
+	rr, out := f.do(t, call{method: "POST", path: "/api/v1/admin/connectors", user: "admin", body: sourceBody(t, "sales", nil), contentType: "application/json"})
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	rr, _ = f.do(t, call{method: "PATCH", path: "/api/v1/admin/connectors/" + out["id"].(string), user: "admin", body: `{"name":"documents"}`, contentType: "application/json"})
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "kept for the built-in source")
+}
+
+// An instance may have had a source of that name before the name was kept: it stays the admin's.
+func TestAnOlderSourceWithTheReservedNameIsStillTheAdmins(t *testing.T) {
+	f := newFixture(t)
+	withConnectors(t, f)
+	ctx := context.Background()
+	rr, out := f.do(t, call{method: "POST", path: "/api/v1/admin/connectors", user: "admin", body: sourceBody(t, "sales", nil), contentType: "application/json"})
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	id := out["id"].(string)
+	src, err := f.st.Connectors().GetSource(ctx, id)
+	require.NoError(t, err)
+	src.Name = connector.DocsSource
+	require.NoError(t, f.st.Connectors().UpdateSource(ctx, src))
+
+	rr, out = f.do(t, call{method: "PATCH", path: "/api/v1/admin/connectors/" + id, user: "admin", body: `{"maxRows":50}`, contentType: "application/json"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	require.EqualValues(t, 50, out["maxRows"])
+	require.NotContains(t, out, "builtIn")
+	rr, _ = f.do(t, call{method: "DELETE", path: "/api/v1/admin/connectors/" + id, user: "admin"})
+	require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
+}
+
+func TestTheSchemaSaysASourceMayBeBuiltIn(t *testing.T) {
+	doc, err := OpenAPIJSON("https://drop.example.com")
+	require.NoError(t, err)
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct{ Description string }
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal(doc, &spec))
+	props := spec.Components.Schemas["ConnectorSource"].Properties
+	require.Contains(t, props["builtIn"].Description, "built in")
+	require.Contains(t, props["kind"].Description, "documents")
 }

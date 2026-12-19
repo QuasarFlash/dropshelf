@@ -223,3 +223,24 @@ func TestANewDropCanStartAsADraft(t *testing.T) {
 	require.False(t, res.IsError, text(res))
 	require.NotNil(t, res.StructuredContent.(map[string]any)["currentDeploy"])
 }
+
+// A member who may open a drop but not edit it is refused the owner's reading tools, and the
+// refusal names the tool that reads what the drop's pages read.
+func TestOwnerOnlyDataReadsPointAtFetchFromDrop(t *testing.T) {
+	h := newHarnessDB(t)
+	h.seed(t, "alice", "poll", map[string]string{"index.html": "x"})
+	bob := h.session(t, "bob")
+
+	res := call(t, bob, "list_documents", map[string]any{"slug": "poll", "collection": "votes"})
+	require.True(t, res.IsError)
+	require.Contains(t, text(res), "Only the owner, an editor or an admin")
+	require.Contains(t, text(res), "fetch_from_drop with path /_dropshelf/db/votes reads what its pages read")
+
+	res = call(t, bob, "list_collections", map[string]any{"slug": "poll"})
+	require.True(t, res.IsError)
+	require.Contains(t, text(res), "fetch_from_drop with path /_dropshelf/db/<collection> reads what its pages read")
+
+	// A drop that is not there is still only that.
+	res = call(t, bob, "list_documents", map[string]any{"slug": "nope", "collection": "votes"})
+	require.Equal(t, "no such drop: nope", text(res))
+}

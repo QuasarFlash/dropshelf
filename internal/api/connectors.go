@@ -56,10 +56,13 @@ func init() {
 
 // ConnectorSourceRepr is a source as the admin panel shows it.
 type ConnectorSourceRepr struct {
-	ID            string              `json:"id"`
-	Name          string              `json:"name"`
-	Kind          string              `json:"kind"`
-	Driver        string              `json:"driver"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Driver string `json:"driver"`
+	// BuiltIn marks the source the instance makes, which reads a drop's own documents. It is not
+	// changed, tested or deleted.
+	BuiltIn       bool                `json:"builtIn,omitempty"`
 	Config        json.RawMessage     `json:"config"`
 	Secret        string              `json:"secret"`
 	Grants        []store.SourceGrant `json:"grants"`
@@ -122,7 +125,7 @@ func connectorSourceRepr(s *store.ConnectorSource) ConnectorSourceRepr {
 	if grants == nil {
 		grants = []store.SourceGrant{}
 	}
-	return ConnectorSourceRepr{ID: s.ID, Name: s.Name, Kind: s.Kind, Driver: s.Driver, Config: s.Config, Secret: secret, Grants: grants, GrantsVersion: s.GrantsVersion,
+	return ConnectorSourceRepr{ID: s.ID, Name: s.Name, Kind: s.Kind, Driver: s.Driver, BuiltIn: connector.BuiltIn(s), Config: s.Config, Secret: secret, Grants: grants, GrantsVersion: s.GrantsVersion,
 		CacheDefault: shortDuration(s.CacheDefault), CacheMin: shortDuration(s.CacheMin),
 		Timeout: shortDuration(s.Timeout), MaxRows: s.MaxRows, MaxBytes: s.MaxBytes, MaxConcurrent: s.MaxConcurrent,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt}
@@ -230,6 +233,9 @@ func (h *handlers) connectorErr(w http.ResponseWriter, r *http.Request, err erro
 			"Kept versions of these drops read this source: "+strings.Join(inUse.Slugs, ", ")+". Delete those versions or drops first.", inUse.Slugs)
 	case errors.Is(err, admin.ErrNoCatalog):
 		WriteProblem(w, r, http.StatusConflict, "No tables", "This source is an MCP server: it has tools, not tables. Save it, connect to it, then load its tools.")
+	case errors.Is(err, admin.ErrBuiltIn):
+		WriteProblem(w, r, http.StatusConflict, "Built-in source",
+			"This source is built in: it reads each drop's own documents, and it is not changed, tested or deleted.")
 	case errors.Is(err, admin.ErrGrantsChanged):
 		WriteProblem(w, r, http.StatusConflict, "Grants changed", "Another admin changed this source's grants since you read them. Reload them and save again.")
 	case errors.Is(err, store.ErrConflict):
@@ -422,6 +428,10 @@ func (h *handlers) testConnectorSource(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
+	if connector.BuiltIn(src) {
+		h.connectorErr(w, r, admin.ErrBuiltIn)
+		return
+	}
 	if src.Kind != sqlKind {
 		// A source that signs each member in is tested by reading its tools as the admin asking.
 		tools, err := h.Admin.SourceTools(r.Context(), principal(r), src.Name)
@@ -491,7 +501,7 @@ func (h *handlers) listConnectorMembers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	out := []SourceMemberRepr{}
-	if src.Kind == sqlKind {
+	if src.Kind == sqlKind || connector.BuiltIn(src) {
 		writeJSON(w, http.StatusOK, map[string]any{"members": out})
 		return
 	}
@@ -532,6 +542,10 @@ func (h *handlers) testConnectorFields(w http.ResponseWriter, r *http.Request) {
 		var err error
 		if cur, err = h.Store.Connectors().GetSource(r.Context(), id); err != nil {
 			writeErr(w, r, err)
+			return
+		}
+		if connector.BuiltIn(cur) {
+			h.connectorErr(w, r, admin.ErrBuiltIn)
 			return
 		}
 	}
@@ -623,7 +637,9 @@ type ApprovalRowRepr struct {
 	Hash   string             `json:"hash"`
 	SQL    string             `json:"sql"`
 	// Tool is the tool a call names, for a query that calls an MCP server.
-	Tool       string           `json:"tool,omitempty"`
+	Tool string `json:"tool,omitempty"`
+	// Docs is what a query on the drop's own documents reads.
+	Docs       json.RawMessage  `json:"docs,omitempty"`
 	State      string           `json:"state"`
 	Reason     string           `json:"reason"`
 	Note       string           `json:"note"`
@@ -757,6 +773,10 @@ func (h *handlers) listQueryApprovals(w http.ResponseWriter, r *http.Request) {
 		if a.Tool != "" {
 			// A call runs on each visitor's own connection, under no grant.
 			row.BoundTo = []store.GrantRef{}
+		}
+		if len(a.Docs) > 0 {
+			// A read of the drop's own documents runs under no grant either.
+			row.Docs, row.BoundTo = docsShown(a.Docs), []store.GrantRef{}
 		}
 		row.Drop.ID, row.Drop.Slug = a.DropID, a.DropSlug
 		row.Source.ID, row.Source.Name = a.SourceID, a.SourceName
@@ -948,6 +968,10 @@ func (h *handlers) memberSource(w http.ResponseWriter, r *http.Request) (*store.
 	if err == nil && src.Kind == sqlKind && !connector.MayUse(connector.WhoOf(principal(r), groups), src) {
 		err = store.ErrNotFound
 	}
+	if err == nil && connector.BuiltIn(src) {
+		// Not a source to describe or to run on: a drop reads its own documents through a query.
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		writeErr(w, r, err)
 		return nil, nil, false
@@ -1084,6 +1108,8 @@ type DropQueryRepr struct {
 	Runs7d       QueryStatsRepr     `json:"runs7d"`
 	// Tool is the tool a query calls on an MCP server; empty for a statement.
 	Tool string `json:"tool,omitempty"`
+	// Docs is what a query on the drop's own documents reads.
+	Docs json.RawMessage `json:"docs,omitempty"`
 	// Listing is set for a query the live version lists for members' agents.
 	Listing *ListingRepr `json:"listing,omitempty"`
 }
@@ -1182,7 +1208,7 @@ func (h *handlers) listDropQueries(w http.ResponseWriter, r *http.Request) {
 				cache = shortDuration(*q.Cache)
 			}
 			item := DropQueryRepr{Name: q.Name, Source: names[q.SourceID], State: state, Reason: row.Reason, Columns: cols,
-				ViewerParams: q.ViewerParams, Cache: cache, BoundTo: freshRefs(q.BoundTo, grants[q.SourceID]), Runs7d: queryStatsRepr(row.Stats7d), Tool: q.Tool}
+				ViewerParams: q.ViewerParams, Cache: cache, BoundTo: freshRefs(q.BoundTo, grants[q.SourceID]), Runs7d: queryStatsRepr(row.Stats7d), Tool: q.Tool, Docs: docsShown(q.Docs)}
 			if live && q.Listed {
 				reason, denied := denials[q.Name]
 				item.Listing = &ListingRepr{Name: q.Name, Description: q.Description, Note: q.Note, Denied: denied, DeniedReason: reason}
@@ -1241,4 +1267,38 @@ func (h *handlers) memberConnErr(w http.ResponseWriter, r *http.Request, src *st
 	default:
 		writeErr(w, r, err)
 	}
+}
+
+// docsShown is a read of a collection as a caller sees it. The publish check keeps a condition's
+// value as JSON text; here it is the value itself, so a list reads as a list. A parameter stays
+// the text {{name}}. What does not read as a collection query goes out as it is.
+func docsShown(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	type cond struct {
+		Field string          `json:"field"`
+		Op    string          `json:"op"`
+		Value json.RawMessage `json:"value"`
+	}
+	var def connector.DocsDef
+	if err := json.Unmarshal(raw, &def); err != nil {
+		return raw
+	}
+	shown := struct {
+		connector.DocsDef
+		Where []cond `json:"where,omitempty"`
+	}{DocsDef: def}
+	for _, c := range def.Where {
+		v := json.RawMessage(c.Value)
+		if !json.Valid(v) {
+			v, _ = json.Marshal(c.Value)
+		}
+		shown.Where = append(shown.Where, cond{Field: c.Field, Op: c.Op, Value: v})
+	}
+	out, err := json.Marshal(shown)
+	if err != nil {
+		return raw
+	}
+	return out
 }

@@ -62,7 +62,7 @@ func TestDescribeListsEveryCommandWithItsFlags(t *testing.T) {
 		return RefCommand{}
 	}
 	require.Equal(t, "dropshelf queries ask <query> [--param name=value]...", findSub(queries.Subcommands, "queries ask").Synopsis)
-	require.Equal(t, "dropshelf queries find <question>", findSub(queries.Subcommands, "queries find").Synopsis)
+	require.Equal(t, "dropshelf queries find [<question>]", findSub(queries.Subcommands, "queries find").Synopsis)
 	require.Contains(t, names(find.Flags), "--where")
 }
 

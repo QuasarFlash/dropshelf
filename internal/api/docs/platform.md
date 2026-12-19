@@ -96,6 +96,10 @@ await votes.delete(id);
   or `id`, `rev`, `createdBy`, `updatedBy`, `createdAt`, `updatedAt`. A missing field equals `null`.
   `list` answers `{ items, next }`; pass `next` back as `after` with the same query, or call
   `all()` for every page.
+- A page of `list` holds 50 documents unless you pass `limit`, which takes at most 200. More is a
+  400: read the rest with `next`.
+- To read a count or a sum of a collection, or to let a member's agent ask what it holds, declare a
+  query on it: see "A query on the drop's own documents".
 - Limits are on `GET $DROPSHELF_URL/api/v1/instance` under `platform.db.limits`: documents per drop
   and per member, bytes per document and per drop, writes per minute. A full quota is a 507; the
   write rate is a 429 with `Retry-After`.
@@ -435,11 +439,80 @@ queries:
 - An answer to an agent is kept small, and `complete: false` with `leftOut` says what was cut: SQL
   rows at 200 rows and 64 KB (`leftOut.rows`), a tool's list at whole items up to 64 KB
   (`leftOut.items`), a tool's text at 64 KB (`leftOut.bytes`). Any other tool result over 64 KB is
-  refused with the code `too_large`. Give a query that answers more a parameter that narrows it.
+  refused with the code `too_large`. Give a query that answers more a parameter that narrows it,
+  and list a query that counts or totals beside one that lists rows: a cut answer's `hint` sends the
+  asker to it.
+- A search matches any word of a question against a query's name, its description and the drop's
+  title, and a query that has more of the words comes first. A plural finds the singular,
+  `sign-ups` finds `signups`, and `quality` finds `high-quality`. With no question and no drop, a search lists every query the member
+  can ask.
 - The three fields are not part of what a query is: changing them keeps its state and its cached
   answers. A publish still checks every query in the file.
 - An admin can switch listed queries off for the instance, or deny one listing with a reason. The
   page's own calls go on working either way.
+
+## A query on the drop's own documents
+
+A query can read the drop's own documents, the ones the page saves with `dropshelf.db`, with no
+outside database or MCP server. It is declared in `_dropshelf/queries.yaml` like a query on company
+data, with the same `params`, `listed`, `description` and `note`, and names a `collection` in place
+of a `source`:
+
+```yaml
+queries:
+  goals:
+    collection: goals
+    where:
+      - [year, eq, "{{year}}"]
+    order_by: track
+    fields: [track, goal, target, status]
+    params:
+      year: { type: int, default: 2026 }
+    listed: true
+    description: Every goal for one year with its target and status.
+  orders_by_place:
+    collection: orders
+    group_by: place
+    count: true
+    sum: amount
+    count_distinct: customer
+    order_by: count
+    order: desc
+    listed: true
+    description: How many lunch orders each place has, from how many customers, and what they cost together.
+```
+
+- It needs connectors and drop data on. It runs from the moment its version is live, its answer
+  is never cached, and it reads for anyone who can open the drop.
+- `where` takes up to 8 conditions `[field, op, value]`, all of which hold; `op` is `eq`, `ne`,
+  `gt`, `gte`, `lt`, `lte` or `in`. A value is written in the file or is one parameter,
+  `"{{name}}"`, compared as its declared type: an `int` matches the number 2026, not the text.
+- A query has `fields` (up to 20, one row per document), or it counts and
+  aggregates: `count: true` and `sum`, `min`, `max`, `avg` with one field each, per value of
+  `group_by` or over the whole collection. Columns are the group's field, `count`, and
+  `sum_amount`-style names. `order_by` takes a field, or for a grouped read one of those columns.
+- `count_distinct` with one field counts the different values the field holds, as the column
+  `count_distinct_customer`. The field is a document's field of any type, `createdBy` or
+  `updatedBy`.
+  - A missing field and `null` are not counted.
+  - The number 1 and the text "1" are two values.
+  - `createdBy` and `updatedBy` are counted by member, so two members with one name are two.
+  - It adds nothing to `skipped`.
+- Fields are top-level fields of a document, or `id`, `rev`, `createdAt`, `updatedAt`, `createdBy`,
+  `updatedBy`. A date or time in a document's own field is compared as text. `createdBy` and
+  `updatedBy` answer the member's name; a condition on them compares the member's id. A parameter
+  compared with `createdAt` or `updatedAt` is a `timestamp`.
+- An answer of more than 1,000 rows is refused as too large. Narrow the query with `where`.
+- A field's column is typed by what the answer holds in it: `string`, `number` or `bool` when every
+  value is one, `json` when they differ, when one is a list or an object, or when none is set.
+  `createdAt` and `updatedAt` are `timestamp`.
+- `sum`, `min`, `max` and `avg` read a field only where it is a number. `skipped` in the answer counts the
+  documents that hold another value there, each once. A missing or `null` field is not counted.
+- A group that no document belongs to has no row. A query compares a field with a value, never two
+  fields of one document, so it cannot count only the documents whose `id` equals their `createdBy`.
+  Where the page keeps one document per member, add `count_distinct: createdBy`: the answer then
+  shows the members beside the documents, and an asker sees they agree.
+- The page reads the same query with `dropshelf.connect('documents').run('orders_by_place')`.
 
 ## Routes behind the calls
 

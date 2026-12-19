@@ -263,6 +263,57 @@ func testDropQueryToolRow(t *testing.T, open Opener) {
 	require.Error(t, err, "a row is a statement or a call, never neither")
 }
 
+// A row may be a read of one of the drop's own collections, kept as the JSON it was given, in
+// place of a statement or a call.
+func testDropQueryKeepsItsCollectionRead(t *testing.T, open Opener) {
+	f := newConnectorFixture(t, open)
+	ctx := context.Background()
+	c := f.s.Connectors()
+	dep := &store.Deploy{ID: newID(), DropID: f.drop.ID, Status: store.DeployReady, Source: "api", CreatedBy: f.owner.ID, CreatedAt: T}
+	require.NoError(t, f.s.Deploys().Create(ctx, dep))
+	docs := json.RawMessage(`{"collection":"votes","groupBy":"place","count":true,"where":[{"field":"year","op":"eq","value":"{{year}}"}]}`)
+	require.NoError(t, c.PutDeployQueries(ctx, dep.ID, []store.DropQuery{{DeployID: dep.ID, Name: "totals", SourceID: f.src.ID, Docs: docs, SQLHash: "d1",
+		Listed: true, Description: "How many votes each place has."}}))
+
+	one, err := c.DeployQuery(ctx, dep.ID, "totals")
+	require.NoError(t, err)
+	require.Equal(t, string(docs), string(one.Docs), "byte for byte: the row's hash is made from it")
+	require.Empty(t, one.SQL)
+	require.Empty(t, one.Tool)
+	require.Empty(t, one.Args)
+	all, err := c.DeployQueries(ctx, dep.ID)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, string(docs), string(all[0].Docs))
+
+	// The admins' list reads it from the query's latest version, as it reads a statement.
+	_, err = c.EnsureApproval(ctx, &store.QueryApproval{DropID: f.drop.ID, SourceID: f.src.ID, SQLHash: "d1", State: store.QueryApproved, DecidedAt: T, FirstName: "totals"})
+	require.NoError(t, err)
+	page, err := c.ListApprovals(ctx, store.ApprovalListOptions{Now: T})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, string(docs), string(page.Items[0].Docs))
+	require.Empty(t, page.Items[0].SQL)
+
+	// A statement's row has none.
+	sqlDep := f.deployWithQuery(t, "signups", "h2")
+	sq, err := c.DeployQuery(ctx, sqlDep.ID, "signups")
+	require.NoError(t, err)
+	require.Nil(t, sq.Docs)
+
+	// A row is one of the three.
+	for name, q := range map[string]store.DropQuery{
+		"a statement and a read": {SQL: "SELECT 1", Docs: docs},
+		"a call and a read":      {Tool: "sales_by_day", Args: json.RawMessage(`{}`), Docs: docs},
+	} {
+		other := &store.Deploy{ID: newID(), DropID: f.drop.ID, Status: store.DeployReady, Source: "api", CreatedBy: f.owner.ID, CreatedAt: T}
+		require.NoError(t, f.s.Deploys().Create(ctx, other))
+		q.DeployID, q.Name, q.SourceID, q.SQLHash = other.ID, "q", f.src.ID, "d2"
+		err := c.PutDeployQueries(ctx, other.ID, []store.DropQuery{q})
+		require.ErrorContains(t, err, "drop_queries_one_kind", name)
+	}
+}
+
 func testSourceWithoutSecret(t *testing.T, open Opener) {
 	f := newConnectorFixture(t, open)
 	ctx := context.Background()

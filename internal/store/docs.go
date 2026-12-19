@@ -52,6 +52,41 @@ type DocQuery struct {
 	After   string
 }
 
+// DocAggregate is a grouped read of one collection: a count and aggregates of numeric fields, per
+// value of GroupBy, or over the whole collection when GroupBy is empty. Fields are top-level keys
+// of data.
+type DocAggregate struct {
+	Where   []DocCond
+	GroupBy string
+	// Count is whether the caller wants the count. A group's Count is filled either way.
+	Count bool
+	Aggs  []DocAgg
+	// OrderBy is "" or GroupBy for the store's order of the group's value, "count", or one of Aggs
+	// as fn:field, such as sum:amount. Groups that tie keep the order of their value.
+	OrderBy string
+	Desc    bool
+	// Limit is the most groups to return; zero or less is 1000.
+	Limit int
+	// MaxBytes is the most bytes of groups and values to read. A read over it stops there with
+	// ErrAggregateTooLarge, so the caller never holds more. Zero or less is no limit.
+	MaxBytes int64
+}
+
+// DocAgg is one aggregate. Fn is sum, min, max or avg of a numeric field, or count_distinct: how
+// many different values a field holds, of any type, where Field may also be createdBy or updatedBy.
+// A missing field and null are no value. Its value is an integer, never null, and it skips nothing.
+type DocAgg struct{ Fn, Field string }
+
+// DocGroup is one row of an aggregate. Group is the group's value as JSON: null for documents
+// without the field or with null there, and for a read with no GroupBy. Values holds one JSON
+// value per Aggs: a number, null when no document of the group has a number in the field, or for a
+// distinct count an integer.
+type DocGroup struct {
+	Group  json.RawMessage
+	Count  int64
+	Values []json.RawMessage
+}
+
 // DocPage is a page of documents and the cursor of the next, "" on the last.
 type DocPage struct {
 	Items []Doc
@@ -135,6 +170,8 @@ var (
 	ErrForbidden = errors.New("store: forbidden")
 	// ErrDocTooLarge is a document whose stored form is over DocLimits.MaxDocBytes.
 	ErrDocTooLarge = errors.New("store: document too large")
+	// ErrAggregateTooLarge is an aggregate whose groups are over the bytes its caller reads.
+	ErrAggregateTooLarge = errors.New("store: the aggregate's groups are larger than its reader takes")
 	// ErrReservedID is a create under an id that is another user's id: a user's id is that user's
 	// (design section 5.3), so nobody, an editor included, occupies a member's slot first.
 	ErrReservedID = errors.New("store: the id belongs to another member")
@@ -157,6 +194,11 @@ type DocRepo interface {
 	// Get is ErrNotFound for a document that does not exist.
 	Get(ctx context.Context, dropID, collection, id string) (*Doc, error)
 	List(ctx context.Context, dropID, collection string, q DocQuery) (DocPage, error)
+	// Aggregate counts and sums a collection's documents in one statement. An aggregate reads a
+	// field only where it is a number; skipped is how many of the documents read have, in a field
+	// some aggregate reads, a value that is neither a number nor null. A read with no GroupBy
+	// answers one row, of an empty collection too.
+	Aggregate(ctx context.Context, dropID, collection string, q DocAggregate) (groups []DocGroup, skipped int64, err error)
 	// Patch merges shallowly; a key whose merge value is JSON null is removed. ErrNotFound,
 	// ErrForbidden, *QuotaExceeded or ErrDocTooLarge.
 	Patch(ctx context.Context, dropID, collection, id string, merge json.RawMessage, by Actor, now time.Time, lim DocLimits) (*Doc, error)

@@ -1032,3 +1032,49 @@ func TestMetricsCarryThePoolAndTheRuntime(t *testing.T) {
 	require.Contains(t, body, `go_sql_wait_duration_seconds_total{db_name="dropshelf"}`)
 	require.Contains(t, body, "\ngo_goroutines ")
 }
+
+func docsConfig(connectors, db bool) *config.Config {
+	cfg := &config.Config{}
+	cfg.Connectors.Enabled, cfg.Platform.DB.Enabled = connectors, db
+	return cfg
+}
+
+func TestEnsureDocsSourceNeedsConnectorsAndTheDocumentDatabase(t *testing.T) {
+	st := lifecycletest.Postgres(t)
+	ctx := context.Background()
+	for _, cfg := range []*config.Config{docsConfig(false, true), docsConfig(true, false)} {
+		require.NoError(t, EnsureDocsSource(ctx, cfg, st, time.Now(), quietLogger()))
+		_, err := st.Connectors().GetSourceByName(ctx, connector.DocsSource)
+		require.ErrorIs(t, err, store.ErrNotFound)
+	}
+	require.NoError(t, EnsureDocsSource(ctx, docsConfig(true, true), st, time.Now(), quietLogger()))
+	src, err := st.Connectors().GetSourceByName(ctx, connector.DocsSource)
+	require.NoError(t, err)
+	require.True(t, connector.BuiltIn(src))
+}
+
+func TestEnsureDocsSourceWarnsOnceWhenTheNameIsTaken(t *testing.T) {
+	st := lifecycletest.Postgres(t)
+	ctx := context.Background()
+	now := time.Now()
+	require.NoError(t, st.Connectors().CreateSource(ctx, &store.ConnectorSource{ID: "01JDOCS0000000000000000000", Name: connector.DocsSource, Kind: "sql", Driver: "postgres",
+		Config: []byte(`{}`), SecretRef: "${DB}", CacheDefault: time.Minute, CacheMin: time.Minute, Timeout: time.Second, MaxRows: 5, MaxBytes: 5, MaxConcurrent: 1,
+		CreatedAt: now, UpdatedAt: now}))
+	var out bytes.Buffer
+	require.NoError(t, EnsureDocsSource(ctx, docsConfig(true, true), st, now, slog.New(slog.NewTextHandler(&out, nil))), "the server still starts")
+	require.Equal(t, 1, strings.Count(out.String(), "level=WARN"), out.String())
+	require.Contains(t, out.String(), "source=documents")
+}
+
+func TestEnsureDocsSourceFailsWhenTheStoreDoes(t *testing.T) {
+	st := lifecycletest.Postgres(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.Error(t, EnsureDocsSource(ctx, docsConfig(true, true), st, time.Now(), quietLogger()))
+}
+
+func TestDocsStoreIsTheDocumentDatabaseWhenItIsOn(t *testing.T) {
+	st := lifecycletest.Postgres(t)
+	require.Nil(t, DocsStore(docsConfig(true, false), st), "off: a query published earlier has nothing to read")
+	require.NotNil(t, DocsStore(docsConfig(true, true), st))
+}

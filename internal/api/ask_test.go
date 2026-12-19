@@ -301,6 +301,41 @@ func TestAskCutsALongAnswer(t *testing.T) {
 	require.Len(t, out["result"].(map[string]any)["rows"], 200)
 	require.Equal(t, false, out["complete"])
 	require.Equal(t, map[string]any{"rows": float64(380)}, out["leftOut"])
+	hint, _ := out["hint"].(string)
+	require.Contains(t, hint, "takes no parameters", "nothing to narrow by, and the hint says so")
+	require.Contains(t, hint, "counts or totals")
+	require.NotContains(t, hint, "narrower")
+}
+
+func TestAskCutHintNamesTheParametersThereAre(t *testing.T) {
+	f := askAPI(t)
+	f.publishQueries(t, "dash", `queries:
+  long:
+    source: sales
+    sql: SELECT a.day, :viewer_email AS who FROM marketing.daily_signups a CROSS JOIN marketing.daily_signups b WHERE a.day >= :from AND a.channel <> :skip ORDER BY a.day LIMIT 580
+    params:
+      from: { type: date, default: "2000-01-01" }
+      skip: { type: string, default: none }
+    listed: true
+    description: Many days.
+  short:
+    source: sales
+    sql: SELECT count(*) AS n FROM marketing.daily_signups
+    listed: true
+    description: How many.
+`)
+	code, out, body := f.ask(t, "bob", "dash", "long", `{}`)
+	require.Equal(t, http.StatusOK, code, body)
+	require.Equal(t, false, out["complete"])
+	hint, _ := out["hint"].(string)
+	require.Contains(t, hint, "from and skip", "the parameters an asker may pass, and not the viewer's own")
+	require.NotContains(t, hint, "viewer_email")
+	require.Contains(t, hint, "counts or totals")
+
+	code, out, body = f.ask(t, "bob", "dash", "short", `{}`)
+	require.Equal(t, http.StatusOK, code, body)
+	require.Equal(t, true, out["complete"])
+	require.NotContains(t, out, "hint", "a whole answer has none")
 }
 
 func TestAskSwitchedOff(t *testing.T) {

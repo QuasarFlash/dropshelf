@@ -1325,7 +1325,7 @@ export interface paths {
         };
         /**
          * Find listed queries
-         * @description The queries that drops list for members' agents, among the drops the caller may open. With question, the best matches first: at most 10, and at most 3 from one drop. With drop and no question, every query that drop lists, by name. With both, the best matches within that drop, at most 3. A drop the caller may not open, or that does not exist, lists nothing. A match says what the query answers and what it takes, never its statement. Ask one with askListedQuery.
+         * @description The queries that drops list for members' agents, among the drops the caller may open. With question, the best matches first: at most 10, and at most 3 from one drop. With drop and no question, every query that drop lists, by name. With both, the best matches within that drop, at most 3. With neither, every query the caller can ask, by the drop's slug and the query's name, 50 to a page. A drop the caller may not open, or that does not exist, lists nothing. A match says what the query answers and what it takes, never its statement. Ask one with askListedQuery.
          */
         get: operations["findListedQueries"];
         put?: never;
@@ -1739,13 +1739,15 @@ export interface components {
              * @description When the source gave this answer; earlier than now when it comes from the cache.
              */
             fetchedAt: string;
+            /** @description Present when complete is false: what an asker can do, which names the parameters the query takes when it takes any. */
+            hint?: string;
             /** @description Present when complete is false: how much was dropped, as rows, items or bytes. */
             leftOut?: {
                 [key: string]: number;
             };
             /** @description How to read the answer, in its writer's words; empty when there is none. */
             note: string;
-            /** @description For a statement, {columns, rows} as the drop's page gets them. For a call on an MCP server, what the tool returned. */
+            /** @description For a statement, {columns, rows} as the drop's page gets them. For a read of the drop's own documents, the same, with skipped when a sum left documents out: how many had a value that is not a number. For a call on an MCP server, what the tool returned. */
             result: unknown;
         };
         BrowserLink: {
@@ -1782,6 +1784,36 @@ export interface components {
             /** @description The schema. */
             schema: string;
             view: boolean;
+        };
+        CollectionRead: {
+            /** @description The aggregates each row has, as columns named fn_field. A document whose field is not a number is left out of sum, min, max and avg. count_distinct is how many different values the field holds: a missing field and null are not counted. */
+            aggs?: {
+                /** @description The numeric field it reads. For count_distinct a field of any type, or createdBy or updatedBy. */
+                field: string;
+                /** @description sum, min, max, avg or count_distinct. */
+                fn: string;
+            }[];
+            /** @description The collection of the drop's own documents it reads. */
+            collection: string;
+            /** @description True when each row has a count column. */
+            count?: boolean;
+            /** @description True for descending order. */
+            desc?: boolean;
+            /** @description The fields each row returns, in order. Absent for a read that counts or aggregates. */
+            fields?: string[];
+            /** @description The field whose values the rows are grouped by. Absent for one row over the whole collection. */
+            groupBy?: string;
+            /** @description What the rows are ordered by: a field for a read of fields; the group, count or an aggregate's column for a grouped read. */
+            orderBy?: string;
+            /** @description The conditions a document meets to be read. All of them hold. */
+            where?: {
+                /** @description A top-level field of a document, or one of id, rev, createdAt, updatedAt, createdBy and updatedBy. */
+                field: string;
+                /** @description eq, ne, gt, gte, lt, lte or in. */
+                op: string;
+                /** @description The value: text, a number, true or false, for in a list of those, or the text {{name}} for a parameter. */
+                value: string | number | boolean | null | unknown[];
+            }[];
         };
         CollectionStat: {
             /**
@@ -1882,6 +1914,8 @@ export interface components {
             url: string;
         };
         ConnectorSource: {
+            /** @description Present and true for the source that is built in: it reads each drop's own documents, and it is not changed, tested or deleted. */
+            builtIn?: boolean;
             /** @description A duration such as 15m. */
             cacheDefault: string;
             /** @description A duration such as 1m. */
@@ -1895,7 +1929,7 @@ export interface components {
              * @description When it was connected.
              */
             createdAt: string;
-            /** @description postgres, snowflake or mcp. */
+            /** @description postgres, snowflake, mcp or documents. */
             driver: string;
             grants: components["schemas"]["SourceGrant"][];
             /**
@@ -1905,7 +1939,7 @@ export interface components {
             grantsVersion: number;
             /** @description The source id. */
             id: string;
-            /** @description sql for a database, mcp for an MCP server. */
+            /** @description sql for a database, mcp for an MCP server, documents for the built-in source. */
             kind: string;
             /** Format: int64 */
             maxBytes: number;
@@ -2161,6 +2195,8 @@ export interface components {
                 name: string;
                 type: string;
             }[];
+            /** @description For a query on the drop's own documents: what it reads. */
+            docs?: components["schemas"]["CollectionRead"];
             /** @description Present for a query the live version lists for members' agents. */
             listing?: components["schemas"]["QueryListing"];
             name: string;
@@ -2349,10 +2385,12 @@ export interface components {
         };
         ListedQuery: {
             /**
-             * @description Whether the caller could ask it now, as far as their stored connection to the source says; the source itself is not asked. A database is always ready.
+             * @description Whether the caller could ask it now, as far as their stored connection to the source says; the source itself is not asked. A database and a drop's own documents are always ready.
              * @enum {string}
              */
             availability: "ready" | "connect_required" | "reconnect_required";
+            /** @description The collection a query of kind documents reads. The caller may read it through the drop too: fetch /_dropshelf/db/{collection} on the drop's address. Absent for the other kinds. */
+            collection?: string;
             /** @description Where the caller connects to the source. Present unless availability is ready. */
             connectUrl?: string;
             /** @description What the query answers, in its writer's one line. */
@@ -2368,10 +2406,10 @@ export interface components {
             /** @description The parameters an ask may pass. One with a default may be left out. */
             inputs: components["schemas"]["ListedQueryInput"][];
             /**
-             * @description sql for a statement on a database, mcp for a call on an MCP server.
+             * @description sql for a statement on a database, mcp for a call on an MCP server, documents for a read of the drop's own documents.
              * @enum {string}
              */
-            kind: "sql" | "mcp";
+            kind: "sql" | "mcp" | "documents";
             /** @description The query's name within its drop. */
             query: string;
             /** @description The source it reads. */
@@ -2391,6 +2429,8 @@ export interface components {
             /** @description With no matches: what to pass instead. */
             hint?: string;
             matches: components["schemas"]["ListedQuery"][];
+            /** @description Present when a list of every query the caller can ask has more: pass it as cursor for the next page. */
+            nextCursor?: string;
         };
         LiveMoved: {
             changed: {
@@ -2698,6 +2738,8 @@ export interface components {
             decidedBy?: string;
             /** @description Who deployed the version that serves it. */
             deployedBy?: string;
+            /** @description For a query on a drop's own documents: what it reads. */
+            docs?: components["schemas"]["CollectionRead"];
             drop: {
                 id: string;
                 slug: string;
@@ -2718,7 +2760,7 @@ export interface components {
                 id: string;
                 name: string;
             };
-            /** @description The newest version's SQL; empty for a query that calls an MCP server. */
+            /** @description The newest version's SQL; empty for a query that calls an MCP server or reads the drop's own documents. */
             sql: string;
             /** @enum {string} */
             state: "approved" | "pending" | "denied" | "blocked";
@@ -8729,10 +8771,12 @@ export interface operations {
     findListedQueries: {
         parameters: {
             query?: {
-                /** @description What to look for, in a few plain words: at least one word of two letters or digits, and at most 500 characters are read. Whole words are matched in a query's name, its description and its drop's title. */
+                /** @description What to look for, in a few plain words: at least one word of two letters or digits, and at most 500 characters are read. A query matches when its name, its description or its drop's title has any of the words, and one that has more of them comes first. A plural finds the singular, a hyphenated word is found by each of its parts and written as one word, and a word of four letters or more finds the longer words it starts. Words too common to search by, such as the and of, are left out, and the first 16 of the rest are searched by. */
                 question?: string;
                 /** @description A drop's slug, to look only there. */
                 drop?: string;
+                /** @description The nextCursor of the previous page of every query the caller can ask. Only with no question and no drop. */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -8747,6 +8791,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListedQueryMatches"];
+                };
+            };
+            /** @description The cursor is not one this list gave, or it came with a question or a drop. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No session cookie or bearer token, or the credential is expired or revoked. */

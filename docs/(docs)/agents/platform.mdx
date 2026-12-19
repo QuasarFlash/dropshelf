@@ -300,6 +300,23 @@ Any member who can open the drop then has an agent that finds the query with `fi
 gets its answer with `ask_query`. [Let agents ask a drop's queries](/docs/use/listed-queries) explains
 the limits and what an ask may call.
 
+A query can also read the documents the page saves. It names a `collection` in place of a `source`,
+and needs no outside database or MCP server:
+
+```yaml
+queries:
+  votes_by_place:
+    collection: votes
+    group_by: place
+    count: true
+    listed: true
+    description: How many votes each lunch place has.
+```
+
+The page reads the same query with `dropshelf.connect('documents').run('votes_by_place')`.
+[List a query on the drop's own documents](/docs/use/listed-queries#list-a-query-on-the-drops-own-documents)
+has every key.
+
 ## Confirm it worked
 
 Open the drop's address while signed in. The page greets you by name. With drop data on, open the

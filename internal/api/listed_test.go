@@ -139,6 +139,7 @@ func TestFindOnlyWhatTheCallerMayOpen(t *testing.T) {
 	m := ms[0]
 	require.Equal(t, "sales", m["source"])
 	require.Equal(t, "sql", m["kind"])
+	require.NotContains(t, m, "collection", "only a query on a drop's own documents names a collection")
 	require.Equal(t, "ready", m["availability"])
 	require.NotContains(t, m, "connectUrl")
 	require.Equal(t, "Alice", m["drop"].(map[string]any)["owner"])
@@ -181,7 +182,7 @@ func TestFindByDropListsAll(t *testing.T) {
 	require.Equal(t, "board/q00", found(ms)[0])
 	require.Equal(t, "board/q11", found(ms)[11])
 	_, ms, _ = f.find(t, "bob", "number 7", "board")
-	require.Equal(t, []string{"board/q07"}, found(ms), "a question within one drop")
+	require.Equal(t, "board/q07", found(ms)[0], "a question within one drop: the one both words fit comes first")
 	_, ms, _ = f.find(t, "bob", "number", "board")
 	require.Len(t, ms, 3, "a question brings at most three from one drop, named or not")
 	listOn(t, f, "other", src, lq{name: "number", description: "Number of things."})
@@ -204,7 +205,7 @@ func TestFindOddQuestions(t *testing.T) {
 	f := newFixture(t)
 	withListed(t, f)
 	listOn(t, f, "board", sqlSource(t, f), lq{name: "churn", description: "Churn a month, in % of x."})
-	for _, q := range []string{"", " ", "?", "!!", `"`, "a", "x", "%", " a ", "a ?"} {
+	for _, q := range []string{" ", "?", "!!", `"`, "a", "x", "%", " a ", "a ?"} {
 		code, ms, out := f.find(t, "alice", q, "")
 		require.Equal(t, http.StatusOK, code, "question %q", q)
 		require.NotNil(t, ms, "question %q: matches is a list, never null", q)
@@ -347,4 +348,107 @@ func TestFindReadsPastWhatTheCallerMayNotOpen(t *testing.T) {
 	listOn(t, f, "open", src, lq{name: "last", description: "Monthly churn, once."})
 	_, ms, _ := f.find(t, "bob", "churn", "")
 	require.Equal(t, []string{"open/last"}, found(ms), "the search goes on until its matches run out")
+}
+
+func TestFindWithNothingPassedListsEverythingTheCallerMayAsk(t *testing.T) {
+	f := newFixture(t)
+	withListed(t, f)
+	src := sqlSource(t, f)
+	listOn(t, f, "aaa", src, lq{name: "secret", description: "Alice's own."})
+	rr, _ := f.do(t, call{method: "PATCH", path: "/api/v1/drops/aaa", user: "alice", body: `{"visibility":"private"}`})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var many []lq
+	for i := range 52 {
+		many = append(many, lq{name: fmt.Sprintf("q%02d", i), description: "One of many."})
+	}
+	listOn(t, f, "big", src, append(many, lq{name: "hidden", description: "Not offered.", unlisted: true})...)
+	listOn(t, f, "zzz", src, lq{name: "churn", description: "Churn per month."})
+
+	code, ms, out := f.find(t, "bob", "", "")
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, ms, 50, "a page of everything, with no three a drop")
+	require.Equal(t, "big/q00", found(ms)[0], "by the drop's slug, then the query's name, and never a drop the caller may not open")
+	require.Equal(t, "big/q49", found(ms)[49])
+	require.NotContains(t, out, "hint")
+	next, _ := out["nextCursor"].(string)
+	require.NotEmpty(t, next, "more to read")
+
+	rr, out = f.do(t, call{method: "GET", path: "/api/v1/listed-queries?cursor=" + url.QueryEscape(next), user: "bob"})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	rest := out["matches"].([]any)
+	require.Len(t, rest, 3)
+	require.Equal(t, "zzz", rest[2].(map[string]any)["drop"].(map[string]any)["slug"])
+	require.NotContains(t, out, "nextCursor", "the last page")
+
+	_, ms, _ = f.find(t, "alice", "", "")
+	require.Equal(t, "aaa/secret", found(ms)[0], "the owner's own drop")
+
+	rr, _ = f.do(t, call{method: "GET", path: "/api/v1/listed-queries?cursor=x", user: "bob"})
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	rr, _ = f.do(t, call{method: "GET", path: "/api/v1/listed-queries?question=churn&cursor=" + next, user: "bob"})
+	require.Equal(t, http.StatusBadRequest, rr.Code, "a search has no pages")
+}
+
+// What a member may not open leaves no trace in what they are answered: the pages and their
+// cursors are the same before and after a private drop lists queries, wherever it sorts.
+func TestTheListOfEverythingIsBlindToWhatTheCallerMayNotOpen(t *testing.T) {
+	f := newFixture(t)
+	withListed(t, f)
+	src := sqlSource(t, f)
+	var many []lq
+	for i := range 52 {
+		many = append(many, lq{name: fmt.Sprintf("q%02d", i), description: "One of many."})
+	}
+	listOn(t, f, "big", src, many...)
+	listOn(t, f, "zzz", src, lq{name: "churn", description: "Churn per month."})
+	pages := func() (string, string, string) {
+		_, _, one := f.find(t, "bob", "", "")
+		next, _ := one["nextCursor"].(string)
+		require.NotEmpty(t, next)
+		rr, two := f.do(t, call{method: "GET", path: "/api/v1/listed-queries?cursor=" + url.QueryEscape(next), user: "bob"})
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		a, err := json.Marshal(one["matches"])
+		require.NoError(t, err)
+		b, err := json.Marshal(two)
+		require.NoError(t, err)
+		return string(a), next, string(b)
+	}
+	first, cursor, second := pages()
+	require.Contains(t, second, `"zzz"`)
+
+	for _, slug := range []string{"aaa", "bij", "yyy"} { // before, within and after what bob sees
+		listOn(t, f, slug, src, lq{name: "one", description: "Private."}, lq{name: "two", description: "Private."})
+		rr, _ := f.do(t, call{method: "PATCH", path: "/api/v1/drops/" + slug, user: "alice", body: `{"visibility":"private"}`})
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	}
+	firstAfter, cursorAfter, secondAfter := pages()
+	require.Equal(t, first, firstAfter)
+	require.Equal(t, cursor, cursorAfter, "a cursor counts nothing the caller may not open")
+	require.Equal(t, second, secondAfter)
+
+	// A cursor is where the last page ended, and one that is not that is refused.
+	for _, bad := range []string{"x", "50", "big", "%00"} {
+		rr, _ := f.do(t, call{method: "GET", path: "/api/v1/listed-queries?cursor=" + bad, user: "bob"})
+		require.Equal(t, http.StatusBadRequest, rr.Code, bad)
+	}
+}
+
+func TestFindWithNothingPassedAndNothingListed(t *testing.T) {
+	f := newFixture(t)
+	withListed(t, f)
+	code, ms, out := f.find(t, "bob", "", "")
+	require.Equal(t, http.StatusOK, code)
+	require.Empty(t, ms)
+	require.Contains(t, out["hint"], "No drop you can open lists a query")
+}
+
+func TestFindSaysHowToSeeEverythingWhenAQuestionFindsNothing(t *testing.T) {
+	f := newFixture(t)
+	withListed(t, f)
+	listOn(t, f, "board", sqlSource(t, f), lq{name: "daily", description: "Sign-ups per day and channel."})
+	_, ms, out := f.find(t, "bob", "revenue", "")
+	require.Empty(t, ms)
+	require.Contains(t, out["hint"], "with no question")
+	_, ms, _ = f.find(t, "bob", "signups by channel last seven days", "")
+	require.Equal(t, []string{"board/daily"}, found(ms), "a question in the asker's own words")
 }

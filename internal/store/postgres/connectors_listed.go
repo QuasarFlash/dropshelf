@@ -2,15 +2,18 @@ package postgres
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dropshelf/dropshelf/internal/store"
 )
 
 // listedCols is queryCols with every column named as q's, for a statement that joins the drop,
 // whose own name and description would otherwise be the ones read.
-const listedCols = "q.deploy_id, q.name, q.source_id, COALESCE(q.sql, ''), COALESCE(q.tool, ''), q.args, q.sql_hash, q.params, to_json(q.viewer_params), q.cache_ms, q.columns, q.relations, q.named, q.bound_to, q.listed, q.description, q.note"
+const listedCols = "q.deploy_id, q.name, q.source_id, COALESCE(q.sql, ''), COALESCE(q.tool, ''), q.args, q.sql_hash, q.params, to_json(q.viewer_params), q.cache_ms, q.columns, q.relations, q.named, q.bound_to, q.listed, q.description, q.note, q.docs"
 
 // listedFrom is the listed queries that may be found at $1: of a live version, of a drop out of the
 // trash and not expired, approved, and not denied as a listing.
@@ -20,27 +23,84 @@ const listedFrom = `FROM drop_queries q
 	WHERE q.listed AND drops.deleted_at IS NULL AND (drops.expires_at IS NULL OR drops.expires_at > $1)
 		AND NOT EXISTS (SELECT 1 FROM listing_denials n WHERE n.drop_id = drops.id AND n.name = q.name)`
 
+// listedTitle is the words of a drop's title, as listing_tsv keeps a description's: as written,
+// which parts a hyphenated word, and its hyphenated words alone with their hyphens closed.
+const listedTitle = `(to_tsvector('english', COALESCE(drops.name, '')) || to_tsvector('english', regexp_replace(regexp_replace(COALESCE(drops.name, ''), '(^|\s)[^\s-]+(?=\s|$)', ' ', 'g'), '(\w)-(\w)', '\1\2', 'g')))`
+
 // A match in the description or the name counts twice a match in the drop's title.
-const listedRank = `(ts_rank(q.listing_tsv, websearch_to_tsquery('simple', $2)) * 2
-	+ ts_rank(to_tsvector('simple', COALESCE(drops.name, '')), websearch_to_tsquery('simple', $2)))`
+const listedRank = `(ts_rank(q.listing_tsv, (SELECT anyword FROM ask)) * 2 + ts_rank(` + listedTitle + `, (SELECT anyword FROM ask)))`
+
+// The most words of a question that are searched by.
+const maxListedWords = 16
+
+// The most words of a question that are read at all, before the ones too common to search by are
+// left out and the rest are counted.
+const maxAskedWords = 64
+
+// listedWords is a question as the words it is searched by: lower case, each run of letters and
+// digits, and a hyphenated word also as one word. A word of four letters or more also finds the
+// longer words it starts, so retro finds retrospective. One letter alone is no word; a digit is.
+func listedWords(question string) []string {
+	var out []string
+	add := func(w string) {
+		if r, size := utf8.DecodeRuneInString(w); size == len(w) && !unicode.IsDigit(r) {
+			return
+		}
+		if slices.Contains(out, w) || len(out) == maxAskedWords {
+			return
+		}
+		out = append(out, w)
+	}
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for _, chunk := range strings.FieldsFunc(strings.ToLower(question), func(r rune) bool { return !isWord(r) && r != '-' }) {
+		parts := strings.FieldsFunc(chunk, func(r rune) bool { return r == '-' })
+		for _, p := range parts {
+			add(p)
+		}
+		if len(parts) > 1 {
+			add(strings.Join(parts, ""))
+		}
+	}
+	for i, w := range out {
+		if utf8.RuneCountInString(w) >= 4 {
+			out[i] = w + ":*"
+		}
+	}
+	return out
+}
 
 func (r *connectors) SearchListed(ctx context.Context, question string, now time.Time, limit, offset int) ([]store.ListedQuery, error) {
 	return r.SearchListedIn(ctx, "", question, now, limit, offset)
 }
 
 func (r *connectors) SearchListedIn(ctx context.Context, dropID, question string, now time.Time, limit, offset int) ([]store.ListedQuery, error) {
-	if strings.TrimSpace(question) == "" {
+	words := listedWords(question)
+	if len(words) == 0 {
 		return []store.ListedQuery{}, nil
 	}
-	return r.listed(ctx, `SELECT `+listedCols+`, drops.id, `+listedRank+` AS rank `+listedFrom+`
-		AND (q.listing_tsv @@ websearch_to_tsquery('simple', $2)
-			OR to_tsvector('simple', COALESCE(drops.name, '')) @@ websearch_to_tsquery('simple', $2))
+	// The question is read once, as each of its words and as any of them. A word too common to
+	// search by reads as no query at all and is left out first, so the words that are searched by
+	// are counted without it.
+	return r.listed(ctx, `WITH word AS (SELECT w, one FROM (SELECT w, to_tsquery('english', w) AS one, n
+			FROM unnest(string_to_array($2, ' ')) WITH ORDINALITY AS asked(w, n)) each WHERE numnode(one) > 0 ORDER BY n LIMIT $6),
+		ask AS (SELECT to_tsquery('english', COALESCE(string_agg(w, ' | '), '')) AS anyword FROM word)
+		SELECT `+listedCols+`, drops.id, `+listedRank+` AS rank `+listedFrom+`
+		AND numnode((SELECT anyword FROM ask)) > 0
+		AND (q.listing_tsv @@ (SELECT anyword FROM ask) OR `+listedTitle+` @@ (SELECT anyword FROM ask))
 		AND ($5 = '' OR drops.id = $5)
-		ORDER BY rank DESC, drops.slug, q.name LIMIT $3 OFFSET $4`, ms(now), question, limit, offset, dropID)
+		ORDER BY (SELECT count(*) FROM word WHERE (q.listing_tsv || `+listedTitle+`) @@ word.one) DESC, rank DESC, drops.slug, q.name
+		LIMIT $3 OFFSET $4`, ms(now), strings.Join(words, " "), limit, offset, dropID, maxListedWords)
 }
 
 func (r *connectors) ListedByDrop(ctx context.Context, dropID string, now time.Time) ([]store.ListedQuery, error) {
 	return r.listed(ctx, `SELECT `+listedCols+`, drops.id, 0::float8 `+listedFrom+` AND drops.id = $2 ORDER BY q.name`, ms(now), dropID)
+}
+
+// ListedAll reads on from a row's own place, never from a count of rows: a page is cut out of what
+// one caller may open, and where it ended must say nothing of the rows between that they may not.
+func (r *connectors) ListedAll(ctx context.Context, now time.Time, limit int, afterSlug, afterName string) ([]store.ListedQuery, error) {
+	return r.listed(ctx, `SELECT `+listedCols+`, drops.id, 0::float8 `+listedFrom+`
+		AND ($3 = '' OR (drops.slug, q.name) > ($3, $4)) ORDER BY drops.slug, q.name LIMIT $2`, ms(now), limit, afterSlug, afterName)
 }
 
 // listed runs a statement that selects listedCols, the drop's id and a rank, and reads each row's

@@ -137,8 +137,11 @@ type DropQuery struct {
 	DeployID, Name, SourceID, SQL, SQLHash string
 	// Tool and Args are a tool call: the row of a source whose kind calls tools has these and no
 	// SQL. SQLHash is the row's hash whichever it is.
-	Tool         string
-	Args         json.RawMessage
+	Tool string
+	Args json.RawMessage
+	// Docs is a read of one of the drop's own collections, as the JSON its kind wrote: the row of
+	// the built-in documents source has this and neither SQL nor Tool.
+	Docs         json.RawMessage
 	Params       json.RawMessage
 	ViewerParams []string
 	// Cache is the query's own cache time; nil means the source's default.
@@ -235,6 +238,8 @@ type ApprovalRow struct {
 	Listing Listing
 	// Tool is the tool a call names, empty for a statement.
 	Tool string
+	// Docs is the read of a collection, from the same version as SQL; nil for a statement or a call.
+	Docs json.RawMessage
 	// BoundTo is what the query runs under, from the same version as SQL.
 	BoundTo []GrantRef
 	// Stats7d sums the seven days up to ApprovalListOptions.Now.
@@ -325,12 +330,16 @@ type ConnectorRepo interface {
 	// SearchListed finds the listed queries a question fits, best first, then by the drop's slug
 	// and the query's name: those of the live version of a drop that is not deleted and not
 	// expired at now, whose approval is approved and whose listing no admin denied. It does not
-	// ask who may open the drop: the caller does. A question with no words in it finds nothing.
+	// ask who may open the drop: the caller does. It fits by any of its words, each read as its stem,
+	// and one that more of the words fit comes first. A question with no words in it finds nothing.
 	SearchListed(ctx context.Context, question string, now time.Time, limit, offset int) ([]ListedQuery, error)
 	// SearchListedIn is SearchListed among one drop's listed queries.
 	SearchListedIn(ctx context.Context, dropID, question string, now time.Time, limit, offset int) ([]ListedQuery, error)
 	// ListedByDrop is every listed query of one drop under the same rules, by name.
 	ListedByDrop(ctx context.Context, dropID string, now time.Time) ([]ListedQuery, error)
+	// ListedAll is every listed query under the same rules, by the drop's slug and then by name,
+	// from the one after afterSlug and afterName: both empty starts at the first.
+	ListedAll(ctx context.Context, now time.Time, limit int, afterSlug, afterName string) ([]ListedQuery, error)
 	// DenyListing records an admin's no to one listing, replacing an earlier one; the query still
 	// runs for the page. AllowListing lifts it, and is no error when there is none.
 	DenyListing(ctx context.Context, dropID, name, by, reason string, at time.Time) error

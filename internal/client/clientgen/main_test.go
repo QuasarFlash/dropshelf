@@ -227,3 +227,15 @@ func TestAnUnknownConstructIsAnError(t *testing.T) {
 	_, err := generate([]byte("openapi: 3.1.0\ncomponents:\n    schemas:\n        Thing:\n            type: object\n            properties:\n                x:\n                    not: {type: string}\n"), nil)
 	require.ErrorContains(t, err, "Thing.x")
 }
+
+// A value that may be any of several types stays as it came, like a free object.
+func TestAValueOfSeveralTypesIsRawJSON(t *testing.T) {
+	out := squash(run(t, `
+Cond:
+    type: object
+    required: [value]
+    properties:
+        value: {type: [string, number, boolean, "null", array], description: Any of these.}
+`))
+	require.Contains(t, out, "Value json.RawMessage `json:\"value\"`")
+}

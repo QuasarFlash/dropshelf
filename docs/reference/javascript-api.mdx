@@ -270,8 +270,9 @@ An asset call can reject with these statuses:
 
 ### Connection
 
-`dropshelf.connect(source)` returns a `Connection` for a connector source. Its one method runs a
-query the drop declares in `_dropshelf/queries.yaml`:
+`dropshelf.connect(source)` returns a `Connection` for a connector source. The source `documents` is
+the drop's own documents, for a query that names a `collection`. Its one method runs a query the
+drop declares in `_dropshelf/queries.yaml`:
 
 | Method | Arguments | Returns |
 | --- | --- | --- |
@@ -290,13 +291,16 @@ A query answers these fields:
 | --- | --- | --- |
 | `columns` | array | Each column as `{ name, type }`. |
 | `rows` | array | Each row as an array of values, in column order. |
+| `skipped` | number | For a query on the drop's own documents: how many documents an aggregate left out, since their value is neither a number nor `null`. Absent when none. |
 | `fetchedAt` | string | When the source was read, in RFC 3339. |
 | `cachedUntil` | string | When the cached answer expires, in RFC 3339. |
 | `objects()` | function | The rows as objects keyed by column name. |
 
 Column types are `string`, `int`, `number`, `bool`, `date`, `timestamp`, `json` and `bytes`, which
 arrives as base64. Every decimal, and every integer beyond JavaScript's safe range, arrives as a string
-so no digit is lost.
+so no digit is lost. A query on the drop's own documents is the exception: its numbers arrive as
+JSON numbers, as the documents themselves do, and a field's column is typed by the values the
+answer holds: `json` when they differ or none is set.
 
 ### CallResult
 

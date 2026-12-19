@@ -30,6 +30,7 @@ import (
 	"github.com/dropshelf/dropshelf/internal/compat"
 	"github.com/dropshelf/dropshelf/internal/config"
 	"github.com/dropshelf/dropshelf/internal/connector"
+	"github.com/dropshelf/dropshelf/internal/connector/dockind"
 
 	// The connector drivers register themselves (connectors design 2026-10-26 section 12).
 	"github.com/dropshelf/dropshelf/internal/connector/mcpkind"
@@ -113,6 +114,35 @@ type App struct {
 // here rather than on the first request. Exported for the migrate subcommand and the toolbox.
 func OpenStore(cfg *config.Config) (store.Store, error) {
 	return postgres.Open(cfg.Database.URL)
+}
+
+// DocsStore is what a query on a drop's own documents reads: the store's documents while the
+// document database is on, and nothing while it is off, so that a query published earlier answers
+// an error and reads nothing.
+func DocsStore(cfg *config.Config, st store.Store) store.DocRepo {
+	if !cfg.Platform.DB.Enabled {
+		return nil
+	}
+	return st.Docs()
+}
+
+// EnsureDocsSource makes the built-in source that a query on a drop's own documents runs on, where
+// the instance has both connectors and the document database. A source of another kind that
+// already has the name is left alone, with one warning: such a query is then refused at publish.
+// Any other failure is the store's, and is returned.
+func EnsureDocsSource(ctx context.Context, cfg *config.Config, st store.Store, now time.Time, log *slog.Logger) error {
+	if !cfg.Connectors.Enabled || !cfg.Platform.DB.Enabled {
+		return nil
+	}
+	err := dockind.Ensure(ctx, st, now)
+	if errors.Is(err, dockind.ErrNameTaken) {
+		log.Warn("a source named "+connector.DocsSource+" exists, so queries on a drop's own documents are off; rename that source to turn them on", "source", connector.DocsSource)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("the built-in source for a drop's own documents: %w", err)
+	}
+	return nil
 }
 
 // ConnectorChecker is the deploy service's query checker over a runtime (connectors design
@@ -499,9 +529,16 @@ func Build(ctx context.Context, cfg *config.Config, log *slog.Logger) (*App, err
 		// Sources that are MCP servers: members' own connections, and the calls made on them.
 		mcpClient = &mcpkind.Client{Store: st, Sealer: connectors.Sealer(), Now: now, AllowHTTP: cfg.Connectors.MCP.AllowHTTP}
 		mcpkind.Setup(mcpkind.Options{Client: mcpClient, PublicURL: cfg.Server.PublicBaseURL, AllowHTTP: cfg.Connectors.MCP.AllowHTTP})
+		// Queries on a drop's own documents read them from the store.
+		dockind.Setup(dockind.Options{Docs: DocsStore(cfg, st), Users: st.Users()})
 		connURL, connChan = pg.URL(), pg.ConnectorsChannel()
 		svc.Queries = ConnectorChecker(st, connectors)
 		plat.Connectors = connectors
+		if err := EnsureDocsSource(ctx, cfg, st, now(), log); err != nil {
+			connectors.Close()
+			_ = st.Close()
+			return nil, err
+		}
 	}
 
 	trusted, err := api.ParseTrustedProxies(cfg.Server.TrustedProxies)

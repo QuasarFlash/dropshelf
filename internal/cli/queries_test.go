@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 
@@ -151,10 +152,58 @@ func TestQueriesRefusals(t *testing.T) {
 	require.Contains(t, e.err.String(), "parameter day: is required: dropshelf queries -d sales shows what each query takes")
 
 	require.Equal(t, ExitOK, e.run("queries", "find", "zebra"), e.err.String())
-	require.Contains(t, e.out.String(), "No listed query matches that question.")
+	require.Contains(t, e.out.String(), "No listed query matches a word of that question.")
 	require.Equal(t, ExitOK, e.run("queries", "-d", "no-such-drop"), e.err.String())
 	require.Contains(t, e.out.String(), "No drop you can open by that slug lists a query.")
 	require.Contains(t, e.out.String(), "dropshelf queries find <question>")
+}
+
+// With no question, find lists every query the member can ask.
+func TestQueriesFindWithNoQuestionListsEverything(t *testing.T) {
+	_, e := listedDrop(t)
+	require.Equal(t, ExitOK, e.run("queries", "find"), e.err.String())
+	out := e.out.String()
+	require.Contains(t, out, "by_day")
+	require.Contains(t, out, "me")
+	require.NotContains(t, out, "quiet")
+	require.Contains(t, out, "dropshelf queries ask by_day -d sales")
+	require.NotContains(t, out, "More:")
+
+	// A cursor is where a page ended, the drop and the query of its last row, and is passed on as it is.
+	require.Equal(t, ExitOK, e.run("queries", "find", "--json"), e.err.String())
+	var all client.ListedQueryMatches
+	require.NoError(t, json.Unmarshal(e.out.Bytes(), &all), e.out.String())
+	require.Len(t, all.Matches, 2)
+	cursor := base64.RawURLEncoding.EncodeToString([]byte(all.Matches[0].Drop.Slug + "\n" + all.Matches[0].Query))
+	require.Equal(t, ExitOK, e.run("queries", "find", "--cursor", cursor, "--json"), e.err.String())
+	var page client.ListedQueryMatches
+	require.NoError(t, json.Unmarshal(e.out.Bytes(), &page), e.out.String())
+	require.Len(t, page.Matches, 1, "from where a page left off")
+	require.Equal(t, all.Matches[1].Query, page.Matches[0].Query)
+	require.Equal(t, ExitUsage, e.run("queries", "find", "sales", "--cursor", cursor))
+	require.Contains(t, e.err.String(), "--cursor")
+}
+
+// A member who may open a drop and not edit it is refused the owner's commands, and told which
+// command reads what the drop's pages read.
+func TestOwnerOnlyRefusalsPointAtFetch(t *testing.T) {
+	s, _ := listedDrop(t)
+	bob := newTEnv(t)
+	s.signIn(bob, s.bob())
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"db", "find", "votes", "-d", "sales"}, "dropshelf fetch /_dropshelf/db/<collection> -d sales"},
+		{[]string{"ls", "-d", "sales"}, "dropshelf fetch /<path> -d sales"},
+		{[]string{"cat", "index.html", "-d", "sales"}, "dropshelf fetch /<path> -d sales"},
+	} {
+		require.Equal(t, ExitFailure, bob.run(c.args...), c.args)
+		require.Contains(t, bob.err.String(), "Only the owner, an editor or an admin can do this.", c.args)
+		require.Contains(t, bob.err.String(), c.says, c.args)
+	}
+	require.Equal(t, ExitFailure, bob.run("rename", "other", "-d", "sales"))
+	require.NotContains(t, bob.err.String(), "dropshelf fetch", "only where fetch reads the same thing")
 }
 
 func TestQueriesUsage(t *testing.T) {
@@ -163,7 +212,6 @@ func TestQueriesUsage(t *testing.T) {
 		args []string
 		says string
 	}{
-		{[]string{"queries", "find"}, "give a question in a few plain words"},
 		{[]string{"queries", "ask", "-d", "sales"}, "name one query to ask"},
 		{[]string{"queries", "ask", "a", "b", "-d", "sales"}, "name one query to ask"},
 		{[]string{"queries", "ask", "me", "-d", "sales", "--param", "day"}, `--param is name=value, not "day"`},
@@ -190,11 +238,12 @@ func TestQueriesWithConnectorsOff(t *testing.T) {
 // A cut answer says what was left out, in the unit the server counted.
 func TestAskTextSaysWhatWasLeftOut(t *testing.T) {
 	rows := client.AskAnswer{Result: json.RawMessage(`{"columns":[{"name":"day","type":"date"},{"name":"n","type":"int"}],"rows":[["2026-12-01",3]]}`),
-		Drop: client.AskAnswerDrop{Slug: "signups", Version: 4}, LeftOut: map[string]int{"rows": 70}}
+		Drop: client.AskAnswerDrop{Slug: "signups", Version: 4}, LeftOut: map[string]int{"rows": 70}, Hint: client.Ptr("This query takes no parameters, so asking again brings the same part.")}
 	text := askText(rows)
 	require.Contains(t, text, "day")
 	require.Contains(t, text, "2026-12-01  3")
-	require.Contains(t, text, "Cut: 70 rows were left out. If the query takes parameters, narrower ones get the rest.")
+	require.Contains(t, text, "Cut: 70 rows were left out. This query takes no parameters, so asking again brings the same part.\ndropshelf queries -d signups shows what else the drop lists.")
+	require.NotContains(t, text, "narrower")
 	require.Contains(t, text, "From signups, version 4")
 
 	one := client.AskAnswer{Result: json.RawMessage(`"long text"`), Drop: client.AskAnswerDrop{Slug: "notes", Version: 1}, LeftOut: map[string]int{"bytes": 1}}
@@ -265,4 +314,30 @@ func TestAskErrKeepsTheCode(t *testing.T) {
 	require.Contains(t, connectAdvice("crm", ""), "dropshelf connections connect crm (add --token for a server that takes a token)")
 	require.NotContains(t, connectAdvice("crm", ""), "browser")
 	require.Contains(t, connectAdvice("crm", "token"), "dropshelf connections connect crm --token")
+}
+
+// A query on a drop's own documents says so, where a source's name would say nothing.
+func TestListingSaysADropsOwnDocuments(t *testing.T) {
+	m := client.ListedQuery{Query: "totals", Source: "documents", Kind: "documents", Availability: "ready", Drop: client.ListedQueryDrop{Slug: "lunch"}}
+	require.Equal(t, "reads this drop's documents, ready", readsText(m))
+	// The collection is named, so a member who needs more than the query answers knows what to fetch.
+	votes := "votes"
+	m.Collection = &votes
+	require.Equal(t, "reads this drop's documents (collection votes), ready", readsText(m))
+	require.Equal(t, "reads warehouse (database), ready", readsText(client.ListedQuery{Source: "warehouse", Kind: "sql", Availability: "ready"}))
+}
+
+// A sum over documents says how many it left out, under the table.
+func TestAskTextSaysWhatASumSkipped(t *testing.T) {
+	ans := client.AskAnswer{Result: json.RawMessage(`{"columns":[{"name":"place","type":"json"},{"name":"sum_amount","type":"number"}],"rows":[["Pho",7]],"skipped":2}`),
+		Complete: true, Drop: client.AskAnswerDrop{Slug: "lunch", Version: 1}}
+	text := askText(ans)
+	require.Contains(t, text, "Pho    7")
+	require.Contains(t, text, "Skipped: 2 documents had a value that is not a number, and are not in the sums.")
+	require.NotContains(t, text, `"rows"`, "still a table")
+	one := client.AskAnswer{Result: json.RawMessage(`{"columns":[{"name":"sum_amount","type":"number"}],"rows":[[7]],"skipped":1}`), Complete: true}
+	require.Contains(t, askText(one), "Skipped: 1 document had a value that is not a number, and is not in the sums.")
+	// Anything else beside columns and rows is a tool's own answer.
+	tool := client.AskAnswer{Result: json.RawMessage(`{"columns":[],"rows":[],"more":true}`), Complete: true}
+	require.Contains(t, askText(tool), `"more"`)
 }

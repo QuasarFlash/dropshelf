@@ -141,6 +141,9 @@ updated.textContent = new Date(res.fetchedAt).toLocaleString();
   the page must stay current.
 - A query on a database runs under the publisher's grant, so everyone who can open the drop sees its
   answer. A query on an MCP server runs with each visitor's own connection.
+- A query can also read the drop's own documents, with no source: `collection: votes` and
+  `count: true` count a collection for the page and for a member's agent that asks.
+  `get_platform_guide` with section `documents` has its keys.
 - Never copy the data into the page instead: it goes stale, and shows every visitor what only you
   may see.
 - `fetch_from_drop` with the path `/_dropshelf/connect/warehouse/daily_signups?from=2026-11-01`

@@ -495,3 +495,34 @@ func Match(d *store.Doc, conds []store.DocCond) (bool, error) {
 	}
 	return true, nil
 }
+
+// IsField reports whether name can be a top-level field of a document, or one of the reserved
+// columns.
+func IsField(name string) bool { return fieldPattern.MatchString(name) }
+
+// IsOp reports whether op is one a condition takes.
+func IsOp(op string) bool { return allOps[op] }
+
+// Cond is one condition whose value is JSON already, held to the rules Parse holds a written one
+// to: a scalar, or for in a list of scalars, and a reserved column's value of the column's type.
+func Cond(field, op string, value json.RawMessage) (store.DocCond, error) {
+	if !allOps[op] {
+		return store.DocCond{}, bad("%s: op must be one of eq, ne, gt, gte, lt, lte, in", field)
+	}
+	if !fieldPattern.MatchString(field) {
+		return store.DocCond{}, bad("%q: a field is a letter or underscore followed by up to 63 letters, digits or underscores", field)
+	}
+	if !json.Valid(value) {
+		return store.DocCond{}, bad("%s: the value is not JSON", field)
+	}
+	v, err := literal(field, op, string(value))
+	if err != nil {
+		return store.DocCond{}, err
+	}
+	if IsColumn(field) {
+		if v, err = typed(field, op, v); err != nil {
+			return store.DocCond{}, err
+		}
+	}
+	return store.DocCond{Field: field, Op: op, Value: v}, nil
+}

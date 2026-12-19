@@ -259,3 +259,28 @@ func TestCutAnswerListDoesNotHoldEveryItem(t *testing.T) {
 	require.EqualValues(t, 512<<10-(len(out)-1)/2, left["items"])
 	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8<<20), "a 1 MiB list is cut in a few times its size")
 }
+
+// A sum over a drop's documents says how many it skipped, and a cut answer still says so.
+func TestCutAnswerKeepsWhatASumSkipped(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"columns":[{"name":"place","type":"json"},{"name":"sum_amount","type":"number"}],"rows":[`)
+	for i := range 230 {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `["place %d",%d]`, i, i)
+	}
+	b.WriteString(`],"skipped":4}`)
+	out, complete, leftOut, err := cutAnswer([]byte(b.String()), true)
+	require.NoError(t, err)
+	require.False(t, complete)
+	require.Equal(t, map[string]int64{"rows": 30}, leftOut)
+	var got struct {
+		Rows    []json.RawMessage
+		Skipped int
+	}
+	require.NoError(t, json.Unmarshal(out, &got), string(out))
+	require.Len(t, got.Rows, 200)
+	require.Equal(t, 4, got.Skipped)
+	require.LessOrEqual(t, wire(out), askMaxBytes)
+}

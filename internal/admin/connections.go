@@ -50,7 +50,7 @@ func (s *Service) mcpSource(ctx context.Context, name string) (*store.ConnectorS
 	if err != nil {
 		return nil, mcpkind.Config{}, err
 	}
-	if src.Kind == kindSQL {
+	if src.Kind == kindSQL || connector.BuiltIn(src) {
 		return nil, mcpkind.Config{}, store.ErrNotFound
 	}
 	cfg, err := mcpkind.StoredConfig(src.Config)
@@ -89,7 +89,7 @@ func (s *Service) Connections(ctx context.Context, p auth.Principal) ([]MemberCo
 	}
 	out := []MemberConnection{}
 	for _, src := range all {
-		if src.Kind == kindSQL || connector.SourceNeedsNoSignIn(&src) {
+		if src.Kind == kindSQL || connector.BuiltIn(&src) || connector.SourceNeedsNoSignIn(&src) {
 			// Nothing to connect to: a database, or a server that asks nobody to sign in.
 			continue
 		}
