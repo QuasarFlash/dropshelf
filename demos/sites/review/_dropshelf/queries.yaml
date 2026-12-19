@@ -1,0 +1,18 @@
+# A query on this drop's own documents: what the page saves with dropshelf.db. It is listed, so a
+# member's agent can ask it.
+queries:
+  design_votes:
+    collection: votes
+    where:
+      - [choice, in, [a, b]]
+    group_by: choice
+    count: true
+    count_distinct: createdBy
+    order_by: count
+    order: desc
+    listed: true
+    description: How many votes each of the two designs in the review has, a or b, and from how many members.
+    note: |
+      count is every vote saved in the drop, and count_distinct_createdBy is how many members cast
+      them. The page saves one vote per member, who can change it or take it back, so the two
+      agree. A design nobody voted for has no row.

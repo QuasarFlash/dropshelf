@@ -186,3 +186,43 @@ func TestVisitorDataAsText(t *testing.T) {
 	require.Contains(t, read(t, files, "sites/issues/desk.js"), "dropshelf.connect('demo-tracker')")
 	require.Contains(t, read(t, files, "sites/signups/growth.js"), "dropshelf.connect('demo-warehouse')")
 }
+
+// A demo whose page saves documents lists queries on them. Its guide keeps the page's own sample,
+// and a build for an instance that cannot read such a query leaves the file out of the site and of
+// the starter kit, so the kit still publishes there.
+func TestDocumentQueriesAreLeftOutWhereTheyCannotRun(t *testing.T) {
+	links := Links{Dashboard: "https://shelf.example", Sites: map[string]string{"welcome": "https://shelf.example/drops/demo-welcome"}}
+	var got []string
+	for _, d := range All {
+		if !d.ListsDocuments() {
+			continue
+		}
+		got = append(got, d.ID())
+		require.True(t, d.NeedsDB, d.ID())
+		site, err := Build(d, links)
+		require.NoError(t, err)
+		queries := string(site["_dropshelf/queries.yaml"])
+		require.Contains(t, queries, "collection: ", d.ID())
+		require.NotContains(t, queries, "source:", d.ID())
+		require.Equal(t, queries, read(t, unpack(t, site["starter.zip"]), "_dropshelf/queries.yaml"))
+		require.NotEmpty(t, d.Guide.Sample, d.ID())
+		sample, err := json.Marshal(d.Guide.Sample)
+		require.NoError(t, err)
+		require.Contains(t, string(site["shelf.js"]), string(sample), "%s: the guide shows the page's own sample", d.ID())
+		require.NotContains(t, string(site["shelf.js"]), "collection: ", d.ID())
+
+		d.WithoutQueries = true
+		bare, err := Build(d, links)
+		require.NoError(t, err)
+		require.NotContains(t, bare, "_dropshelf/queries.yaml")
+		_, err = unpack(t, bare["starter.zip"]).Open("_dropshelf/queries.yaml")
+		require.ErrorIs(t, err, fs.ErrNotExist, d.ID())
+		require.Len(t, bare, len(site)-1)
+	}
+	require.ElementsMatch(t, []string{"all-hands", "review", "lunch", "retro"}, got)
+	for _, d := range All {
+		if d.NeedsConnectors || d.NeedsTracker {
+			require.False(t, d.ListsDocuments(), d.ID())
+		}
+	}
+}

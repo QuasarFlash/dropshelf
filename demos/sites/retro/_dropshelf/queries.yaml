@@ -1,0 +1,26 @@
+# Queries on this drop's own documents: what the page saves with dropshelf.db. They are listed, so
+# a member's agent can ask them.
+queries:
+  actions:
+    collection: cards
+    where:
+      - [kind, eq, action]
+    order_by: createdAt
+    fields: [text, done, createdAt]
+    listed: true
+    description: The follow-up actions from the team retrospective, and whether each is done.
+    note: |
+      done is true once someone ticked the action. An action with no done value is open.
+  notes_per_column:
+    collection: cards
+    where:
+      - [kind, eq, note]
+      - [lane, in, [0, 1, 2]]
+    group_by: lane
+    count: true
+    order_by: lane
+    listed: true
+    description: How many notes the team retrospective has in each column.
+    note: |
+      lane 0 is Went well, 1 is Friction and 2 is Try next.
+      The sample notes an empty board shows are not saved, so they are not counted.

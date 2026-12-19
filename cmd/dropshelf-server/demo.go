@@ -23,6 +23,7 @@ import (
 	"github.com/dropshelf/dropshelf/internal/auth"
 	"github.com/dropshelf/dropshelf/internal/config"
 	"github.com/dropshelf/dropshelf/internal/connector"
+	"github.com/dropshelf/dropshelf/internal/connector/dockind"
 	"github.com/dropshelf/dropshelf/internal/connector/mcpkind"
 	"github.com/dropshelf/dropshelf/internal/deploy"
 	"github.com/dropshelf/dropshelf/internal/obs"
@@ -131,7 +132,12 @@ func demoCommand(args []string, stdout, stderr io.Writer) int {
 		// instance's connectors.mcp.allowHTTP, and its tools are read when its calls deploy.
 		mcpkind.Setup(mcpkind.Options{Client: &mcpkind.Client{Store: st, Sealer: rt.Sealer(), Now: time.Now, AllowHTTP: cfg.Connectors.MCP.AllowHTTP},
 			PublicURL: cfg.Server.PublicBaseURL, AllowHTTP: cfg.Connectors.MCP.AllowHTTP})
+		dockind.Setup(dockind.Options{Docs: server.DocsStore(cfg, st), Users: st.Users()})
 		svc.Queries = server.ConnectorChecker(st, rt)
+		if err := server.EnsureDocsSource(ctx, cfg, st, time.Now(), log); err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
 		d.admin = &admin.Service{Store: st, Deploys: svc, Log: eventLog.With("component", "admin"), Now: time.Now,
 			Connectors: rt, ConnectorDefaults: cfg.Connectors.Defaults, Rechecks: &admin.Rechecks{},
 			ListedQueries: cfg.Connectors.ListedQueries}
@@ -375,6 +381,25 @@ func (d *demoInstaller) plan(ctx context.Context, owner string, dm demos.Demo) (
 	return drop, "", nil
 }
 
+// build is a demo's files as this instance can publish them. A demo whose page saves documents
+// lists queries on them, which need connectors and the built-in documents source: where either is
+// missing the queries file is left out of the site and its starter kit, and the page works as it
+// does without it.
+func (d *demoInstaller) build(ctx context.Context, dm demos.Demo, links demos.Links) (demos.Site, error) {
+	if dm.ListsDocuments() {
+		ok := d.cfg.Connectors.Enabled
+		if ok {
+			src, err := d.st.Connectors().GetSourceByName(ctx, connector.DocsSource)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return nil, err
+			}
+			ok = err == nil && connector.BuiltIn(src)
+		}
+		dm.WithoutQueries = !ok
+	}
+	return demos.Build(dm, links)
+}
+
 func (d *demoInstaller) deploy(ctx context.Context, p auth.Principal, dm demos.Demo, links demos.Links) (*store.Drop, error) {
 	if dm.NeedsConnectors {
 		if err := d.ensureWarehouse(ctx); err != nil {
@@ -386,7 +411,11 @@ func (d *demoInstaller) deploy(ctx context.Context, p auth.Principal, dm demos.D
 			return nil, err
 		}
 	}
-	b, err := demos.Zip(dm, links)
+	site, err := d.build(ctx, dm, links)
+	if err != nil {
+		return nil, err
+	}
+	b, err := site.Zip()
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +439,7 @@ func (d *demoInstaller) repairLinks(ctx context.Context, p auth.Principal, dm de
 	if err != nil {
 		return err
 	}
-	site, err := demos.Build(dm, links)
+	site, err := d.build(ctx, dm, links)
 	if err != nil {
 		return err
 	}

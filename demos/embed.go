@@ -39,6 +39,21 @@ type Demo struct {
 	Shared          []string
 	Related         []string // links to other examples, besides the shared link to Welcome
 	Guide           guide
+	// WithoutQueries builds a demo that ListsDocuments without its queries file, for an instance
+	// that cannot read such a query. The installer sets it; the catalogue does not.
+	WithoutQueries bool `json:"-"`
+}
+
+const queriesFile = "_dropshelf/queries.yaml"
+
+// ListsDocuments reports whether the demo lists queries on the documents its own page saves. Such
+// a demo needs no source an admin sets up, and works without its queries.
+func (d Demo) ListsDocuments() bool {
+	if d.NeedsConnectors || d.NeedsTracker {
+		return false
+	}
+	_, err := fs.Stat(files, "sites/"+d.ID()+"/"+queriesFile)
+	return err == nil
 }
 
 type guide struct {
@@ -122,6 +137,9 @@ func Build(d Demo, links Links) (Site, error) {
 			return err
 		}
 		name := strings.TrimPrefix(p, root+"/")
+		if name == queriesFile && d.WithoutQueries && d.ListsDocuments() {
+			return nil
+		}
 		site[name], err = files.ReadFile(p)
 		return err
 	})
@@ -156,7 +174,9 @@ func Build(d Demo, links Links) (Site, error) {
 		return nil, err
 	}
 	site[starterFile] = starter
-	if queries, ok := site["_dropshelf/queries.yaml"]; ok {
+	// A demo on a source shows its queries in the guide. One that lists its own documents keeps
+	// the page's sample.
+	if queries, ok := site[queriesFile]; ok && !d.ListsDocuments() {
 		d.Guide.Sample = string(queries)
 	}
 	meta, err := json.Marshal(struct {

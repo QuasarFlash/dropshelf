@@ -1,0 +1,14 @@
+# A query on this drop's own documents: what the page saves with dropshelf.db. It is listed, so a
+# member's agent can ask it.
+queries:
+  seats_by_day:
+    collection: guests
+    group_by: date
+    count: true
+    order_by: date
+    order: desc
+    listed: true
+    description: How many seats are saved at the lunch table, by the day they were taken.
+    note: |
+      Counts every seat saved in the drop. The page saves one per person, on the day they last
+      joined, and none after they leave. The day is a date in Pacific time.

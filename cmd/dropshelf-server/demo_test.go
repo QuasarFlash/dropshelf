@@ -20,6 +20,7 @@ import (
 	"github.com/dropshelf/dropshelf/demos"
 	"github.com/dropshelf/dropshelf/internal/auth"
 	"github.com/dropshelf/dropshelf/internal/config"
+	"github.com/dropshelf/dropshelf/internal/connector"
 	"github.com/dropshelf/dropshelf/internal/connector/connectortest"
 	"github.com/dropshelf/dropshelf/internal/deploy"
 	"github.com/dropshelf/dropshelf/internal/lifecycletest"
@@ -489,6 +490,11 @@ func TestDemoInstallDeploysTheSalesDemoOnTheWarehouse(t *testing.T) {
 	listed, err := st.Connectors().ListedByDrop(ctx, drop.ID, time.Now())
 	require.NoError(t, err)
 	require.Len(t, listed, len(qs), "found as a member's agent finds them")
+	// A question about a total, in an asker's own words, finds the query that answers it in one ask.
+	found, err := st.Connectors().SearchListed(ctx, "total sign-ups by channel last week", time.Now(), 10, 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, found)
+	require.Equal(t, "signups_by_channel", found[0].Query.Name)
 
 	// Again: the source is there already and is reused, not a second one or an error.
 	require.Equal(t, 0, run([]string{"rm", "demo-signups", "--yes", "--config", cfg}, &bytes.Buffer{}, &bytes.Buffer{}))
@@ -620,4 +626,100 @@ func TestDemoInstallDeploysTheIssuesDemoOnTheTracker(t *testing.T) {
 	code, rep, errs = installDemos(t, cfg, "--again")
 	require.Equal(t, 0, code, errs)
 	require.Equal(t, "installed", rep.line(t, "demo-issues").Status)
+}
+
+// docsDemos are the demos whose pages save documents and list a query on them.
+var docsDemos = map[string][]string{
+	"demo-lunch":     {"seats_by_day"},
+	"demo-review":    {"design_votes"},
+	"demo-retro":     {"actions", "notes_per_column"},
+	"demo-all-hands": {"open_questions", "questions_by_state"},
+}
+
+// With connectors and the document database on, the demos that save documents list queries on
+// them: nobody approves those, and a member's agent finds them.
+func TestDemoInstallListsTheLunchTotals(t *testing.T) {
+	cfg := demoConfig(t, true, demoConnectors)
+	code, rep, errs := installDemos(t, cfg)
+	require.Equal(t, 0, code, "%s %+v", errs, rep.Drops)
+	st := openDemoStore(t, cfg)
+	ctx := context.Background()
+	src, err := st.Connectors().GetSourceByName(ctx, connector.DocsSource)
+	require.NoError(t, err)
+	require.True(t, connector.BuiltIn(src))
+	for slug, names := range docsDemos {
+		require.Equal(t, "installed", rep.line(t, slug).Status, slug)
+		drop, err := st.Drops().GetBySlug(ctx, slug)
+		require.NoError(t, err)
+		qs, err := st.Connectors().DeployQueries(ctx, *drop.CurrentDeployID)
+		require.NoError(t, err)
+		got := []string{}
+		for _, dq := range qs {
+			got = append(got, dq.Name)
+			require.Equal(t, src.ID, dq.SourceID, dq.Name)
+			require.NotEmpty(t, dq.Docs, dq.Name)
+			require.True(t, dq.Listed, dq.Name)
+			require.NotEmpty(t, dq.Description, dq.Name)
+			a, err := st.Connectors().GetApproval(ctx, drop.ID, src.ID, dq.SQLHash)
+			require.NoError(t, err)
+			require.Equal(t, store.QueryApproved, a.State, dq.Name)
+		}
+		require.ElementsMatch(t, names, got, slug)
+		if slug == "demo-review" {
+			// The tally shows the members beside their votes, so an asker sees one vote each.
+			require.JSONEq(t, `[{"name":"choice","type":"json"},{"name":"count","type":"int"},{"name":"count_distinct_createdBy","type":"int"}]`, string(qs[0].Columns))
+			require.Contains(t, qs[0].Note, "count_distinct_createdBy")
+		}
+		listed, err := st.Connectors().ListedByDrop(ctx, drop.ID, time.Now())
+		require.NoError(t, err)
+		require.Len(t, listed, len(names), slug)
+	}
+}
+
+// Without connectors the same demos install as before, without their queries file: a publish
+// refuses the file where connectors are off.
+func TestDemoInstallWithoutConnectorsLeavesTheDocumentQueriesOut(t *testing.T) {
+	cfg := demoConfig(t, true)
+	code, rep, errs := installDemos(t, cfg)
+	require.Equal(t, 0, code, "%s %+v", errs, rep.Drops)
+	st := openDemoStore(t, cfg)
+	for slug := range docsDemos {
+		require.Equal(t, "installed", rep.line(t, slug).Status, slug)
+		drop, err := st.Drops().GetBySlug(context.Background(), slug)
+		require.NoError(t, err)
+		qs, err := st.Connectors().DeployQueries(context.Background(), *drop.CurrentDeployID)
+		require.NoError(t, err)
+		require.Empty(t, qs, slug)
+	}
+	// A second run finds nothing to repair: the live versions are what this instance publishes.
+	code, rep, errs = installDemos(t, cfg, "--again")
+	require.Equal(t, 0, code, errs)
+	for slug := range docsDemos {
+		// As a demo with no queries file reports: the missing file is not a change to keep away from.
+		require.Equal(t, rep.line(t, "demo-map").Status, rep.line(t, slug).Status, slug)
+		require.Equal(t, rep.line(t, "demo-map").Reason, rep.line(t, slug).Reason, slug)
+	}
+}
+
+// An instance whose admin already has a source named documents cannot read a drop's documents
+// through a query. The demos still install, without their queries.
+func TestDemoInstallLeavesDocumentQueriesOutWhenTheNameIsTaken(t *testing.T) {
+	cfg := demoConfig(t, true, demoConnectors)
+	require.Equal(t, 0, run([]string{"migrate", "--config", cfg}, &bytes.Buffer{}, &bytes.Buffer{}))
+	st := openDemoStore(t, cfg)
+	ctx := context.Background()
+	now := time.Now()
+	require.NoError(t, st.Connectors().CreateSource(ctx, &store.ConnectorSource{ID: "01JDOCS0000000000000000000", Name: connector.DocsSource, Kind: "sql", Driver: "postgres",
+		Config: []byte(`{}`), SecretRef: "${DB}", CacheDefault: time.Minute, CacheMin: time.Minute, Timeout: time.Second, MaxRows: 5, MaxBytes: 5, MaxConcurrent: 1,
+		CreatedAt: now, UpdatedAt: now}))
+	code, rep, errs := installDemos(t, cfg)
+	require.Equal(t, 0, code, "%s %+v", errs, rep.Drops)
+	for slug := range docsDemos {
+		require.Equal(t, "installed", rep.line(t, slug).Status, "%s: %s", slug, rep.line(t, slug).Reason)
+		drop, err := st.Drops().GetBySlug(ctx, slug)
+		require.NoError(t, err)
+		qs, err := st.Connectors().DeployQueries(ctx, *drop.CurrentDeployID)
+		require.NoError(t, err)
+		require.Empty(t, qs, slug)
+	}
 }

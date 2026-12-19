@@ -1,0 +1,27 @@
+# Queries on this drop's own documents: what the page saves with dropshelf.db. They are listed, so
+# a member's agent can ask them. The sample questions live in the page: marking one answered saves
+# its state alone, with no text, so both queries read only documents that have a text.
+queries:
+  open_questions:
+    collection: questions
+    where:
+      - [answered, eq, false]
+      - [text, gt, ""]
+    order_by: createdAt
+    fields: [text, createdAt]
+    listed: true
+    description: The questions asked for the all-hands that are not answered yet, oldest first.
+    note: |
+      A question is answered once someone marks it so on the page. Upvotes are not part of this answer.
+      The sample questions an empty board shows are not saved, so they are not here.
+  questions_by_state:
+    collection: questions
+    where:
+      - [text, gt, ""]
+    group_by: answered
+    count: true
+    listed: true
+    description: How many all-hands questions are answered and how many are still open.
+    note: |
+      answered true is answered, false is open.
+      The sample questions an empty board shows are not saved, so they are not counted.

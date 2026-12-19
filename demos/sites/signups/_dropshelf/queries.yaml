@@ -1,10 +1,11 @@
 # The demo's queries, read by the page through dropshelf.connect('demo-warehouse'). The admin who
 # installed the demos connected the warehouse as the source demo-warehouse, with a grant of its
-# marketing schema to the demo user. Both run under that grant, so every visitor sees the same
+# marketing schema to the demo user. They run under that grant, so every visitor sees the same
 # numbers.
 #
-# Both are listed: a member's agent finds them with find_queries and gets the page's numbers with
-# ask_query, with no access to the warehouse of its own.
+# All are listed: a member's agent finds them with find_queries and gets the page's numbers with
+# ask_query, with no access to the warehouse of its own. The page does not call signups_by_channel:
+# it is there so a question about a total has an answer in one ask, which is never cut.
 queries:
   # The first and last day the warehouse has, so the page's ranges end on the latest data.
   signup_bounds:
@@ -31,4 +32,21 @@ queries:
     note: |
       One row per day and channel. The channels are web, app and tv, and both dates are included.
       Ask a short range: an answer is cut at 200 rows, which is about two months.
-      This is demo data.
+      For a total over a range, ask signups_by_channel. This is demo data.
+  # The total per channel in a range: three rows however long the range is.
+  signups_by_channel:
+    source: demo-warehouse
+    sql: |
+      SELECT channel, sum(signups) AS signups
+      FROM marketing.daily_signups
+      WHERE day >= :from AND day <= :to
+      GROUP BY channel
+      ORDER BY channel
+    params:
+      from: { type: date }
+      to: { type: date, default: today }
+    listed: true
+    description: Total signups per channel between two dates in the demo warehouse.
+    note: |
+      One row per channel: web, app and tv. Both dates are included. Ask signup_bounds for the
+      days the warehouse has. This is demo data.
