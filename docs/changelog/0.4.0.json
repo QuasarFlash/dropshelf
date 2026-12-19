@@ -1,0 +1,22 @@
+{
+  "version": "0.4.0",
+  "summary": "Members' agents find and ask the queries a drop lists, and a drop can list a query on its own documents.",
+  "readFirst": [
+    { "area": "connectors", "title": "The source name `documents` is now the built-in one", "body": "The server makes a source of that name for queries on a drop's own documents. If one of your sources already has the name, rename it before upgrading, or those queries stay off and the server logs a warning at start." },
+    { "area": "self-hosting", "title": "A migration for listed queries", "body": "The server adds columns and a table at start, and a v0.3.0 server keeps running against the upgraded database. Finish a rolling update before anyone publishes a query on a drop's own documents, since a v0.3.0 server cannot run one." },
+    { "area": "agents", "title": "`drop` on `GET /api/v1/admin/queries` matches part of a slug", "body": "It lists the queries of every drop whose slug contains the text, where it took one whole slug before. A script that filters by a slug and expects one drop's queries should check each row's drop." }
+  ],
+  "items": [
+    { "area": "agents", "kind": "new", "title": "Ask your drop", "body": "A drop lists a query with `listed: true` and a description, and a member's agent finds it with the MCP tool `find_queries` and asks it with `ask_query`, getting the answer the page gets. An agent sees only the queries of drops its member may open.", "href": "/docs/use/listed-queries" },
+    { "area": "agents", "kind": "new", "title": "Listed queries from the terminal", "body": "`dropshelf queries` lists a drop's queries and what each takes, `dropshelf queries find <question>` searches every drop you can open, and `dropshelf queries ask <query>` prints the answer.", "href": "/docs/agents/cli" },
+
+    { "area": "feedback", "kind": "improved", "title": "Reactions in `dropshelf comments`", "body": "The CLI prints each comment's and each reply's reactions under its text.", "href": "/docs/agents/cli", "prs": [13] },
+
+    { "area": "connectors", "kind": "new", "title": "Queries on a drop's own documents", "body": "A query in `_dropshelf/queries.yaml` can name a `collection` in place of a `source`, to return, count or add up the documents the drop's page saves, with no outside database. The page runs it with `dropshelf.connect('documents')`, and the drop can list it for agents.", "href": "/docs/use/listed-queries" },
+    { "area": "connectors", "kind": "fixed", "title": "Filter by drop in the admins' query list", "body": "Typing part of a slug in Filter by drop on Admin > Connectors > Queries said the queries could not be loaded." },
+
+    { "area": "dashboard", "kind": "new", "title": "Ask your drop in a drop's settings", "body": "A drop's Data section has a row for the queries listed for agents, with how often each was asked in seven days and whether an admin stopped it. A query on the drop's own documents sits under the collection it reads." },
+
+    { "area": "self-hosting", "kind": "new", "title": "Control over listed queries", "body": "An admin stops one listing with Deny listing in the query's window on Admin > Connectors > Queries, and the page still runs the query. `connectors.listedQueries: false` turns finding and asking off for the instance, which is on wherever connectors are on." }
+  ]
+}
