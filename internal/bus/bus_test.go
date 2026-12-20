@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,11 +48,26 @@ func doc(drop, collection, id string, rev int64, data string) *store.Doc {
 	return &store.Doc{DropID: drop, Collection: collection, ID: id, Rev: rev, Data: json.RawMessage(data)}
 }
 
+// repr is a document as the API writes it; written is what a stream writes for a change.
+func repr(t *testing.T, d *store.Doc) string {
+	t.Helper()
+	b, err := json.Marshal(d.Repr())
+	require.NoError(t, err)
+	return string(b)
+}
+
+func written(t *testing.T, ev *Event) string {
+	t.Helper()
+	b, err := ev.ChangeJSON()
+	require.NoError(t, err)
+	return string(b)
+}
+
 var small = Config{MaxSubscribersPerDrop: 2, MaxSubscribersPerMember: 1, MaxSubscribers: 3, SubscriberQueue: 16, ReplayBufferBytes: 1 << 20, IdleEviction: 5 * time.Minute}
 
-func drain(t *testing.T, s *Subscription, n int) []Event {
+func drain(t *testing.T, s *Subscription, n int) []*Event {
 	t.Helper()
-	var out []Event
+	var out []*Event
 	for len(out) < n {
 		select {
 		case ev, ok := <-s.Events:
@@ -78,7 +96,8 @@ func TestSubscribeAttachesAtTheLastSeqAndDeliversLiveEvents(t *testing.T) {
 	got := drain(t, s, 2)
 	require.Equal(t, "change", got[0].Type)
 	require.Equal(t, int64(11), got[0].Seq)
-	require.Equal(t, "a", got[0].Doc.ID)
+	require.Equal(t, "a", got[0].ID)
+	require.JSONEq(t, repr(t, docs["S/votes/a"]), written(t, got[0]))
 	require.Equal(t, "delete", got[1].Type)
 	require.Equal(t, "a", got[1].ID)
 	select {
@@ -226,6 +245,45 @@ func TestFilteredSubscribersGetDeletesForNonMatchesAndEveryDelete(t *testing.T) 
 	require.Equal(t, "delete", got[2].Type, "deletes are unfiltered")
 }
 
+func TestFullQueuesDrainEachSubscribersEventsBeforeReset(t *testing.T) {
+	cfg := small
+	cfg.SubscriberQueue = 2
+	docs := map[string]*store.Doc{"S/votes/a": doc("S", "votes", "a", 11, `{"place":"Taco Truck"}`)}
+	b, m := testBus(t, cfg, docs)
+	b.connected(10)
+	all, _, err := b.Subscribe("S", "votes", "A", nil, 0, false)
+	require.NoError(t, err)
+	conds := []store.DocCond{{Field: "place", Op: "eq", Value: json.RawMessage(`"Salad Bar"`)}}
+	filtered, _, err := b.Subscribe("S", "votes", "B", conds, 0, false)
+	require.NoError(t, err)
+
+	b.handle(t.Context(), payload(11, "S", "votes", "a", "create"))
+	b.handle(t.Context(), payload(12, "S", "votes", "b", "delete"))
+	require.Zero(t, m.overflows)
+	b.handle(t.Context(), payload(13, "S", "votes", "c", "delete"))
+	require.Equal(t, 2, m.overflows)
+
+	for _, sub := range []*Subscription{all, filtered} {
+		events := drain(t, sub, 2)
+		first, last := events[0], events[1]
+		require.Equal(t, int64(11), first.Seq)
+		require.Equal(t, "a", first.ID)
+		if sub == filtered {
+			require.Equal(t, "delete", first.Type)
+			require.Nil(t, first.Doc)
+		} else {
+			require.Equal(t, "change", first.Type)
+			require.JSONEq(t, repr(t, docs["S/votes/a"]), written(t, first))
+		}
+		require.Equal(t, int64(12), last.Seq)
+		require.Equal(t, "delete", last.Type)
+		require.Equal(t, "b", last.ID)
+		_, open := <-sub.Events
+		require.False(t, open)
+		require.Equal(t, "reset", sub.Reason())
+	}
+}
+
 func TestWipeAndReadFailureResetTheCollectionAndRestartCoverage(t *testing.T) {
 	b, _ := testBus(t, small, map[string]*store.Doc{})
 	b.connected(10)
@@ -305,6 +363,15 @@ func TestCapsQueuesAndBudget(t *testing.T) {
 	b.mu.Unlock()
 }
 
+func TestReplayEvictionReleasesTheDocument(t *testing.T) {
+	entries := []*entry{{Event: Event{Seq: 1}, size: 100}, {Event: Event{Seq: 2}, size: 100}}
+	current := &dropBuffer{entries: entries, bytes: 200}
+	b := &Bus{cfg: Config{ReplayBufferBytes: 100}, totalBytes: current.bytes}
+	b.enforceBudget(current)
+	require.Nil(t, entries[0], "the backing array must not keep the evicted entry alive")
+	require.Equal(t, []*entry{entries[1]}, current.entries)
+}
+
 func TestIdleBuffersAreEvicted(t *testing.T) {
 	b, m := testBus(t, small, map[string]*store.Doc{})
 	b.connected(10)
@@ -319,4 +386,100 @@ func TestIdleBuffersAreEvicted(t *testing.T) {
 	b.mu.Unlock()
 	require.False(t, present)
 	require.Equal(t, 1, m.evictions)
+}
+
+// docBus is a bus whose reader makes every document anew, filled with fill, so nothing but the
+// bus itself keeps a document alive.
+func docBus(cfg Config, bytes int, fill string) *Bus {
+	read := func(_ context.Context, drop, collection, id string) (*store.Doc, error) {
+		return doc(drop, collection, id, 1, `{"text":"`+strings.Repeat(fill, bytes)+`"}`), nil
+	}
+	return New(cfg, "postgres://unused", "dropshelf_docs_test", read, &fakeMetrics{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+func heapInUse() int64 {
+	var m runtime.MemStats
+	for range 3 { // the encoder's pooled buffers are freed by the second collection
+		runtime.GC()
+	}
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
+}
+
+// A stream nobody reads is bounded by its queue times the largest document, the product the
+// configuration is validated against. A stream beside it that is read must not raise that: once
+// its change is encoded, the queue holds the encoding in the document's place, and an encoding
+// that outgrows its document (every <, > and & is written as six bytes) is not kept at all.
+func TestAStalledStreamHoldsNoMoreThanItsQueueOfDocuments(t *testing.T) {
+	const queue, docBytes = 256, 64 << 10
+	for name, fill := range map[string]string{"plain text": "a", "text that grows when encoded": "<"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := Config{MaxSubscribersPerDrop: 2, MaxSubscribersPerMember: 1, MaxSubscribers: 2, SubscriberQueue: queue, IdleEviction: time.Minute}
+			cfg.ReplayBufferBytes = 1 // the replay buffer keeps nothing: the queue is all that holds a change
+			b := docBus(cfg, docBytes, fill)
+			b.connected(0)
+			stalled, _, err := b.Subscribe("S", "notes", "A", nil, 0, false)
+			require.NoError(t, err)
+			read, _, err := b.Subscribe("S", "notes", "B", nil, 0, false)
+			require.NoError(t, err)
+
+			before := heapInUse()
+			for i := range queue {
+				b.handle(t.Context(), payload(int64(i+1), "S", "notes", fmt.Sprint("d", i), "create"))
+				body, err := (<-read.Events).ChangeJSON()
+				require.NoError(t, err)
+				require.Greater(t, len(body), docBytes)
+			}
+			held := heapInUse() - before
+			t.Logf("the stalled queue holds %.1f MB", float64(held)/(1<<20))
+			require.Less(t, held, int64(queue*(docBytes+1024))*5/4, "the stalled queue holds %d MB", held>>20)
+
+			// The stalled stream is still owed every change, whole.
+			for i, ev := range drain(t, stalled, queue) {
+				body, err := ev.ChangeJSON()
+				require.NoError(t, err)
+				var got struct{ ID, Text string }
+				require.NoError(t, json.Unmarshal(body, &got))
+				require.Equal(t, fmt.Sprint("d", i), got.ID)
+				require.Equal(t, strings.Repeat(fill, docBytes), got.Text)
+			}
+			runtime.KeepAlive(b)
+		})
+	}
+}
+
+// Streams that are owed the same change share one encoding of it, however many ask at once.
+func TestStreamsShareOneEncodingOfAChange(t *testing.T) {
+	cfg := small
+	cfg.MaxSubscribersPerDrop, cfg.MaxSubscribers = 8, 8
+	b := docBus(cfg, 2048, "a")
+	b.connected(0)
+	subs := make([]*Subscription, 8)
+	for i := range subs {
+		s, _, err := b.Subscribe("S", "notes", fmt.Sprint("member", i), nil, 0, false)
+		require.NoError(t, err)
+		subs[i] = s
+	}
+	b.handle(t.Context(), payload(1, "S", "notes", "a", "create"))
+
+	bodies := make([][]byte, len(subs))
+	var wg sync.WaitGroup
+	for i, s := range subs {
+		wg.Go(func() {
+			body, err := (<-s.Events).ChangeJSON()
+			if err == nil {
+				bodies[i] = body
+			}
+		})
+	}
+	wg.Wait()
+	for _, body := range bodies {
+		require.NotEmpty(t, body)
+		require.Same(t, &bodies[0][0], &body[0], "every stream writes the same bytes, encoded once")
+	}
+}
+
+func TestChangeJSONOfAnEventWithoutADocumentIsAnError(t *testing.T) {
+	_, err := (&Event{Seq: 3, Type: "delete", ID: "a"}).ChangeJSON()
+	require.Error(t, err)
 }

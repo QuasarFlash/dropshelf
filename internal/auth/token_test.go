@@ -99,6 +99,38 @@ func TestTokenAuth(t *testing.T) {
 	require.Equal(t, 401, req("Bearer "+plain).Code, "disabled user")
 }
 
+func TestTokenAuthReadsTheCurrentOwnerOnEveryRequest(t *testing.T) {
+	st := openStore(t)
+	ctx := t.Context()
+	user := &store.User{ID: "owner", Email: "old@example.com", Name: "Old", IsAdmin: true, CreatedAt: T0, LastLoginAt: T0}
+	require.NoError(t, st.Users().Create(ctx, user))
+	plain, hash, prefix, err := NewToken()
+	require.NoError(t, err)
+	require.NoError(t, st.Tokens().Create(ctx, &store.Token{
+		ID: "personal", UserID: user.ID, TokenHash: hash, Prefix: prefix, ExpiresAt: T0.Add(time.Hour), CreatedAt: T0,
+	}))
+	a := &TokenAuth{Store: st, Now: func() time.Time { return T0 }}
+	request := func() (*Principal, error) {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("Authorization", "Bearer "+plain)
+		return a.Authenticate(r)
+	}
+	want := Principal{UserID: "owner", Email: "old@example.com", Name: "Old", Admin: true, Kind: KindToken, TokenID: "personal"}
+	p, err := request()
+	require.NoError(t, err)
+	require.Equal(t, want, *p)
+	user.Email, user.Name, user.IsAdmin = "new@example.com", "New", false
+	require.NoError(t, st.Users().UpdateProfile(ctx, user))
+	want.Email, want.Name, want.Admin = "new@example.com", "New", false
+	p, err = request()
+	require.NoError(t, err)
+	require.Equal(t, want, *p)
+	require.NoError(t, st.Tokens().Revoke(ctx, "personal"))
+	p, err = request()
+	require.ErrorIs(t, err, ErrUnauthenticated)
+	require.Nil(t, p)
+}
+
 // swapTokens is st with its token repository replaced.
 type swapTokens struct {
 	store.Store
@@ -285,6 +317,15 @@ func TestAPanickingUsageWriteDoesNotThrottleTheTokenForever(t *testing.T) {
 	require.True(t, tok.LastUsedAt.Equal(T0))
 }
 
+type failingTokenIdentity struct {
+	store.TokenRepo
+	err error
+}
+
+func (f failingTokenIdentity) IdentityByHash(context.Context, string) (*store.TokenIdentity, error) {
+	return nil, f.err
+}
+
 // TestTokenAuthDistinguishesAnOutageFromARejection matches the token path to the session path: a store
 // that does not answer is reported as itself, not as a bad token.
 func TestTokenAuthDistinguishesAnOutageFromARejection(t *testing.T) {
@@ -297,13 +338,13 @@ func TestTokenAuthDistinguishesAnOutageFromARejection(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("Authorization", "Bearer "+plain)
 
-	a := &TokenAuth{Store: swapUsers{Store: st, users: failingUsers{UserRepo: st.Users(), err: errStoreDown}},
+	a := &TokenAuth{Store: swapTokens{Store: st, tokens: failingTokenIdentity{TokenRepo: st.Tokens(), err: errStoreDown}},
 		Now: func() time.Time { return T0 }}
 	_, err = a.Authenticate(r)
 	require.ErrorIs(t, err, errStoreDown)
 	require.NotErrorIs(t, err, ErrUnauthenticated, "an outage is not a rejected token")
 
-	a.Store = swapUsers{Store: st, users: failingUsers{UserRepo: st.Users(), err: store.ErrNotFound}}
+	a.Store = swapTokens{Store: st, tokens: failingTokenIdentity{TokenRepo: st.Tokens(), err: store.ErrNotFound}}
 	_, err = a.Authenticate(r)
 	require.ErrorIs(t, err, ErrUnauthenticated, "a missing user is a credential failure")
 }

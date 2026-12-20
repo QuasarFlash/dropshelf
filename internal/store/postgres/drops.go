@@ -21,12 +21,16 @@ type drops struct {
 
 const dropCols = "id, slug, owner_id, current_deploy_id, retention_days, expires_at, created_at, updated_at, deleted_at, deleted_reason, lease_until, visibility, type, name, description, archived_at, archive_expires_at, archive_generation, archived_bytes"
 
-func scanDrop(r scanner) (*store.Drop, error) {
+// Listings can append a total or a bookmark time after the drop columns.
+func scanDrop(r scanner, extra ...any) (*store.Drop, error) {
 	var s store.Drop
 	var cur, reason, name, description sql.NullString
 	var days sql.NullInt64
 	var expires, deleted, lease, archived, deadline sql.NullTime
-	if err := r.Scan(&s.ID, &s.Slug, &s.OwnerID, &cur, &days, &expires, &s.CreatedAt, &s.UpdatedAt, &deleted, &reason, &lease, &s.Visibility, &s.Type, &name, &description, &archived, &deadline, &s.ArchiveGeneration, &s.ArchivedBytes); err != nil {
+	dest := append([]any{&s.ID, &s.Slug, &s.OwnerID, &cur, &days, &expires, &s.CreatedAt, &s.UpdatedAt,
+		&deleted, &reason, &lease, &s.Visibility, &s.Type, &name, &description,
+		&archived, &deadline, &s.ArchiveGeneration, &s.ArchivedBytes}, extra...)
+	if err := r.Scan(dest...); err != nil {
 		return nil, notFoundIfNoRows(err)
 	}
 	if cur.Valid {
@@ -52,13 +56,13 @@ func scanDrop(r scanner) (*store.Drop, error) {
 	return &s, nil
 }
 
-func scanDrops(rows *sql.Rows) ([]store.Drop, error) {
+func scanDrops(rows *sql.Rows, extra ...any) ([]store.Drop, error) {
 	// rows.Err below is what reports a failure in the iteration; Close only releases the connection
 	// and repeats that same error, so it has nothing of its own to say.
 	defer func() { _ = rows.Close() }()
 	var out []store.Drop
 	for rows.Next() {
-		s, err := scanDrop(rows)
+		s, err := scanDrop(rows, extra...)
 		if err != nil {
 			return nil, err
 		}
@@ -493,7 +497,7 @@ func (r *drops) list(ctx context.Context, where string, args []any, opts store.L
 		args = append(args, opts.MinLiveBytes)
 		conds = append(conds, fmt.Sprintf("(CASE WHEN archived_at IS NOT NULL THEN archived_bytes ELSE (SELECT total_bytes FROM deploys WHERE id = drops.current_deploy_id) END) >= $%d", len(args)))
 	}
-	// The count runs over the same filters before the cursor joins them, so every page says one number.
+	// State counts include all states matching the other filters, before pagination.
 	var counts map[string]int
 	if opts.WithStateCounts {
 		counts, err = r.stateCounts(ctx, strings.Join(conds, " AND "), args)
@@ -512,27 +516,37 @@ func (r *drops) list(ctx context.Context, where string, args []any, opts store.L
 	default:
 		conds = append(conds, "archived_at IS NULL")
 	}
+	columns := dropCols
+	filterArgs := args
+	var countQuery string
 	var total *int
+	var extra []any
 	if opts.WithTotal {
-		var n int
-		if err := r.q.QueryRowContext(ctx, `SELECT count(*) FROM drops WHERE `+strings.Join(conds, " AND "), args...).Scan(&n); err != nil {
-			return store.Page[store.Drop]{}, err
-		}
-		total = &n
+		// Postgres evaluates this once per page, including the state filter but excluding the cursor.
+		countQuery = "SELECT count(*) FROM drops WHERE " + strings.Join(conds, " AND ")
+		columns += ", (" + countQuery + ")"
+		total = new(int)
+		extra = []any{total}
 	}
 	if hasCursor {
 		args = append(args, cu, cid)
 		conds = append(conds, fmt.Sprintf("(updated_at < $%d OR (updated_at = $%d AND id < $%d))", len(args)-1, len(args)-1, len(args)))
 	}
 	args = append(args, limit+1)
-	rows, err := r.q.QueryContext(ctx, `SELECT `+dropCols+` FROM drops WHERE `+strings.Join(conds, " AND ")+
+	rows, err := r.q.QueryContext(ctx, `SELECT `+columns+` FROM drops WHERE `+strings.Join(conds, " AND ")+
 		fmt.Sprintf(` ORDER BY updated_at DESC, id DESC LIMIT $%d`, len(args)), args...)
 	if err != nil {
 		return store.Page[store.Drop]{}, err
 	}
-	items, err := scanDrops(rows)
+	items, err := scanDrops(rows, extra...)
 	if err != nil {
 		return store.Page[store.Drop]{}, err
+	}
+	// With no row to carry the count, an empty first page has total zero. A later page may not.
+	if total != nil && hasCursor && len(items) == 0 {
+		if err := r.q.QueryRowContext(ctx, countQuery, filterArgs...).Scan(total); err != nil {
+			return store.Page[store.Drop]{}, err
+		}
 	}
 	page := store.Page[store.Drop]{Items: items, Total: total, StateCounts: counts}
 	if len(items) > limit {

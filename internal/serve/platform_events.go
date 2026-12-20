@@ -69,12 +69,9 @@ func (p *Platform) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	write := func(id *int64, event string, data any) bool {
+	empty := []byte("{}")
+	write := func(id *int64, event string, body []byte) bool {
 		_ = rc.SetWriteDeadline(time.Now().Add(2 * hb))
-		body, err := json.Marshal(data)
-		if err != nil {
-			return false
-		}
 		if id != nil {
 			if _, err := fmt.Fprintf(w, "id: %d\n", *id); err != nil {
 				return false
@@ -85,21 +82,23 @@ func (p *Platform) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush() == nil
 	}
-	send := func(ev bus.Event) bool {
+	send := func(ev *bus.Event) bool {
 		// An archive and restore can both happen between heartbeats.
 		if verdict := pr.check(r.Context()); verdict != StreamKeep {
 			if verdict == StreamRefuse {
-				write(nil, "reset", struct{}{})
+				write(nil, "reset", empty)
 			}
 			return false
 		}
 		switch ev.Type {
 		case "change":
-			return write(&ev.Seq, "change", docRepr(ev.Doc))
+			body, err := ev.ChangeJSON()
+			return err == nil && write(&ev.Seq, "change", body)
 		case "delete":
-			return write(&ev.Seq, "delete", map[string]string{"id": ev.ID})
+			body, err := json.Marshal(map[string]string{"id": ev.ID})
+			return err == nil && write(&ev.Seq, "delete", body)
 		default:
-			return write(nil, "reset", struct{}{})
+			return write(nil, "reset", empty)
 		}
 	}
 	// A resume inside coverage stands at since until its replay is out: were ready to carry the
@@ -108,11 +107,11 @@ func (p *Platform) events(w http.ResponseWriter, r *http.Request) {
 	if hasSince && !attach.Reset {
 		ready = since
 	}
-	if !write(&ready, "ready", struct{}{}) {
+	if !write(&ready, "ready", empty) {
 		return
 	}
 	if attach.Reset {
-		if !write(nil, "reset", struct{}{}) {
+		if !write(nil, "reset", empty) {
 			return
 		}
 	}
@@ -128,7 +127,7 @@ func (p *Platform) events(w http.ResponseWriter, r *http.Request) {
 		case ev, ok := <-sub.Events:
 			if !ok {
 				if sub.Reason() == "reset" {
-					write(nil, "reset", struct{}{})
+					write(nil, "reset", empty)
 				}
 				return
 			}
@@ -138,11 +137,11 @@ func (p *Platform) events(w http.ResponseWriter, r *http.Request) {
 		case <-ticker.C:
 			switch pr.check(r.Context()) {
 			case StreamKeep:
-				if !write(nil, "heartbeat", struct{}{}) {
+				if !write(nil, "heartbeat", empty) {
 					return
 				}
 			case StreamRefuse:
-				write(nil, "reset", struct{}{})
+				write(nil, "reset", empty)
 				return
 			default: // StreamRenew, StreamUnavailable: close quietly, the reconnect decides
 				return

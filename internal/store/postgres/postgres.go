@@ -38,16 +38,30 @@ type DB struct {
 	connChannel string
 }
 
+// The pool of one replica. It opens up to maxConns connections and keeps every one of them between
+// bursts, so a burst does not wait for new connections. A connection nobody has used for
+// connIdleTime is closed, so a replica that has gone quiet hands the pool back to Postgres, whose
+// own limit every replica shares.
+const (
+	maxConns     = 16
+	connIdleTime = time.Minute
+	connLifetime = 30 * time.Minute
+)
+
 // Open connects and pings. The URL is passed to pgx as is, so sslmode, search_path and every other
 // libpq parameter work.
-func Open(url string) (*DB, error) {
+func Open(url string) (*DB, error) { return openPool(url, connIdleTime) }
+
+// openPool is Open with the idle time named, for a test that cannot wait a minute.
+func openPool(url string, idleTime time.Duration) (*DB, error) {
 	db, err := sql.Open("pgx", url)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: open: %w", err)
 	}
-	db.SetMaxOpenConns(16)
-	db.SetMaxIdleConns(4)
-	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
+	db.SetConnMaxIdleTime(idleTime)
+	db.SetConnMaxLifetime(connLifetime)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {

@@ -435,17 +435,6 @@ func (r *social) changedOr(ctx context.Context, res sql.Result, id string) (bool
 	return false, nil
 }
 
-// withMark lets scanDrop read a row that carries one extra trailing column, the bookmark's
-// created_at, without a second copy of the drop scanner: scanDrop hands its whole destination list
-// to this Scan, which appends the mark to it. A copy would be the thing that silently breaks the
-// day a column joins dropCols, and there is nothing driver-specific about the mark to justify one.
-type withMark struct {
-	rows *sql.Rows
-	mark *time.Time
-}
-
-func (w withMark) Scan(dest ...any) error { return w.rows.Scan(append(dest, w.mark)...) }
-
 // ListBookmarked joins the bookmark to the drop row and pages on the bookmark's own time, newest
 // first, reusing the drop listing's cursor shape: the timestamp half is the bookmark's created_at
 // and the id half is the drop id. VisibleTo is applied by the same clause the drop listing uses.
@@ -478,7 +467,7 @@ func (r *social) ListBookmarked(ctx context.Context, userID string, opts store.L
 	var marks []time.Time
 	for rows.Next() {
 		var mark time.Time
-		s, err := scanDrop(withMark{rows: rows, mark: &mark})
+		s, err := scanDrop(rows, &mark)
 		if err != nil {
 			return store.Page[store.Drop]{}, err
 		}

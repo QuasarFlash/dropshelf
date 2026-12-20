@@ -48,10 +48,17 @@ func lockUsage(ctx context.Context, q querier, dropID string) (docs, bytes int64
 	if err := lockActiveDrop(ctx, q, dropID); err != nil {
 		return 0, 0, err
 	}
+	lock := func() error {
+		return q.QueryRowContext(ctx, `SELECT docs, bytes FROM db_usage WHERE drop_id = $1 FOR UPDATE`, dropID).Scan(&docs, &bytes)
+	}
+	if err = lock(); !errors.Is(err, sql.ErrNoRows) {
+		return docs, bytes, err
+	}
+	// Another first writer may insert the row before us. Read its committed counters under lock.
 	if _, err := q.ExecContext(ctx, `INSERT INTO db_usage (drop_id) VALUES ($1) ON CONFLICT (drop_id) DO NOTHING`, dropID); err != nil {
 		return 0, 0, err
 	}
-	err = q.QueryRowContext(ctx, `SELECT docs, bytes FROM db_usage WHERE drop_id = $1 FOR UPDATE`, dropID).Scan(&docs, &bytes)
+	err = lock()
 	return docs, bytes, err
 }
 
@@ -71,9 +78,9 @@ func (r *docs) notify(ctx context.Context, q querier, seq int64, dropID, collect
 	return err
 }
 
-// checkRoom applies the drop and member quotas to a create of size bytes, under the usage lock. The
-// drop's caps come first and the member's share last, so a 507 names the drop's cap when both are full.
-func checkRoom(ctx context.Context, q querier, dropID, collection, by string, size, docsNow, bytesNow int64, lim store.DocLimits) error {
+// checkCreate checks each reason to refuse a create under the usage lock. Drop caps take
+// precedence over the member's share, and both precede the reservation of another user's id.
+func checkCreate(ctx context.Context, q querier, d *store.Doc, by string, size, docsNow, bytesNow int64, lim store.DocLimits) error {
 	if size > lim.MaxDocBytes {
 		return store.ErrDocTooLarge
 	}
@@ -83,29 +90,29 @@ func checkRoom(ctx context.Context, q querier, dropID, collection, by string, si
 	if bytesNow+size > lim.MaxBytesPerDrop {
 		return &store.QuotaExceeded{Quota: "bytes"}
 	}
-	var exists bool
-	if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM docs WHERE drop_id = $1 AND collection = $2)`, dropID, collection).Scan(&exists); err != nil {
+	var refusal string
+	err := q.QueryRowContext(ctx, `
+		SELECT CASE
+			WHEN NOT EXISTS (SELECT 1 FROM docs WHERE drop_id = $1 AND collection = $2)
+				AND (SELECT COUNT(DISTINCT collection) FROM docs WHERE drop_id = $1) >= $3
+				THEN 'collections'
+			WHEN $4::bigint > 0 AND (SELECT COUNT(*) FROM docs WHERE drop_id = $1 AND created_by = $5) >= $4
+				THEN 'memberDocs'
+			WHEN $6::text <> $5 AND EXISTS (SELECT 1 FROM users WHERE id = $6)
+				THEN 'reservedID'
+			ELSE ''
+		END`, d.DropID, d.Collection, lim.MaxCollectionsPerDrop, lim.MaxDocsPerMember, by, d.ID).Scan(&refusal)
+	if err != nil {
 		return err
 	}
-	if !exists {
-		var n int
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(DISTINCT collection) FROM docs WHERE drop_id = $1`, dropID).Scan(&n); err != nil {
-			return err
-		}
-		if n+1 > lim.MaxCollectionsPerDrop {
-			return &store.QuotaExceeded{Quota: "collections"}
-		}
+	switch refusal {
+	case "":
+		return nil
+	case "reservedID":
+		return store.ErrReservedID
+	default:
+		return &store.QuotaExceeded{Quota: refusal}
 	}
-	if lim.MaxDocsPerMember > 0 {
-		var mine int
-		if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM docs WHERE drop_id = $1 AND created_by = $2`, dropID, by).Scan(&mine); err != nil {
-			return err
-		}
-		if mine+1 > lim.MaxDocsPerMember {
-			return &store.QuotaExceeded{Quota: "memberDocs"}
-		}
-	}
-	return nil
 }
 
 func (r *docs) insert(ctx context.Context, q querier, d *store.Doc, by store.Actor, lim store.DocLimits, docsNow, bytesNow int64) (*store.Doc, error) {
@@ -113,19 +120,8 @@ func (r *docs) insert(ctx context.Context, q querier, d *store.Doc, by store.Act
 	if err != nil {
 		return nil, err
 	}
-	if err := checkRoom(ctx, q, d.DropID, d.Collection, by.UserID, size, docsNow, bytesNow, lim); err != nil {
+	if err := checkCreate(ctx, q, d, by.UserID, size, docsNow, bytesNow, lim); err != nil {
 		return nil, err
-	}
-	// A user's id is that user's: decided here, under the usage lock and in the creating transaction,
-	// so a create cannot race a check made before it.
-	if d.ID != by.UserID {
-		var taken bool
-		if err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)`, d.ID).Scan(&taken); err != nil {
-			return nil, err
-		}
-		if taken {
-			return nil, store.ErrReservedID
-		}
 	}
 	out, err := scanDoc(q.QueryRowContext(ctx, `INSERT INTO docs (`+docCols+`) VALUES ($1, $2, $3, nextval('docs_events_seq'), $4::jsonb, $5, $5, $6, $6) RETURNING `+docCols,
 		d.DropID, d.Collection, d.ID, string(d.Data), by.UserID, ms(d.CreatedAt)))

@@ -35,6 +35,7 @@ members start publishing. Each check links to the page that explains it.
 ## Capacity and availability
 
 - [ ] At least two replicas run, and `podDisruptionBudget.enabled` is `true`. The chart renders no budget below two replicas. See [Helm chart values: podDisruptionBudget](/docs/reference/helm-values#poddisruptionbudget).
+- [ ] Postgres's `max_connections` covers 18 connections per pod, including the extra pod during a rollout. Allow room for pods still shutting down. See [Requirements: database](/docs/self-host/install/requirements#database).
 - [ ] `volumes.spool.sizeLimit` has room for concurrent uploads, including visitors' files if uploaded assets are on. See [Helm chart values: volumes](/docs/reference/helm-values#volumes).
 - [ ] `config.cache.maxBytes` stays below `volumes.cache.sizeLimit`, and the two move together. See [Helm chart values: volumes](/docs/reference/helm-values#volumes).
 - [ ] `resources.requests.ephemeral-storage` equals the two volume size limits together. See [Helm chart values: pods and scheduling](/docs/reference/helm-values#pods-and-scheduling).

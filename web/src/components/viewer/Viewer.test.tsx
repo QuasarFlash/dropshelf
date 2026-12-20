@@ -425,7 +425,7 @@ test('Settings: Stays online saves on change, Who can view patches the visibilit
 })
 
 test('Settings groups Archive above Delete and confirms one action at a time in place', async () => {
-  server({ drops: [{ ...lunch, archiveRevision: 'reviewed' }, other] })
+  server({ drops: [{ ...lunch, archiveRevision: 'seen' }, other] })
   mount('/drops/lunch#settings')
   const d = await dialog()
   const actions = within(await within(d).findByRole('group', { name: 'Drop actions' }))
