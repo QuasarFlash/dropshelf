@@ -468,11 +468,13 @@ const latestQuery = `(SELECT COALESCE(q.sql, '') AS sql, COALESCE(q.tool, '') AS
 	ORDER BY (d.purged_at IS NULL AND d.status IN ('live', 'ready', 'superseded')) DESC,
 		COALESCE(d.id = drops.current_deploy_id, false) DESC, d.version DESC, q.listed DESC, q.name LIMIT 1)`
 
+// Grant changes apply to retained queries even while archived. A restore can
+// serve them before its background recheck runs.
 const servedCols = `SELECT a.drop_id, drops.slug, a.source_id, a.sql_hash, s.name, a.state, COALESCE(a.prior_state, ''), a.reason, s.created_by,
 	s.relations, s.named, s.bound_to, s.tool
 	FROM query_approvals a JOIN drops ON drops.id = a.drop_id
 	JOIN LATERAL (SELECT q.name, d.created_by, q.relations, q.named, q.bound_to, COALESCE(q.tool, '') AS tool ` + servingRow + `) s ON true
-	WHERE a.state <> 'denied' AND drops.deleted_at IS NULL AND drops.archived_at IS NULL AND `
+	WHERE a.state <> 'denied' AND drops.deleted_at IS NULL AND `
 
 func (r *connectors) served(ctx context.Context, where string, arg any) ([]store.ServedQuery, error) {
 	rows, err := r.q.QueryContext(ctx, servedCols+where+` ORDER BY drops.slug, a.source_id, a.sql_hash`, arg)

@@ -68,3 +68,19 @@ func TestGenerateShape(t *testing.T) {
 	}
 	require.Greater(t, len(seen), 150, "generator should not repeat often")
 }
+
+func TestRestoredPreview(t *testing.T) {
+	name := strings.Repeat("a", 53)
+	original := "http://v9999999--" + name + ".drop.localhost:50820"
+	require.Equal(t, original, PreviewURL(original, 9999999, 0))
+	for _, generation := range []int64{2, 4, 10000} {
+		address := PreviewURL(original, 9999999, generation)
+		prefix, rest, ok := strings.Cut(strings.TrimPrefix(address, "http://"), "--")
+		require.True(t, ok)
+		require.LessOrEqual(t, len(prefix), 8)
+		require.Equal(t, name+".drop.localhost:50820", rest)
+		require.Equal(t, 9999999, RestoredVersion(prefix))
+		require.True(t, PreviewMatches(prefix+"--"+rest, 9999999, generation))
+		require.False(t, PreviewMatches(prefix+"--"+rest, 9999999, generation-2))
+	}
+}

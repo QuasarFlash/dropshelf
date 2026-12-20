@@ -18,6 +18,7 @@ import (
 	"github.com/dropshelf/dropshelf/internal/diskcache"
 	"github.com/dropshelf/dropshelf/internal/obs"
 	"github.com/dropshelf/dropshelf/internal/picture"
+	slugName "github.com/dropshelf/dropshelf/internal/slug"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
 
@@ -318,6 +319,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.unavailableFor(w, r, platformPath)
 		return
 	}
+	if v := PreviewVersionFromContext(r.Context()); v != 0 && (drop.ArchivedAt != nil || !slugName.PreviewMatches(r.Host, v, drop.ArchiveGeneration)) {
+		if platformPath {
+			WriteProblem(w, r, http.StatusNotFound, "Not found", "")
+		} else {
+			h.notFoundPage(w, NotFoundData{Slug: slug, Reason: "unknown", DashboardURL: h.cfg.DashboardURL})
+		}
+		return
+	}
 	if drop.ArchivedAt == nil && r.URL.Path == AccessRequestPath && h.answerAsk(w, r, p, drop, visible, now) {
 		return
 	}
@@ -339,10 +348,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if drop.ArchivedAt != nil && PreviewVersionFromContext(r.Context()) != 0 {
-		h.notFoundPage(w, NotFoundData{Slug: slug, Reason: "unknown"})
-		return
-	}
 	if h.answerFromRow(w, r, slug, drop, now) {
 		return
 	}

@@ -155,6 +155,25 @@ func TestNarrowingAGrantBlocksItsQueries(t *testing.T) {
 	require.Equal(t, store.QueryApproved, e.state(t, salesDrop.ID, src.ID, hs).State, "widening gives back what the grant took")
 }
 
+func TestArchiveRechecksRevokedGrantBeforeRestore(t *testing.T) {
+	e := newConnEnv(t)
+	ctx := context.Background()
+	src := teams(t, e)
+	d, h := e.deployBound(t, src, "mkt-board", "SELECT m", store.QueryApproved, bMkt, rSignups)
+	now := time.Now()
+	change := func(at *time.Time) {
+		require.NoError(t, e.db.Tx(ctx, func(tx store.Store) error {
+			return tx.Drops().SetArchive(ctx, d.ID, at, nil, nil, 0, now)
+		}))
+	}
+	change(&now)
+	_, _, err := e.svc.UpdateSource(ctx, admin, src.ID, withGrants(src, src.Grants[0]))
+	require.NoError(t, err)
+	// No background callback has run since the restore.
+	change(nil)
+	require.Equal(t, store.QueryBlocked, e.state(t, d.ID, src.ID, h).State)
+}
+
 func TestRemovingAGrantBlocksWhatRunsUnderIt(t *testing.T) {
 	e := newConnEnv(t)
 	ctx := context.Background()

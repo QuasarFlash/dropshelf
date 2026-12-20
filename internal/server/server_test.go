@@ -155,3 +155,15 @@ func TestNewHTTPServerTimeouts(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, reqCtx.Err(), context.Canceled)
 }
+
+func TestArchivePreviewAddress(t *testing.T) {
+	prefix := "r" + strconv.FormatInt(19_999_999, 36)
+	class, name, v := Classify(prefix+"--demo.drop.example.com", "drop.example.com")
+	require.Equal(t, ClassDrop, class)
+	require.Equal(t, "demo", name)
+	require.Equal(t, 9_999_999, v)
+	for _, id := range []string{"r0", "r01", "r?5", "r" + strconv.FormatInt(10_000_000, 36)} {
+		class, _, _ = Classify(id+"--demo.drop.example.com", "drop.example.com")
+		require.Equal(t, ClassNone, class)
+	}
+}

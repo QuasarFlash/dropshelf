@@ -88,7 +88,11 @@ func Classify(host, baseDomain string) (Class, string, int) {
 		// because this branch is asserting that the label is an address of ours. A half that could
 		// not be a drop's name never was one, and answering ClassNone says exactly that, where
 		// passing it on would start a slug lookup for a name the store cannot hold.
-		if v := parseVersionLabel(id); v > 0 && slugName.Validate(slug) == nil {
+		v := parseVersionLabel(id)
+		if v == 0 && len(label) <= 63 {
+			v = slugName.RestoredVersion(id)
+		}
+		if v > 0 && slugName.Validate(slug) == nil {
 			return ClassDrop, slug, v
 		}
 	}

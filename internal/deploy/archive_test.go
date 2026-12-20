@@ -67,13 +67,14 @@ func TestArchiveLifecycle(t *testing.T) {
 func TestArchiveLifecycleFinalSlot(t *testing.T) {
 	e := newEnv(t, 4)
 	ctx := context.Background()
+	e.svc.ArchiveMaxAge = 24 * time.Hour
 	one, _ := e.liveDrop(t, "first", site...)
 	two, _ := e.liveDrop(t, "second", site...)
 	a, err := e.svc.ChangeArchive(ctx, e.user, one, true)
 	require.NoError(t, err)
 	b, err := e.svc.ChangeArchive(ctx, e.user, two, true)
 	require.NoError(t, err)
-	require.Nil(t, a.ArchiveExpiresAt)
+	require.NotNil(t, a.ArchiveExpiresAt)
 	e.svc.MaxDropsPerUser = 1
 	results := make(chan error, 2)
 	for _, candidate := range []*store.Drop{a, b} {
@@ -85,6 +86,16 @@ func TestArchiveLifecycleFinalSlot(t *testing.T) {
 	}
 	require.NoError(t, x)
 	require.ErrorIs(t, y, ErrDropLimit)
+	left := 0
+	for _, original := range []*store.Drop{a, b} {
+		d, err := e.st.Drops().Get(ctx, original.ID)
+		require.NoError(t, err)
+		if d.ArchivedAt != nil {
+			left++
+			require.Equal(t, original.ArchiveExpiresAt, d.ArchiveExpiresAt)
+		}
+	}
+	require.Equal(t, 1, left)
 }
 
 func TestArchiveLifecycleDraftAndPending(t *testing.T) {

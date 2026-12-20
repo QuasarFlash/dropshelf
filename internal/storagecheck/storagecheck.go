@@ -198,7 +198,7 @@ const maxDropPasses = 3
 
 func (c *checker) drops(ctx context.Context) ([]store.Drop, error) {
 	if c.o.DropSlug != "" {
-		d, err := c.st.Drops().GetBySlug(ctx, c.o.DropSlug)
+		d, err := c.st.Drops().Reserved(ctx, c.o.DropSlug)
 		if err != nil {
 			return nil, err
 		}
@@ -212,7 +212,7 @@ func (c *checker) drops(ctx context.Context) ([]store.Drop, error) {
 	for pass := 1; ; pass++ {
 		found := false
 		for cursor := ""; ; {
-			page, err := c.st.Drops().ListAll(ctx, store.ListOptions{Limit: 200, Cursor: cursor})
+			page, err := c.st.Drops().ListAll(ctx, store.ListOptions{Limit: 200, Cursor: cursor, State: store.StateAll})
 			if err != nil {
 				return nil, err
 			}

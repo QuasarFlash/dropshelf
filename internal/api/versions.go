@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/dropshelf/dropshelf/internal/access"
+	"github.com/dropshelf/dropshelf/internal/slug"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
 
@@ -61,7 +62,7 @@ func (b *reprBuilder) version(ctx context.Context, drop *store.Drop, d *store.De
 		// is called unconditionally wherever a drop is rendered, and a Deps that forgot to wire
 		// PreviewURL should fail as loudly rather than quietly drop the Preview control from every
 		// drop of a running instance, which is the silent feature loss this change exists to remove.
-		v.PreviewURL = b.previewURL(drop.Slug, d.Version)
+		v.PreviewURL = slug.PreviewURL(b.previewURL(drop.Slug, d.Version), d.Version, drop.ArchiveGeneration)
 	}
 	return v
 }

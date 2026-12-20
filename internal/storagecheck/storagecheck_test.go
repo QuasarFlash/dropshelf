@@ -142,6 +142,30 @@ func TestCleanStore(t *testing.T) {
 	require.Zero(t, r.LeftoverObjects)
 }
 
+func TestArchiveRetainedFilesAndAssets(t *testing.T) {
+	in := newInstance(t, nil)
+	id := in.drop("report")
+	d := in.version(id, store.DeployReady, map[string]string{"index.html": "hi"})
+	a := in.asset(id, "logo.png", "logo", false)
+	ctx := context.Background()
+	require.NoError(t, in.st.Tx(ctx, func(tx store.Store) error {
+		return tx.Drops().SetArchive(ctx, id, &in.now, nil, nil, 6, in.now)
+	}))
+	in.remove(deploy.ObjectKey(id, d.ID, "index.html"))
+	in.remove(deploy.AssetKey(id, a))
+	for _, slug := range []string{"", "report"} {
+		t.Run("scope="+slug, func(t *testing.T) {
+			check := *in
+			check.t = t
+			r := check.verify(Options{DropSlug: slug, Deep: true})
+			require.ElementsMatch(t, []Finding{
+				{Drop: "report", Version: d.Version, Kind: "missing_file", Path: "index.html", Want: 2},
+				{Drop: "report", Asset: a, Kind: "missing_asset", Path: "logo.png", Want: 4},
+			}, r.Findings)
+		})
+	}
+}
+
 func TestMissingFile(t *testing.T) {
 	in := newInstance(t, nil)
 	a := in.drop("lunch")

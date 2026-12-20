@@ -18,6 +18,7 @@ import (
 
 	"github.com/dropshelf/dropshelf/internal/access"
 	"github.com/dropshelf/dropshelf/internal/auth"
+	"github.com/dropshelf/dropshelf/internal/slug"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
 
@@ -149,7 +150,7 @@ func (h *handlers) hasPreview(r *http.Request, drop *store.Drop, version int) (b
 	}
 	for i := range deps {
 		if deps[i].Version == version {
-			return previewable(&deps[i]) && h.PreviewURL(drop.Slug, version) != "", nil
+			return previewable(&deps[i]) && slug.PreviewURL(h.PreviewURL(drop.Slug, version), version, drop.ArchiveGeneration) != "", nil
 		}
 	}
 	return false, nil

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/dropshelf/dropshelf/internal/obs"
+	"github.com/dropshelf/dropshelf/internal/slug"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
 
@@ -77,7 +78,7 @@ func (l *Login) openLink(w http.ResponseWriter, r *http.Request) {
 	}
 	target := l.DropURL(drop.Slug)
 	if link.Version != nil {
-		if target = l.PreviewURL(drop.Slug, *link.Version); target == "" {
+		if target = slug.PreviewURL(l.PreviewURL(drop.Slug, *link.Version), *link.Version, drop.ArchiveGeneration); target == "" {
 			l.linkGone(w)
 			return
 		}

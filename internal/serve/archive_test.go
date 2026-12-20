@@ -3,6 +3,8 @@ package serve
 import (
 	"context"
 	"io"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -39,6 +41,13 @@ func TestArchiveVisitor(t *testing.T) {
 	require.Equal(t, 404, preview.Code)
 	require.NotContains(t, preview.Body.String(), "archived")
 	set(nil)
+	require.Equal(t, 404, f.onVersion("GET", "launch", f.live.Version, "/", nil).Code)
+	require.Equal(t, 404, f.onVersion("GET", "launch", f.live.Version, "/_dropshelf/db/notes", nil).Code)
+	addr := "https://r" + strconv.FormatInt(10_000_000+int64(f.live.Version), 36) + "--launch.drop.example.com/"
+	req := httptest.NewRequest("GET", addr, nil)
+	out := httptest.NewRecorder()
+	f.h.ServeHTTP(out, req.WithContext(WithPreviewVersion(WithSlug(ctx, "launch"), f.live.Version)))
+	require.Equal(t, 200, out.Code)
 	require.Equal(t, 200, f.get("GET", "launch", "/", nil).Code)
 	f.h.visitor = asLink{"U", f.drop.ID}
 	require.Equal(t, 418, f.get("GET", "launch", "/", nil).Code)
