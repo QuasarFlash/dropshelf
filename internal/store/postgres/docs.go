@@ -48,10 +48,17 @@ func lockUsage(ctx context.Context, q querier, dropID string) (docs, bytes int64
 	if err := lockActiveDrop(ctx, q, dropID); err != nil {
 		return 0, 0, err
 	}
+	lock := func() error {
+		return q.QueryRowContext(ctx, `SELECT docs, bytes FROM db_usage WHERE drop_id = $1 FOR UPDATE`, dropID).Scan(&docs, &bytes)
+	}
+	if err = lock(); !errors.Is(err, sql.ErrNoRows) {
+		return docs, bytes, err
+	}
+	// Another first writer may insert the row before us. Read its committed counters under lock.
 	if _, err := q.ExecContext(ctx, `INSERT INTO db_usage (drop_id) VALUES ($1) ON CONFLICT (drop_id) DO NOTHING`, dropID); err != nil {
 		return 0, 0, err
 	}
-	err = q.QueryRowContext(ctx, `SELECT docs, bytes FROM db_usage WHERE drop_id = $1 FOR UPDATE`, dropID).Scan(&docs, &bytes)
+	err = lock()
 	return docs, bytes, err
 }
 

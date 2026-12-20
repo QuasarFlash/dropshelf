@@ -64,6 +64,82 @@ func TestDocWritesNotifyOnCommitOnTheSchemaChannel(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded, "nothing for the rolled-back write")
 }
 
+func TestConcurrentFirstUsageLockReadsCommittedCounters(t *testing.T) {
+	db := newSchema(t)
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, db.Migrate(ctx))
+	_, drop := seedUserAndDrop(t, db)
+
+	first, err := db.DB().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer first.Rollback()
+	docs, size, err := lockUsage(ctx, first, drop.ID)
+	require.NoError(t, err)
+	require.Zero(t, docs)
+	require.Zero(t, size)
+	_, err = first.ExecContext(ctx, `UPDATE db_usage SET docs = 1, bytes = 17 WHERE drop_id = $1`, drop.ID)
+	require.NoError(t, err)
+
+	second, err := db.DB().BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer second.Rollback()
+	var pid int
+	require.NoError(t, second.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
+	type result struct {
+		docs, size int64
+		err        error
+	}
+	locked := make(chan result, 1)
+	go func() {
+		docs, size, err := lockUsage(ctx, second, drop.ID)
+		locked <- result{docs, size, err}
+	}()
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := db.DB().QueryRowContext(ctx, `SELECT cardinality(pg_blocking_pids($1)) > 0`, pid).Scan(&blocked)
+		return err == nil && blocked
+	}, 5*time.Second, 10*time.Millisecond)
+	require.NoError(t, first.Commit())
+	got := <-locked
+	require.NoError(t, got.err)
+	require.Equal(t, int64(1), got.docs)
+	require.Equal(t, int64(17), got.size)
+}
+
+func TestExistingUsageRowRespectsArchiveGeneration(t *testing.T) {
+	s := openStore(t, open)
+	_, member, drop := docDrop(t, s)
+	ctx := t.Context()
+	by := store.Actor{UserID: member.ID}
+	create := func(ctx context.Context, id string) error {
+		_, err := s.Docs().Create(ctx, &store.Doc{
+			DropID: drop.ID, Collection: "notes", ID: id, Data: raw(`{}`), CreatedAt: T,
+		}, by, docLimits)
+		return err
+	}
+	before := store.WithDropGeneration(ctx, drop.ArchiveGeneration)
+	require.NoError(t, create(before, "one"))
+	usage, err := s.Docs().Usage(ctx, drop.ID)
+	require.NoError(t, err)
+
+	require.NoError(t, s.Tx(ctx, func(tx store.Store) error {
+		return tx.Drops().SetArchive(ctx, drop.ID, &T, nil, nil, usage.Bytes, T)
+	}))
+	require.ErrorIs(t, create(ctx, "two"), store.ErrNotFound)
+	require.NoError(t, s.Tx(ctx, func(tx store.Store) error {
+		return tx.Drops().SetArchive(ctx, drop.ID, nil, nil, nil, 0, T.Add(time.Hour))
+	}))
+	require.ErrorIs(t, create(before, "two"), store.ErrNotFound)
+	after, err := s.Docs().Usage(ctx, drop.ID)
+	require.NoError(t, err)
+	require.Equal(t, usage, after)
+	restored, err := s.Drops().Get(ctx, drop.ID)
+	require.NoError(t, err)
+	require.NoError(t, create(store.WithDropGeneration(ctx, restored.ArchiveGeneration), "two"))
+}
+
 func TestCreateChecksQuotasBeforeReservedIDs(t *testing.T) {
 	s := openStore(t, open)
 	owner, member, drop := docDrop(t, s)

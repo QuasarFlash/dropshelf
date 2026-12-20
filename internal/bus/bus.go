@@ -190,8 +190,8 @@ func nextWait(prev time.Duration, connected bool) time.Duration {
 // settledSeq is the sequence's value at a moment when every seq at or below it has finished: the
 // connect's position, which a drop not heard from since is handed as its ready, is only a position
 // if a list taken after it finds every write up to it. Every document write draws its seq while
-// holding a lock on db_usage (its drop's row, FOR UPDATE, after an INSERT) until it commits, so the
-// read runs under an EXCLUSIVE lock on the table, which conflicts with both: it waits for the writes
+// holding its drop's db_usage row FOR UPDATE until it commits. The read runs under an EXCLUSIVE
+// lock on the table, which conflicts with locking reads and inserts: it waits for the writes
 // in flight and holds new ones back for the one statement. It runs after LISTEN, so a write that
 // commits after it is heard; one that committed before it is in any list taken after ready.
 func settledSeq(ctx context.Context, conn *pgx.Conn) (int64, error) {
