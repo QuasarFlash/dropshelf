@@ -27,6 +27,17 @@ Go from one line to the next and never skip a line, so `v0.4` goes to `v0.5` bef
 migration is safe for the previous minor's binary only, and a rolling update runs that binary
 against the new schema until the last old pod stops.
 
+### Check archive support before upgrading
+
+The first release with archive controls requires every replica to be on at least the
+preceding minor release. That release adds the archive columns and keeps archived drops
+offline. Finish rolling it out to all servers and cleanup workers before starting any
+server that can create archives.
+
+You can roll back to that preceding release. The controls disappear, but archived drops
+stay offline and keep their addresses and deadlines. An older release can serve an
+archived drop as a live site. Never start one against a database containing archives.
+
 ## Prerequisites
 
 - `helm` and `kubectl` access to the `dropshelf` namespace.

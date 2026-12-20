@@ -609,12 +609,189 @@
       },
       "outputSchema": {
         "properties": {
+          "archiveExpiresAt": {
+            "description": "Deletion deadline. Omitted when unlimited.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archiveMaxAgeDays": {
+            "description": "Time limit for new archives in whole days. Absent for unlimited.",
+            "type": "integer"
+          },
+          "archiveRevision": {
+            "description": "Owner and admin confirmation value. Refresh after a conflict.",
+            "type": "string"
+          },
+          "archivedAt": {
+            "description": "When the drop went offline.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archivedBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archivedDeploy": {
+            "properties": {
+              "createdAt": {
+                "description": "When the deploy was accepted.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the deploy failed. Present only when status is failed.",
+                "type": "string"
+              },
+              "fileCount": {
+                "type": "integer"
+              },
+              "finishedAt": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When it became live or failed."
+              },
+              "held": {
+                "properties": {
+                  "changed": {
+                    "items": {
+                      "properties": {
+                        "change": {
+                          "enum": [
+                            "added",
+                            "modified",
+                            "removed"
+                          ],
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "A file's path.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "change"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "live": {
+                    "properties": {
+                      "at": {
+                        "description": "When it finished.",
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "by": {
+                        "description": "The member who made it.",
+                        "type": "string"
+                      },
+                      "deploy": {
+                        "description": "The live version's id.",
+                        "type": "string"
+                      },
+                      "note": {
+                        "description": "Its note, when it has one.",
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "deploy",
+                      "version",
+                      "by",
+                      "at"
+                    ],
+                    "type": "object"
+                  },
+                  "root": {
+                    "description": "The published version the refused one was started from.",
+                    "type": "string"
+                  },
+                  "rootGone": {
+                    "description": "The root's files are no longer kept, so nothing could be compared; changed and yours are empty.",
+                    "type": "boolean"
+                  },
+                  "yours": {
+                    "items": {
+                      "description": "A path the refused version changed against its root.",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "live",
+                  "changed",
+                  "yours"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "description": "ULID.",
+                "type": "string"
+              },
+              "note": {
+                "description": "One line on what this version changes, when its writer gave one.",
+                "type": "string"
+              },
+              "source": {
+                "description": "web for a session, api for a bearer token, mcp for the instance's MCP server acting for a token, demo for the drops dropshelf-server demo install made.",
+                "enum": [
+                  "web",
+                  "api",
+                  "mcp",
+                  "demo"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "planned",
+                  "pending",
+                  "live",
+                  "ready",
+                  "superseded",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "totalBytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "version": {
+                "description": "This deploy's number within its drop, counting from 1. It is what a preview address names; id stays the handle every other route takes.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "fileCount",
+              "totalBytes",
+              "source",
+              "version",
+              "createdAt"
+            ],
+            "type": "object"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
           },
           "currentDeploy": {
-            "description": "null until the first deploy is live.",
+            "description": "null when unpublished or archived.",
             "oneOf": [
               {
                 "properties": {
@@ -1161,6 +1338,14 @@
             ],
             "type": "object"
           },
+          "state": {
+            "enum": [
+              "online",
+              "unpublished",
+              "archived"
+            ],
+            "type": "string"
+          },
           "type": {
             "description": "What kind of drop it is, fixed when it was created.",
             "type": "string"
@@ -1501,12 +1686,189 @@
           "items": {
             "items": {
               "properties": {
+                "archiveExpiresAt": {
+                  "description": "Deletion deadline. Omitted when unlimited.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "archiveMaxAgeDays": {
+                  "description": "Time limit for new archives in whole days. Absent for unlimited.",
+                  "type": "integer"
+                },
+                "archiveRevision": {
+                  "description": "Owner and admin confirmation value. Refresh after a conflict.",
+                  "type": "string"
+                },
+                "archivedAt": {
+                  "description": "When the drop went offline.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "archivedBytes": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "archivedDeploy": {
+                  "properties": {
+                    "createdAt": {
+                      "description": "When the deploy was accepted.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "error": {
+                      "description": "Why the deploy failed. Present only when status is failed.",
+                      "type": "string"
+                    },
+                    "fileCount": {
+                      "type": "integer"
+                    },
+                    "finishedAt": {
+                      "anyOf": [
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "When it became live or failed."
+                    },
+                    "held": {
+                      "properties": {
+                        "changed": {
+                          "items": {
+                            "properties": {
+                              "change": {
+                                "enum": [
+                                  "added",
+                                  "modified",
+                                  "removed"
+                                ],
+                                "type": "string"
+                              },
+                              "path": {
+                                "description": "A file's path.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "change"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "live": {
+                          "properties": {
+                            "at": {
+                              "description": "When it finished.",
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "by": {
+                              "description": "The member who made it.",
+                              "type": "string"
+                            },
+                            "deploy": {
+                              "description": "The live version's id.",
+                              "type": "string"
+                            },
+                            "note": {
+                              "description": "Its note, when it has one.",
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "deploy",
+                            "version",
+                            "by",
+                            "at"
+                          ],
+                          "type": "object"
+                        },
+                        "root": {
+                          "description": "The published version the refused one was started from.",
+                          "type": "string"
+                        },
+                        "rootGone": {
+                          "description": "The root's files are no longer kept, so nothing could be compared; changed and yours are empty.",
+                          "type": "boolean"
+                        },
+                        "yours": {
+                          "items": {
+                            "description": "A path the refused version changed against its root.",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "live",
+                        "changed",
+                        "yours"
+                      ],
+                      "type": "object"
+                    },
+                    "id": {
+                      "description": "ULID.",
+                      "type": "string"
+                    },
+                    "note": {
+                      "description": "One line on what this version changes, when its writer gave one.",
+                      "type": "string"
+                    },
+                    "source": {
+                      "description": "web for a session, api for a bearer token, mcp for the instance's MCP server acting for a token, demo for the drops dropshelf-server demo install made.",
+                      "enum": [
+                        "web",
+                        "api",
+                        "mcp",
+                        "demo"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "planned",
+                        "pending",
+                        "live",
+                        "ready",
+                        "superseded",
+                        "failed"
+                      ],
+                      "type": "string"
+                    },
+                    "totalBytes": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "version": {
+                      "description": "This deploy's number within its drop, counting from 1. It is what a preview address names; id stays the handle every other route takes.",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "fileCount",
+                    "totalBytes",
+                    "source",
+                    "version",
+                    "createdAt"
+                  ],
+                  "type": "object"
+                },
                 "createdAt": {
                   "format": "date-time",
                   "type": "string"
                 },
                 "currentDeploy": {
-                  "description": "null until the first deploy is live.",
+                  "description": "null when unpublished or archived.",
                   "oneOf": [
                     {
                       "properties": {
@@ -1777,6 +2139,14 @@
                     "openChangeRequests"
                   ],
                   "type": "object"
+                },
+                "state": {
+                  "enum": [
+                    "online",
+                    "unpublished",
+                    "archived"
+                  ],
+                  "type": "string"
                 },
                 "type": {
                   "description": "What kind of drop it is, fixed when it was created.",
@@ -2103,12 +2473,189 @@
       },
       "outputSchema": {
         "properties": {
+          "archiveExpiresAt": {
+            "description": "Deletion deadline. Omitted when unlimited.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archiveMaxAgeDays": {
+            "description": "Time limit for new archives in whole days. Absent for unlimited.",
+            "type": "integer"
+          },
+          "archiveRevision": {
+            "description": "Owner and admin confirmation value. Refresh after a conflict.",
+            "type": "string"
+          },
+          "archivedAt": {
+            "description": "When the drop went offline.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archivedBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archivedDeploy": {
+            "properties": {
+              "createdAt": {
+                "description": "When the deploy was accepted.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the deploy failed. Present only when status is failed.",
+                "type": "string"
+              },
+              "fileCount": {
+                "type": "integer"
+              },
+              "finishedAt": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When it became live or failed."
+              },
+              "held": {
+                "properties": {
+                  "changed": {
+                    "items": {
+                      "properties": {
+                        "change": {
+                          "enum": [
+                            "added",
+                            "modified",
+                            "removed"
+                          ],
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "A file's path.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "change"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "live": {
+                    "properties": {
+                      "at": {
+                        "description": "When it finished.",
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "by": {
+                        "description": "The member who made it.",
+                        "type": "string"
+                      },
+                      "deploy": {
+                        "description": "The live version's id.",
+                        "type": "string"
+                      },
+                      "note": {
+                        "description": "Its note, when it has one.",
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "deploy",
+                      "version",
+                      "by",
+                      "at"
+                    ],
+                    "type": "object"
+                  },
+                  "root": {
+                    "description": "The published version the refused one was started from.",
+                    "type": "string"
+                  },
+                  "rootGone": {
+                    "description": "The root's files are no longer kept, so nothing could be compared; changed and yours are empty.",
+                    "type": "boolean"
+                  },
+                  "yours": {
+                    "items": {
+                      "description": "A path the refused version changed against its root.",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "live",
+                  "changed",
+                  "yours"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "description": "ULID.",
+                "type": "string"
+              },
+              "note": {
+                "description": "One line on what this version changes, when its writer gave one.",
+                "type": "string"
+              },
+              "source": {
+                "description": "web for a session, api for a bearer token, mcp for the instance's MCP server acting for a token, demo for the drops dropshelf-server demo install made.",
+                "enum": [
+                  "web",
+                  "api",
+                  "mcp",
+                  "demo"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "planned",
+                  "pending",
+                  "live",
+                  "ready",
+                  "superseded",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "totalBytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "version": {
+                "description": "This deploy's number within its drop, counting from 1. It is what a preview address names; id stays the handle every other route takes.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "fileCount",
+              "totalBytes",
+              "source",
+              "version",
+              "createdAt"
+            ],
+            "type": "object"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
           },
           "currentDeploy": {
-            "description": "null until the first deploy is live.",
+            "description": "null when unpublished or archived.",
             "oneOf": [
               {
                 "properties": {
@@ -2379,6 +2926,14 @@
               "openChangeRequests"
             ],
             "type": "object"
+          },
+          "state": {
+            "enum": [
+              "online",
+              "unpublished",
+              "archived"
+            ],
+            "type": "string"
           },
           "type": {
             "description": "What kind of drop it is, fixed when it was created.",
@@ -2511,12 +3066,189 @@
       },
       "outputSchema": {
         "properties": {
+          "archiveExpiresAt": {
+            "description": "Deletion deadline. Omitted when unlimited.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archiveMaxAgeDays": {
+            "description": "Time limit for new archives in whole days. Absent for unlimited.",
+            "type": "integer"
+          },
+          "archiveRevision": {
+            "description": "Owner and admin confirmation value. Refresh after a conflict.",
+            "type": "string"
+          },
+          "archivedAt": {
+            "description": "When the drop went offline.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archivedBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archivedDeploy": {
+            "properties": {
+              "createdAt": {
+                "description": "When the deploy was accepted.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the deploy failed. Present only when status is failed.",
+                "type": "string"
+              },
+              "fileCount": {
+                "type": "integer"
+              },
+              "finishedAt": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When it became live or failed."
+              },
+              "held": {
+                "properties": {
+                  "changed": {
+                    "items": {
+                      "properties": {
+                        "change": {
+                          "enum": [
+                            "added",
+                            "modified",
+                            "removed"
+                          ],
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "A file's path.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "change"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "live": {
+                    "properties": {
+                      "at": {
+                        "description": "When it finished.",
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "by": {
+                        "description": "The member who made it.",
+                        "type": "string"
+                      },
+                      "deploy": {
+                        "description": "The live version's id.",
+                        "type": "string"
+                      },
+                      "note": {
+                        "description": "Its note, when it has one.",
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "deploy",
+                      "version",
+                      "by",
+                      "at"
+                    ],
+                    "type": "object"
+                  },
+                  "root": {
+                    "description": "The published version the refused one was started from.",
+                    "type": "string"
+                  },
+                  "rootGone": {
+                    "description": "The root's files are no longer kept, so nothing could be compared; changed and yours are empty.",
+                    "type": "boolean"
+                  },
+                  "yours": {
+                    "items": {
+                      "description": "A path the refused version changed against its root.",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "live",
+                  "changed",
+                  "yours"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "description": "ULID.",
+                "type": "string"
+              },
+              "note": {
+                "description": "One line on what this version changes, when its writer gave one.",
+                "type": "string"
+              },
+              "source": {
+                "description": "web for a session, api for a bearer token, mcp for the instance's MCP server acting for a token, demo for the drops dropshelf-server demo install made.",
+                "enum": [
+                  "web",
+                  "api",
+                  "mcp",
+                  "demo"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "planned",
+                  "pending",
+                  "live",
+                  "ready",
+                  "superseded",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "totalBytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "version": {
+                "description": "This deploy's number within its drop, counting from 1. It is what a preview address names; id stays the handle every other route takes.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "fileCount",
+              "totalBytes",
+              "source",
+              "version",
+              "createdAt"
+            ],
+            "type": "object"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
           },
           "currentDeploy": {
-            "description": "null until the first deploy is live.",
+            "description": "null when unpublished or archived.",
             "oneOf": [
               {
                 "properties": {
@@ -2787,6 +3519,14 @@
               "openChangeRequests"
             ],
             "type": "object"
+          },
+          "state": {
+            "enum": [
+              "online",
+              "unpublished",
+              "archived"
+            ],
+            "type": "string"
           },
           "type": {
             "description": "What kind of drop it is, fixed when it was created.",
@@ -3146,12 +3886,189 @@
       },
       "outputSchema": {
         "properties": {
+          "archiveExpiresAt": {
+            "description": "Deletion deadline. Omitted when unlimited.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archiveMaxAgeDays": {
+            "description": "Time limit for new archives in whole days. Absent for unlimited.",
+            "type": "integer"
+          },
+          "archiveRevision": {
+            "description": "Owner and admin confirmation value. Refresh after a conflict.",
+            "type": "string"
+          },
+          "archivedAt": {
+            "description": "When the drop went offline.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "archivedBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "archivedDeploy": {
+            "properties": {
+              "createdAt": {
+                "description": "When the deploy was accepted.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "error": {
+                "description": "Why the deploy failed. Present only when status is failed.",
+                "type": "string"
+              },
+              "fileCount": {
+                "type": "integer"
+              },
+              "finishedAt": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When it became live or failed."
+              },
+              "held": {
+                "properties": {
+                  "changed": {
+                    "items": {
+                      "properties": {
+                        "change": {
+                          "enum": [
+                            "added",
+                            "modified",
+                            "removed"
+                          ],
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "A file's path.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "change"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "live": {
+                    "properties": {
+                      "at": {
+                        "description": "When it finished.",
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "by": {
+                        "description": "The member who made it.",
+                        "type": "string"
+                      },
+                      "deploy": {
+                        "description": "The live version's id.",
+                        "type": "string"
+                      },
+                      "note": {
+                        "description": "Its note, when it has one.",
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "deploy",
+                      "version",
+                      "by",
+                      "at"
+                    ],
+                    "type": "object"
+                  },
+                  "root": {
+                    "description": "The published version the refused one was started from.",
+                    "type": "string"
+                  },
+                  "rootGone": {
+                    "description": "The root's files are no longer kept, so nothing could be compared; changed and yours are empty.",
+                    "type": "boolean"
+                  },
+                  "yours": {
+                    "items": {
+                      "description": "A path the refused version changed against its root.",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "live",
+                  "changed",
+                  "yours"
+                ],
+                "type": "object"
+              },
+              "id": {
+                "description": "ULID.",
+                "type": "string"
+              },
+              "note": {
+                "description": "One line on what this version changes, when its writer gave one.",
+                "type": "string"
+              },
+              "source": {
+                "description": "web for a session, api for a bearer token, mcp for the instance's MCP server acting for a token, demo for the drops dropshelf-server demo install made.",
+                "enum": [
+                  "web",
+                  "api",
+                  "mcp",
+                  "demo"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "planned",
+                  "pending",
+                  "live",
+                  "ready",
+                  "superseded",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              "totalBytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "version": {
+                "description": "This deploy's number within its drop, counting from 1. It is what a preview address names; id stays the handle every other route takes.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "fileCount",
+              "totalBytes",
+              "source",
+              "version",
+              "createdAt"
+            ],
+            "type": "object"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
           },
           "currentDeploy": {
-            "description": "null until the first deploy is live.",
+            "description": "null when unpublished or archived.",
             "oneOf": [
               {
                 "properties": {
@@ -3422,6 +4339,14 @@
               "openChangeRequests"
             ],
             "type": "object"
+          },
+          "state": {
+            "enum": [
+              "online",
+              "unpublished",
+              "archived"
+            ],
+            "type": "string"
           },
           "type": {
             "description": "What kind of drop it is, fixed when it was created.",

@@ -1,10 +1,10 @@
 ---
 title: Retention and Forever
-description: How long a dropshelf drop stays online, what happens when it expires, and how to keep it longer or Forever.
+description: Choose how long a drop stays online, archive it to reserve its address, or restore it for a fresh lifetime.
 ---
 
-Every dropshelf drop has a retention: how long it stays online. When the retention ends, the drop
-expires and is deleted. A drop kept Forever never expires. This page is for members who publish
+Retention is how long a drop stays online. When the retention ends, the drop expires and is
+deleted. Archiving a drop stops that clock and reserves its address. This page is for members who publish
 drops and want to know how long they last.
 
 ## How the clock runs
@@ -29,7 +29,7 @@ The admin's side is on [Set limits and retention](/docs/self-host/configure/limi
 
 ## Forever
 
-A drop kept Forever stays online until someone deletes it. It is always a choice: no drop becomes
+A drop kept Forever stays online until someone archives or deletes it. It is always a choice: no drop becomes
 Forever by itself. **Forever** appears among the choices only when your admin allows it.
 
 ## Change how long a drop lives
@@ -68,6 +68,37 @@ The dashboard marks your own drops as they near their end:
 
 The dashboard is the place to check: dropshelf sends no email or notification before a drop expires.
 
+## Archive a drop
+
+The owner or an admin can take a drop offline and keep its address for later.
+
+1. In **My drops**, open the drop's menu and choose **Archive…**. You can also open the drop
+   and choose **Archive** in **Settings**.
+2. Check the address and any deletion deadline. Choose **Archive** to confirm.
+
+The drop moves to **Archived**. Its versions, saved data, assets, comments and sharing settings
+stay with it. Someone who could open the drop sees an archived message at its address.
+Nobody can claim that address, open its contents or change the drop while it is archived.
+
+Archiving frees an active drop slot and the live version's storage. Retained files and data
+count towards a separate archive storage limit. Your admin can also set a time limit for new
+archives. Check the deletion date even if the drop was kept Forever.
+
+### Restore or delete an archived drop
+
+Open **Archived** in the sidebar. Hover over a card or focus it with the keyboard to see
+the two actions at the bottom right. On a touchscreen both actions are visible.
+
+- Choose **Restore** to review who can open the drop and how long it will stay online.
+  Confirm to put the last published version back at the same address. A newer draft stays
+  unpublished. A drop with only a draft returns to **My drops** as an unpublished drop.
+- Choose **Delete forever** to remove the drop and release its address. Type the name at
+  the start of the address and confirm. Anyone can then use the address. You cannot undo this.
+
+Restoring starts the full lifetime again. A 30-day drop with two days left when you archived
+it gets another 30 days. A drop kept Forever returns with no expiry. If you need to free a
+slot or storage first, the drop stays archived and its deletion deadline stays the same.
+
 ## When a drop expires
 
 At the end of its retention, the drop's address stops serving the drop. Anyone who opens it sees a
@@ -77,7 +108,7 @@ Shortly after, dropshelf deletes the drop. It leaves your lists, and its name is
 use for a new drop. Its files, versions, comments and data go on the next cleanup.
 
 <Callout type="warn">
-An expired drop cannot be brought back. To keep one, extend it or keep it Forever before it expires.
+An expired drop cannot be brought back. To keep one, archive it or extend its lifetime before it expires.
 </Callout>
 
 ## Related topics
