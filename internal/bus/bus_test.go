@@ -47,9 +47,9 @@ func doc(drop, collection, id string, rev int64, data string) *store.Doc {
 
 var small = Config{MaxSubscribersPerDrop: 2, MaxSubscribersPerMember: 1, MaxSubscribers: 3, SubscriberQueue: 16, ReplayBufferBytes: 1 << 20, IdleEviction: 5 * time.Minute}
 
-func drain(t *testing.T, s *Subscription, n int) []Event {
+func drain(t *testing.T, s *Subscription, n int) []*Event {
 	t.Helper()
-	var out []Event
+	var out []*Event
 	for len(out) < n {
 		select {
 		case ev, ok := <-s.Events:
@@ -224,6 +224,45 @@ func TestFilteredSubscribersGetDeletesForNonMatchesAndEveryDelete(t *testing.T) 
 	require.Equal(t, "delete", got[1].Type, "a change that does not match is a delete to a filtered subscriber")
 	require.Equal(t, "b", got[1].ID)
 	require.Equal(t, "delete", got[2].Type, "deletes are unfiltered")
+}
+
+func TestFullQueuesDrainEachSubscribersEventsBeforeReset(t *testing.T) {
+	cfg := small
+	cfg.SubscriberQueue = 2
+	docs := map[string]*store.Doc{"S/votes/a": doc("S", "votes", "a", 11, `{"place":"Taco Truck"}`)}
+	b, m := testBus(t, cfg, docs)
+	b.connected(10)
+	all, _, err := b.Subscribe("S", "votes", "A", nil, 0, false)
+	require.NoError(t, err)
+	conds := []store.DocCond{{Field: "place", Op: "eq", Value: json.RawMessage(`"Salad Bar"`)}}
+	filtered, _, err := b.Subscribe("S", "votes", "B", conds, 0, false)
+	require.NoError(t, err)
+
+	b.handle(t.Context(), payload(11, "S", "votes", "a", "create"))
+	b.handle(t.Context(), payload(12, "S", "votes", "b", "delete"))
+	require.Zero(t, m.overflows)
+	b.handle(t.Context(), payload(13, "S", "votes", "c", "delete"))
+	require.Equal(t, 2, m.overflows)
+
+	for _, sub := range []*Subscription{all, filtered} {
+		events := drain(t, sub, 2)
+		first, last := events[0], events[1]
+		require.Equal(t, int64(11), first.Seq)
+		require.Equal(t, "a", first.ID)
+		if sub == filtered {
+			require.Equal(t, "delete", first.Type)
+			require.Nil(t, first.Doc)
+		} else {
+			require.Equal(t, "change", first.Type)
+			require.Equal(t, docs["S/votes/a"], first.Doc)
+		}
+		require.Equal(t, int64(12), last.Seq)
+		require.Equal(t, "delete", last.Type)
+		require.Equal(t, "b", last.ID)
+		_, open := <-sub.Events
+		require.False(t, open)
+		require.Equal(t, "reset", sub.Reason())
+	}
 }
 
 func TestWipeAndReadFailureResetTheCollectionAndRestartCoverage(t *testing.T) {

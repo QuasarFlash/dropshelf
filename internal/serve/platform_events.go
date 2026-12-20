@@ -85,7 +85,7 @@ func (p *Platform) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush() == nil
 	}
-	send := func(ev bus.Event) bool {
+	send := func(ev *bus.Event) bool {
 		// An archive and restore can both happen between heartbeats.
 		if verdict := pr.check(r.Context()); verdict != StreamKeep {
 			if verdict == StreamRefuse {

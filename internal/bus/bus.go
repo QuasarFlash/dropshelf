@@ -44,7 +44,7 @@ type Metrics interface {
 }
 
 // Event is what a subscriber receives: a document's current state, a deletion, or a reset that
-// means re-list.
+// means re-list. Events are shared between subscribers and must be treated as read-only.
 type Event struct {
 	Seq        int64
 	Type       string
@@ -57,21 +57,18 @@ type Event struct {
 // after its Last-Event-ID, or that it has to re-list.
 type Attach struct {
 	Ready  int64
-	Replay []Event
+	Replay []*Event
 	Reset  bool
 }
 
 type entry struct {
-	seq        int64
-	typ        string
-	collection string
-	id         string
-	doc        *store.Doc
-	size       int64
+	Event
+	size     int64
+	filtered *Event // deletion sent to nonmatching subscribers, initialised under the bus lock
 }
 
 type dropBuffer struct {
-	entries       []entry
+	entries       []*entry
 	bytes         int64
 	coverageStart int64 // every seq after this has been buffered continuously
 	lastUse       time.Time
@@ -80,8 +77,8 @@ type dropBuffer struct {
 }
 
 type Subscription struct {
-	Events <-chan Event
-	ch     chan Event
+	Events <-chan *Event
+	ch     chan *Event
 	drop   string
 	coll   string
 	member string
@@ -332,7 +329,7 @@ func (b *Bus) handle(ctx context.Context, payload string) {
 	case "wipe":
 		b.restart(n.Drop, n.Seq, n.Collection)
 	case "delete":
-		b.deliver(n.Drop, entry{seq: n.Seq, typ: "delete", collection: n.Collection, id: n.ID, size: 64})
+		b.deliver(n.Drop, Event{Seq: n.Seq, Type: "delete", Collection: n.Collection, ID: n.ID}, 64)
 	default:
 		d, err := b.read(ctx, n.Drop, n.Collection, n.ID)
 		if err != nil {
@@ -343,7 +340,7 @@ func (b *Bus) handle(ctx context.Context, payload string) {
 		if d == nil {
 			return // deleted since; the delete's own notification follows
 		}
-		b.deliver(n.Drop, entry{seq: n.Seq, typ: "change", collection: n.Collection, id: n.ID, doc: d, size: int64(len(d.Data)) + 256})
+		b.deliver(n.Drop, Event{Seq: n.Seq, Type: "change", Collection: n.Collection, ID: n.ID, Doc: d}, int64(len(d.Data))+256)
 	}
 }
 
@@ -369,34 +366,37 @@ func (b *Bus) restart(drop string, seq int64, collection string) {
 
 // eventFor is the event a subscriber receives for an entry: a change that matches its filter, a
 // delete for one that does not, and every delete (design section 8.4).
-func eventFor(s *Subscription, e entry) Event {
-	ev := Event{Seq: e.seq, Type: e.typ, Collection: e.collection, ID: e.id, Doc: e.doc}
-	if e.typ == "change" && len(s.conds) > 0 {
-		if ok, err := docfilter.Match(e.doc, s.conds); err != nil || !ok {
-			return Event{Seq: e.seq, Type: "delete", Collection: e.collection, ID: e.id}
+func (e *entry) eventFor(s *Subscription) *Event {
+	if e.Type == "change" && len(s.conds) > 0 {
+		if ok, err := docfilter.Match(e.Doc, s.conds); err != nil || !ok {
+			if e.filtered == nil {
+				e.filtered = &Event{Seq: e.Seq, Type: "delete", Collection: e.Collection, ID: e.ID}
+			}
+			return e.filtered
 		}
 	}
-	return ev
+	return &e.Event
 }
 
-func (b *Bus) deliver(drop string, e entry) {
+func (b *Bus) deliver(drop string, ev Event, size int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	sb := b.drops[drop]
 	if sb == nil {
 		return
 	}
+	e := &entry{Event: ev, size: size}
 	sb.entries = append(sb.entries, e)
 	sb.bytes += e.size
 	b.totalBytes += e.size
 	b.enforceBudget(sb)
-	b.m.Event(e.typ)
+	b.m.Event(e.Type)
 	for s := range sb.subs {
-		if s.coll != e.collection {
+		if s.coll != e.Collection {
 			continue
 		}
 		select {
-		case s.ch <- eventFor(s, e):
+		case s.ch <- e.eventFor(s):
 		default:
 			// A slow consumer holds memory for everyone else; it is told to re-list and dropped.
 			s.fail("reset")
@@ -434,7 +434,7 @@ func (b *Bus) enforceBudget(current *dropBuffer) {
 		current.entries = current.entries[1:]
 		current.bytes -= oldest.size
 		b.totalBytes -= oldest.size
-		current.coverageStart = oldest.seq
+		current.coverageStart = oldest.Seq
 	}
 }
 
@@ -472,7 +472,7 @@ func (b *Bus) Subscribe(drop, collection, member string, conds []store.DocCond, 
 	if len(sb.subs) >= b.cfg.MaxSubscribersPerDrop || sb.perMember[member] >= b.cfg.MaxSubscribersPerMember {
 		return nil, Attach{}, ErrFull
 	}
-	ch := make(chan Event, b.cfg.SubscriberQueue)
+	ch := make(chan *Event, b.cfg.SubscriberQueue)
 	s := &Subscription{Events: ch, ch: ch, drop: drop, coll: collection, member: member, conds: conds, bus: b}
 	attach := Attach{Ready: b.position(drop)}
 	if hasSince {
@@ -480,8 +480,8 @@ func (b *Bus) Subscribe(drop, collection, member string, conds []store.DocCond, 
 			attach.Reset = true
 		} else {
 			for _, e := range sb.entries {
-				if e.seq > since && e.collection == collection {
-					attach.Replay = append(attach.Replay, eventFor(s, e))
+				if e.Seq > since && e.Collection == collection {
+					attach.Replay = append(attach.Replay, e.eventFor(s))
 				}
 			}
 		}
