@@ -2510,6 +2510,18 @@ components:
                 - email
                 - revision
             type: object
+        SetDropRetentionBody:
+            properties:
+                retention:
+                    description: A lifetime such as 7d or forever.
+                    type: string
+                revision:
+                    description: The archiveRevision shown in the admin list.
+                    type: string
+            required:
+                - retention
+                - revision
+            type: object
         Settings:
             properties:
                 config:
@@ -3722,10 +3734,10 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: The archiveRevision shown in the admin list.
+                - description: The archiveRevision of the drop you reviewed.
                   in: query
                   name: revision
-                  required: false
+                  required: true
                   schema:
                     type: string
             responses:
@@ -3934,6 +3946,76 @@ paths:
                                 $ref: '#/components/schemas/Problem'
                     description: 'The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it.'
             summary: Stop offering a listed query
+    /api/v1/admin/drops/{slug}/retention:
+        put:
+            description: Admin only. Confirm the active drop's current revision. The new lifetime starts when you save.
+            operationId: setDropRetention
+            parameters:
+                - description: The drop.
+                  in: path
+                  name: slug
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetDropRetentionBody'
+                description: Lifetime and current revision.
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Drop'
+                    description: The updated drop.
+                "400":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: Missing or invalid retention.
+                "401":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: No session cookie or bearer token, or the credential is expired or revoked.
+                "403":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: An admin session is required.
+                "404":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: Unknown slug or id.
+                "409":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: The drop changed, expired or is archived, or the revision is missing.
+                "415":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: Declare application/json.
+                "503":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: 'The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it.'
+            security:
+                - session: []
+            summary: Change how long a reviewed drop stays online
     /api/v1/admin/drops/{slug}/transfer:
         post:
             description: Admin only. The recipient is named by address and must have signed in at least once. Not checked against the recipient's drop cap or storage quota.
@@ -5568,10 +5650,10 @@ paths:
                   required: true
                   schema:
                     type: string
-                - description: For archived drops only. Pass archiveRevision to confirm permanent deletion.
+                - description: The archiveRevision of the drop you reviewed.
                   in: query
                   name: revision
-                  required: false
+                  required: true
                   schema:
                     type: string
             responses:

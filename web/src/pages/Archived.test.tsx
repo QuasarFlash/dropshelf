@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { drop, instance, me, theirs } from '../test/fixtures'
+import { DeployContext, useDeploy, type DeployApi } from '../hooks/useDeploy'
+import { drop, instance, liveDeploy, me, theirs } from '../test/fixtures'
 import { renderApp } from '../test/render'
 import Dashboard from './Dashboard'
 import DropMenu from '../components/drops/DropMenu'
@@ -108,4 +109,27 @@ test('an archived drop leaves the bulk selection', async () => {
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive' }))
   await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Select museum' })).toBeNull())
   expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+})
+
+function DashboardWithDraft({ page }: { page: 'mine' | 'home' }) {
+  const draft = { ...liveDeploy, id: 'D2', status: 'ready' as const, version: 5 }
+  const deploy: DeployApi = {
+    ...useDeploy(),
+    current: { slug: active.slug, forSlug: active.slug, folder: active.slug },
+    phase: { name: 'done', deploy: draft, drop: active, warnings: [] },
+    stateOf: (slug) => slug === active.slug ? { kind: 'waiting', version: draft.version } : undefined,
+  }
+  return <DeployContext.Provider value={deploy}><Dashboard page={page} /></DeployContext.Provider>
+}
+
+test.each(['mine', 'home'] as const)('archiving a finished draft on %s leaves no upload placeholder', async (page) => {
+  serve()
+  renderApp(<DashboardWithDraft page={page} />)
+  expect(await screen.findByText('Draft v5')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Actions for museum' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive…' }))
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive' }))
+  expect(await screen.findByRole('heading', { name: 'Put your first drop online' })).toBeVisible()
+  expect(screen.queryByText('On its way')).toBeNull()
+  expect(screen.queryByText('Draft v5')).toBeNull()
 })

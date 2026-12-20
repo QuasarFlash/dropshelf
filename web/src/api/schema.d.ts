@@ -260,6 +260,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/drops/{slug}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change how long a reviewed drop stays online
+         * @description Admin only. Confirm the active drop's current revision. The new lifetime starts when you save.
+         */
+        put: operations["setDropRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/drops/{slug}/transfer": {
         parameters: {
             query?: never;
@@ -2989,6 +3009,12 @@ export interface components {
             /** @description The archiveRevision shown in the admin list. */
             revision: string;
         };
+        SetDropRetentionBody: {
+            /** @description A lifetime such as 7d or forever. */
+            retention: string;
+            /** @description The archiveRevision shown in the admin list. */
+            revision: string;
+        };
         Settings: {
             /** @description The effective configuration as YAML, secrets redacted. */
             config: string;
@@ -4085,9 +4111,9 @@ export interface operations {
     };
     adminDeleteDrop: {
         parameters: {
-            query?: {
-                /** @description The archiveRevision shown in the admin list. */
-                revision?: string;
+            query: {
+                /** @description The archiveRevision of the drop you reviewed. */
+                revision: string;
             };
             header?: never;
             path: {
@@ -4351,6 +4377,97 @@ export interface operations {
             };
             /** @description No such drop, or listed queries are off. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setDropRetention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The drop. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /** @description Lifetime and current revision. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDropRetentionBody"];
+            };
+        };
+        responses: {
+            /** @description The updated drop. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drop"];
+                };
+            };
+            /** @description Missing or invalid retention. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An admin session is required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown slug or id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The drop changed, expired or is archived, or the revision is missing. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Declare application/json. */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6446,9 +6563,9 @@ export interface operations {
     };
     deleteArchivedDrop: {
         parameters: {
-            query?: {
-                /** @description For archived drops only. Pass archiveRevision to confirm permanent deletion. */
-                revision?: string;
+            query: {
+                /** @description The archiveRevision of the drop you reviewed. */
+                revision: string;
             };
             header?: never;
             path: {

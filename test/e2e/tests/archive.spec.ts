@@ -5,6 +5,37 @@ import { createDrop, write } from '../lib/drops'
 import { baseURL, dropURL } from '../lib/urls'
 import { fixtureDir, runId, zipDir } from '../lib/zip'
 
+test('admin retention changes require the revision shown in the open drop', async ({ page }) => {
+  const slug = `e2e-${runId}-lifetime`
+  const path = `/api/v1/drops/${slug}`
+  await login(page, 'admin@example.com')
+  await createDrop(page.request, slug, zipDir(fixtureDir, { 'index.html': 'Report' }), 'retention=30d')
+  try {
+    await page.goto('/admin/drops')
+    const open = page.getByRole('button', { name: slug, exact: true })
+    const info = page.getByRole('dialog', { name: slug })
+    const save = async () => {
+      await info.getByText('Forever', { exact: true }).click()
+      const response = page.waitForResponse((r) => r.url().endsWith(`/admin/drops/${slug}/retention`))
+      await info.getByRole('button', { name: 'Save' }).click()
+      return response
+    }
+    await open.click()
+    await expect(info).toBeVisible()
+    // Another tab renews the same policy, changing only the deadline.
+    expect((await write(page.request, 'PATCH', path, { retention: '30d' })).status()).toBe(200)
+    expect((await save()).status()).toBe(409)
+    await expect(info.getByRole('alert')).toContainText('Refresh and try again')
+    await page.reload()
+    await open.click()
+    const saved = await save()
+    expect(saved.status()).toBe(200)
+    expect((await saved.json()).expiresAt).toBeNull()
+  } finally {
+    await write(page.request, 'DELETE', path)
+  }
+})
+
 test('archive reserves the address, restore restarts its lifetime and permanent deletion releases it', async ({ page }) => {
   const slug = `e2e-${runId}-archive`
   const path = `/api/v1/drops/${slug}`

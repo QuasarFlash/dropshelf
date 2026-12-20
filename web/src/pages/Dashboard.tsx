@@ -242,7 +242,7 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   // An upload with no drop in the listing yet (a new drop on its way, or one whose outcome is
   // unresolved) stands first as a placeholder; once the drop is listed, its own card wears the badge.
   const cur = deploy.current
-  const pendingState = cur && deploy.phase.name !== 'idle' && !base.some((d) => d.slug === cur.slug) ? deploy.stateOf(cur.slug) : undefined
+  const pendingState = cur && deploy.phase.name !== 'idle' && deploy.phase.name !== 'done' && !base.some((d) => d.slug === cur.slug) ? deploy.stateOf(cur.slug) : undefined
   const pendingCard = dropZone && cur && pendingState ? <PendingCard slug={cur.slug} state={pendingState} folder={cur.folder} onOpen={deploy.showOutcome} onCancel={deploy.canCancel ? deploy.cancel : undefined} /> : null
 
   const matches = (n: number, words: string) => `${n === 1 ? '1 drop matches' : `${n} drops match`} “${words}”`

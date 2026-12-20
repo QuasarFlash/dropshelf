@@ -5,7 +5,7 @@ import { Archive, ArchiveRestore, ArrowRightLeft, ExternalLink, Trash2 } from 'l
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Link } from 'react-router'
 import { detailOf } from '../../api/client'
-import { useAdminUsers, useDeleteDrop, useInstance, useTransferDrop, useUpdateRetention } from '../../api/queries'
+import { useAdminRetention, useAdminUsers, useDeleteDrop, useInstance, useTransferDrop } from '../../api/queries'
 import type { Drop } from '../../api/types'
 import { hostOf } from '../../lib/drops'
 import { expiryOf } from '../../lib/expiry'
@@ -52,7 +52,7 @@ export default function DropOverlay({
   const instance = useInstance()
   const users = useAdminUsers()
   const transfer = useTransferDrop()
-  const update = useUpdateRetention(drop.slug)
+  const update = useAdminRetention(drop)
   const [confirmed, setConfirmed] = useState<Drop>()
   const [change, setChange] = useState<Drop>()
   const del = useDeleteDrop(drop.slug, { confirmed })

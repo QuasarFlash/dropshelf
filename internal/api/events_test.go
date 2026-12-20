@@ -239,6 +239,9 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 		}, call: func() call {
 			return call{method: "PUT", path: "/api/v1/admin/drops/ev-owner/owner", user: "admin", body: `{"email":"bob@example.com","revision":"` + revision + `"}`}
 		}, keep: func(d map[string]any) { revision = d["archiveRevision"].(string) }, event: "drop.transfer", target: func() string { return "ev-owner" }},
+		{op: "setDropRetention", call: func() call {
+			return call{method: "PUT", path: "/api/v1/admin/drops/ev-owner/retention", user: "admin", body: `{"retention":"1d","revision":"` + revision + `"}`}
+		}, keep: func(d map[string]any) { revision = d["archiveRevision"].(string) }, event: "drop.retention", target: func() string { return "ev-owner" }},
 		{op: "adminDeleteDrop", call: func() call {
 			return call{method: "DELETE", path: "/api/v1/admin/drops/ev-owner?revision=" + revision, user: "admin"}
 		}, event: "admin.force_delete", target: func() string { return "ev-owner" }},

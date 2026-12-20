@@ -1239,6 +1239,13 @@ type SetDropOwnerBody struct {
 	Revision string `json:"revision"`
 }
 
+type SetDropRetentionBody struct {
+	// A lifetime such as 7d or forever.
+	Retention string `json:"retention"`
+	// The archiveRevision shown in the admin list.
+	Revision string `json:"revision"`
+}
+
 type Settings struct {
 	// The effective configuration as YAML, secrets redacted.
 	Config string `json:"config"`

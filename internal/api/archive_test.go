@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dropshelf/dropshelf/internal/auth"
-
 	"github.com/stretchr/testify/require"
 
+	"github.com/dropshelf/dropshelf/internal/admin"
+	"github.com/dropshelf/dropshelf/internal/auth"
 	"github.com/dropshelf/dropshelf/internal/deploy"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
@@ -186,6 +186,64 @@ func TestArchiveIncompleteRevision(t *testing.T) {
 	require.Empty(t, b.drop(ctx, d).ArchiveRevision)
 }
 
+func TestReviewedAdminChangesRefuseLaterPublication(t *testing.T) {
+	// The API checked the revision, but a publish committed before the service took its lock.
+	f := newFixture(t)
+	ctx := t.Context()
+	first := f.deployDrop(t, "alice", "museum")
+	seen, err := f.st.Drops().Reserved(ctx, "museum")
+	require.NoError(t, err)
+	second := f.redeployOn(t, "alice", "museum", first, true, map[string]string{"index.html": "new"})
+	svc := f.deps.Admin
+	_, err = svc.TransferConfirmed(ctx, admin.Actor{}, seen, "BOB")
+	require.ErrorIs(t, err, deploy.ErrArchiveConflict)
+	p, err := f.deps.Retention.Parse("1d")
+	require.NoError(t, err)
+	_, err = svc.SetRetentionConfirmed(ctx, admin.Actor{}, seen, p)
+	require.ErrorIs(t, err, deploy.ErrArchiveConflict)
+	require.ErrorIs(t, svc.DeleteConfirmed(ctx, admin.Actor{}, seen), deploy.ErrArchiveConflict)
+	current, err := f.st.Drops().GetBySlug(ctx, "museum")
+	require.NoError(t, err)
+	require.Equal(t, "ALICE", current.OwnerID)
+	require.Equal(t, &second, current.CurrentDeployID)
+}
+
+func TestDraftConfirmationUsesStoredDeadlinePrecision(t *testing.T) {
+	f := newFixture(t)
+	f.now = f.now.In(time.FixedZone("local", 3600)).Add(123 * time.Microsecond)
+	rr, created := f.do(t, call{method: "POST", path: "/api/v1/drops?type=site&slug=museum&publish=false&retention=30d",
+		user: "alice", body: zipOf(t, map[string]string{"index.html": "draft"}), contentType: "application/zip"})
+	require.Equal(t, 202, rr.Code, rr.Body.String())
+	f.svc.Wait()
+	revision := created["drop"].(map[string]any)["archiveRevision"].(string)
+	rr, _ = f.do(t, call{method: "POST", path: "/api/v1/drops/museum/archive", user: "alice", body: `{"revision":"` + revision + `"}`})
+	require.Equal(t, 200, rr.Code, rr.Body.String())
+}
+
+func TestAdminRetentionRequiresCurrentDeadline(t *testing.T) {
+	f := newFixture(t)
+	f.deployDrop(t, "alice", "museum")
+	const path = "/api/v1/drops/museum"
+	save := func(revision string) {
+		t.Helper()
+		rr, _ := f.do(t, call{method: "PUT", path: "/api/v1/admin/drops/museum/retention", user: "admin",
+			body: `{"retention":"1d","revision":"` + revision + `"}`})
+		require.Equal(t, 409, rr.Code, rr.Body.String())
+	}
+	_, original := f.do(t, call{method: "GET", path: path, user: "admin"})
+	seen, err := f.st.Drops().Reserved(t.Context(), "museum")
+	require.NoError(t, err)
+	f.now = f.now.Add(time.Hour)
+	rr, renewed := f.do(t, call{method: "PATCH", path: path, user: "alice", body: `{"retention":"30d"}`})
+	require.Equal(t, 200, rr.Code, rr.Body.String())
+	require.Equal(t, original["retention"], renewed["retention"])
+	require.NotEqual(t, original["expiresAt"], renewed["expiresAt"])
+	save(original["archiveRevision"].(string))
+	require.ErrorIs(t, f.svc.Delete(t.Context(), seen), deploy.ErrArchiveConflict)
+	f.now = f.now.Add(30 * 24 * time.Hour)
+	save(renewed["archiveRevision"].(string))
+}
+
 func TestArchiveAdminReuse(t *testing.T) {
 	f := newFixture(t)
 	f.deployDrop(t, "alice", "museum")
@@ -201,8 +259,12 @@ func TestArchiveAdminReuse(t *testing.T) {
 	move := func(revision string, code int) map[string]any {
 		return do("PUT", admin+"/owner", `{"email":"bob@example.com","revision":"`+revision+`"}`, code)
 	}
+	retain := func(revision string, code int) map[string]any {
+		return do("PUT", admin+"/retention", `{"retention":"1d","revision":"`+revision+`"}`, code)
+	}
 	live := rev(do("GET", path, "", 200))
 	a := rev(do("POST", path+"/archive", `{"revision":"`+live+`"}`, 200))
+	retain(a, 409)
 	moved := move(a, 200)
 	require.Equal(t, "archived", moved["state"])
 	require.Equal(t, "BOB", moved["owner"].(map[string]any)["id"])
@@ -210,8 +272,18 @@ func TestArchiveAdminReuse(t *testing.T) {
 	do("DELETE", path+"/archive?revision="+rev(moved), "", 204)
 	f.deployDrop(t, "alice", "museum")
 	move(rev(moved), 409)
+	retain(live, 409)
+	retain("", 409)
 	do("DELETE", admin+"?revision="+live, "", 409)
 	d := do("GET", path, "", 200)
 	require.Equal(t, "ALICE", d["owner"].(map[string]any)["id"])
-	do("DELETE", admin+"?revision="+rev(d), "", 204)
+	require.Equal(t, "30d", d["retention"])
+	rr, _ := f.do(t, call{method: "PUT", path: admin + "/retention", user: "alice", body: `{"retention":"1d","revision":"` + rev(d) + `"}`})
+	require.Equal(t, 403, rr.Code)
+	do("PUT", admin+"/retention", `{"retention":"bad","revision":"`+rev(d)+`"}`, 400)
+	updated := retain(rev(d), 200)
+	require.Equal(t, "1d", updated["retention"])
+	require.NotNil(t, updated["expiresAt"])
+	do("DELETE", admin+"?revision="+rev(d), "", 409)
+	do("DELETE", admin+"?revision="+rev(updated), "", 204)
 }

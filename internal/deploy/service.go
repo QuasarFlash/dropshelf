@@ -1394,12 +1394,8 @@ func (s *Service) publish(ctx context.Context, p auth.Principal, drop *store.Dro
 // toolbox delete through here.
 func (s *Service) Delete(ctx context.Context, drop *store.Drop) error {
 	err := s.Store.Tx(ctx, func(tx store.Store) error {
-		cur, err := tx.Drops().LockDrop(ctx, drop.ID)
-		if err != nil {
+		if _, err := LockReviewed(ctx, tx.Drops(), drop); err != nil {
 			return err
-		}
-		if cur.OwnerID != drop.OwnerID || cur.Slug != drop.Slug || cur.ArchiveGeneration != drop.ArchiveGeneration || (cur.ArchivedAt != nil) != (drop.ArchivedAt != nil) {
-			return ErrArchiveConflict
 		}
 		deps, err := tx.Deploys().ListByDrop(ctx, drop.ID)
 		if err != nil {

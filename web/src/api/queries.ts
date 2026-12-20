@@ -160,7 +160,7 @@ export function useBulkDrops() {
   return { extend, setVisibility, remove }
 }
 
-/** dropRequest is the one request per drop that the batch hooks make, the drop list's and the admin panel's. */
+/** The ordinary drop list makes one request per selected drop. */
 const dropRequest = {
   retention: (slug: string, retention: string) => api<Drop>(`/api/v1/drops/${enc(slug)}`, { method: 'PATCH', body: { retention } }),
   visibility: (slug: string, visibility: Visibility) => api<Drop>(`/api/v1/drops/${enc(slug)}`, { method: 'PATCH', body: { visibility } }),
@@ -924,6 +924,14 @@ export function useTransferDrop() {
   })
 }
 
+export function useAdminRetention(drop: Drop) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (retention: string) => retainReviewed(drop, retention),
+    onSettled: () => refreshOwners(qc),
+  })
+}
+
 /**
  * useTransferAll moves every live drop one member owns to another, which is offboarding. It
  * invalidates what useTransferDrop does, for every drop at once. The answer is the slugs moved.
@@ -1051,9 +1059,7 @@ export function useBulkAdminUsers() {
 
 /**
  * useBulkAdminDrops is the admin drops screen's selection bar: transfer to one new owner, online
- * availability and delete, one request per drop over the routes one drop's overlay uses. Online
- * availability and delete are the drop list's own requests; here a refusal names the drop it
- * stopped at.
+ * availability and delete, one request per reviewed drop over the routes its overlay uses.
  */
 export function useBulkAdminDrops() {
   const qc = useQueryClient()
@@ -1064,7 +1070,8 @@ export function useBulkAdminDrops() {
     onSettled: refresh,
   })
   const retention = useMutation({
-    mutationFn: ({ slugs, retention }: { slugs: string[]; retention: string }) => inOrder(slugs, (s) => s, (slug) => dropRequest.retention(slug, retention)),
+    mutationFn: ({ drops, retention }: { drops: Drop[]; retention: string }) =>
+      inOrder(drops, (d) => d.slug, (d) => retainReviewed(d, retention)),
     onSettled: refresh,
   })
   const remove = useMutation({
@@ -1096,6 +1103,11 @@ function transferReviewed(drop: Drop, email: string) {
   return api<Drop>(`/api/v1/admin/drops/${enc(drop.slug)}/owner`, { method: 'PUT', body: { email, revision } })
 }
 
+function retainReviewed(drop: Drop, retention: string) {
+  const revision = reviewedRevision(drop)
+  return api<Drop>(`/api/v1/admin/drops/${enc(drop.slug)}/retention`, { method: 'PUT', body: { retention, revision } })
+}
+
 function removeDrop(drop: Drop) {
   const path = drop.state === 'archived' ? `drops/${enc(drop.slug)}/archive` : `admin/drops/${enc(drop.slug)}`
   return api<void>(`/api/v1/${path}?revision=${enc(reviewedRevision(drop))}`, { method: 'DELETE' })
@@ -1120,7 +1132,13 @@ export function useArchiveAction(drop: Drop, onDone: (result: Drop | void) => vo
       }
     },
     onSettled: async () => {
-      await Promise.all([invalidateListings(qc), ...[['admin'], ['userDrops'], keys.notifications].map((queryKey) => qc.invalidateQueries({ queryKey }))])
+      await Promise.all([
+        invalidateListings(qc),
+        qc.invalidateQueries({ queryKey: ['admin'] }),
+        qc.invalidateQueries({ queryKey: ['userDrops'] }),
+        qc.invalidateQueries({ queryKey: keys.user(drop.owner.id) }),
+        qc.invalidateQueries({ queryKey: keys.notifications }),
+      ])
     },
   })
 }

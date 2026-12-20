@@ -339,6 +339,10 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
                   setAsking(null)
                   say(selected.length === 1 ? `${selected[0].slug} now belongs to ${email}.` : `${drops(selected.length)} now belong to ${email}.`)
                 },
+                onError: (e) => {
+                  // Only the drops sent count towards done. Each successful transfer changed its revision.
+                  if (e instanceof BatchStopped) setAsking({ kind: 'transfer', drops: selected.slice(e.done) })
+                },
               },
             )
           }
@@ -348,6 +352,7 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
       {asking?.kind === 'retention' && (
         <RetentionMany
           drops={asking.drops}
+          sent={asking.sent}
           pending={bulk.retention.isPending}
           serverError={bulk.retention.error}
           onCancel={() => {
@@ -355,14 +360,18 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
             setAsking(null)
           }}
           onConfirm={(retention) => {
-            const slugs = asking.drops.map((d) => d.slug)
+            const selected = asking.drops
             bulk.retention.mutate(
-              { slugs, retention },
+              { drops: selected, retention },
               {
                 onSuccess: () => {
                   setAsking(null)
-                  const who = slugs.length === 1 ? slugs[0] : drops(slugs.length)
-                  say(retention === 'forever' ? `${who} ${slugs.length === 1 ? 'is' : 'are'} now kept forever.` : `${who} now ${slugs.length === 1 ? 'stays' : 'stay'} online for ${keptWords(retention).replace(/^Kept for /, '')}.`)
+                  const one = selected.length === 1
+                  const who = one ? selected[0].slug : drops(selected.length)
+                  say(retention === 'forever' ? `${who} ${one ? 'is' : 'are'} now kept forever.` : `${who} now ${one ? 'stays' : 'stay'} online for ${keptWords(retention).replace(/^Kept for /, '')}.`)
+                },
+                onError: (e) => {
+                  if (e instanceof BatchStopped) setAsking({ kind: 'retention', drops: selected.slice(e.done), sent: selected.length })
                 },
               },
             )
@@ -498,6 +507,7 @@ function TransferMany({
  */
 function RetentionMany({
   drops: list,
+  sent,
   pending,
   serverError,
   onCancel,
@@ -505,6 +515,7 @@ function RetentionMany({
   fallbackFocus,
 }: {
   drops: Drop[]
+  sent?: number
   pending: boolean
   serverError: Error | null
   onCancel: () => void
@@ -537,7 +548,7 @@ function RetentionMany({
           <RetentionSelector value={value} onChange={setValue} rules={instance.data.retention} idPrefix="admin-many" />
           {serverError && (
             <p role="alert" className="text-label text-danger">
-              {stoppedSentence(serverError, list.length, (d, n) => (d ? `Saved ${d} of ${drops(n)}.` : 'Nothing was saved.'))}
+              {stoppedSentence(serverError, sent ?? list.length, (d, n) => (d ? `Saved ${d} of ${drops(n)}.` : 'Nothing was saved.'))}
             </p>
           )}
           <div className="flex justify-end gap-2">

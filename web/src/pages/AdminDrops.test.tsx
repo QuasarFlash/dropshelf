@@ -58,13 +58,15 @@ const lunch: Drop = {
 
 const notes: Drop = { ...lunch, slug: 'notes', archiveRevision: 'second', url: 'https://notes.drop.example.com', visibility: 'restricted', retention: 'forever', expiresAt: null }
 
-function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refuseTransfer?: string; drops?: Drop[]; oldReplica?: boolean; replaceNotes?: boolean } = {}) {
+function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refuseTransferOnce?: string; refuseRetentionOnce?: string; drops?: Drop[]; oldReplica?: boolean; replaceNotes?: boolean } = {}) {
   const lists: string[] = []
   const transfers: { url: string; body: unknown }[] = []
-  const patches: { slug: string; body: unknown }[] = []
+  const lifetimes: { slug: string; body: unknown }[] = []
   const deletes: string[] = []
   let drops = opts.drops ?? [lunch, notes]
   let refuseDelete = opts.refuseDeleteOnce
+  let refuseTransfer = opts.refuseTransferOnce
+  let refuseRetention = opts.refuseRetentionOnce
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -81,10 +83,14 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
       }
       const tr = url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\/owner$/)
       if (tr && method === 'PUT') {
-        const body = JSON.parse(init?.body as string) as { email: string }
+        const body = JSON.parse(init?.body as string) as { email: string; revision: string }
         transfers.push({ url, body })
-        if (tr[1] === opts.refuseTransfer) return new Response(JSON.stringify({ title: 'Deploy in progress', status: 409, detail: 'Wait for the current deploy to finish.' }), { status: 409 })
-        drops = drops.map((d) => (d.slug === tr[1] ? { ...d, owner: { id: 'CAROL', email: body.email, name: 'Carol Berg' } } : d))
+        if (drops.find((d) => d.slug === tr[1])?.archiveRevision !== body.revision) return Response.json({ status: 409, detail: 'The drop changed.' }, { status: 409 })
+        if (tr[1] === refuseTransfer) {
+          refuseTransfer = undefined
+          return new Response(JSON.stringify({ title: 'Deploy in progress', status: 409, detail: 'Wait for the current deploy to finish.' }), { status: 409 })
+        }
+        drops = drops.map((d) => (d.slug === tr[1] ? { ...d, archiveRevision: `moved-${d.archiveRevision}`, owner: { id: 'CAROL', email: body.email, name: 'Carol Berg' } } : d))
         return new Response(JSON.stringify(drops.find((d) => d.slug === tr[1])))
       }
       if (url === '/api/v1/drops/lunch/archive?revision=seen' && method === 'DELETE') {
@@ -92,13 +98,19 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
         drops = drops.filter((d) => d.slug !== 'lunch')
         return new Response(null, { status: 204 })
       }
-      const one = method === 'DELETE' ? url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\?revision=(?:original|second)$/) : url.match(/^\/api\/v1\/drops\/([a-z]+)$/)
-      if (one && method === 'PATCH') {
-        const body = JSON.parse(init?.body as string) as { retention: string }
-        patches.push({ slug: one[1], body })
-        drops = drops.map((d) => (d.slug === one[1] ? { ...d, retention: body.retention, expiresAt: body.retention === 'forever' ? null : d.expiresAt } : d))
-        return new Response(JSON.stringify(drops.find((d) => d.slug === one[1])))
+      const retention = url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\/retention$/)
+      if (retention && method === 'PUT') {
+        const slug = retention[1]
+        const body = JSON.parse(init?.body as string) as { retention: string; revision: string }
+        lifetimes.push({ slug, body })
+        if (slug === refuseRetention || drops.find((d) => d.slug === slug)?.archiveRevision !== body.revision) {
+          refuseRetention = undefined
+          return Response.json({ status: 409, detail: 'Refresh and try again.' }, { status: 409 })
+        }
+        drops = drops.map((d) => (d.slug === slug ? { ...d, archiveRevision: 'updated', retention: body.retention, expiresAt: body.retention === 'forever' ? null : d.expiresAt } : d))
+        return Response.json(drops.find((d) => d.slug === slug))
       }
+      const one = url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\?revision=(?:original|second)$/)
       if (one && method === 'DELETE') {
         if (opts.deleteRefused || one[1] === refuseDelete) {
           refuseDelete = undefined
@@ -111,7 +123,7 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
       return new Response(JSON.stringify({ title: 'Not found', status: 404 }), { status: 404 })
     }),
   )
-  return { lists, transfers, patches, deletes }
+  return { lists, transfers, lifetimes, deletes }
 }
 
 function render(route = '/admin/drops') {
@@ -199,14 +211,14 @@ test('the drop overlay transfers to the address of the new owner, inside the win
 })
 
 test('online availability saves only after a change, from the overlay', async () => {
-  const { patches } = server()
+  const { lifetimes } = server()
   render()
   const overlay = await openLunch()
   const save = within(overlay).getByRole('button', { name: 'Save' })
   expect(save).toBeDisabled()
   await userEvent.click(within(overlay).getByRole('radio', { name: 'Forever' }))
   await userEvent.click(save)
-  await waitFor(() => expect(patches).toEqual([{ slug: 'lunch', body: { retention: 'forever' } }]))
+  await waitFor(() => expect(lifetimes).toEqual([{ slug: 'lunch', body: { retention: 'forever', revision: 'original' } }]))
   await toasted('lunch is now kept forever.')
 })
 
@@ -254,7 +266,7 @@ test('selected drops are deleted after one question that names the count', async
 })
 
 test('selected drops go to one new owner, and their online availability changes together', async () => {
-  const { transfers, patches } = server()
+  const { transfers, lifetimes } = server()
   render()
   await userEvent.click(within(await lunchRow()).getByRole('checkbox', { name: 'Select lunch' }))
   await userEvent.click(within(await screen.findByRole('row', { name: /notes/ })).getByRole('checkbox', { name: 'Select notes' }))
@@ -265,12 +277,29 @@ test('selected drops go to one new owner, and their online availability changes 
   await waitFor(() => expect(transfers.map((t) => t.url)).toEqual(['/api/v1/admin/drops/lunch/owner', '/api/v1/admin/drops/notes/owner']))
   expect(await screen.findByText('2 drops now belong to carol@example.com.')).toBeInTheDocument()
 
+  // The new owner's drops have new revisions, so they must be selected again.
+  expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }))
   await userEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Stays online…' }))
   const ret = await screen.findByRole('dialog', { name: 'Stays online for 2 drops' })
   await userEvent.click(within(ret).getByRole('radio', { name: '7 days' }))
   await userEvent.click(within(ret).getByRole('button', { name: 'Save' }))
-  await waitFor(() => expect(patches).toEqual([{ slug: 'lunch', body: { retention: '7d' } }, { slug: 'notes', body: { retention: '7d' } }]))
+  await waitFor(() => expect(lifetimes).toEqual([{ slug: 'lunch', body: { retention: '7d', revision: 'moved-original' } }, { slug: 'notes', body: { retention: '7d', revision: 'moved-second' } }]))
   expect(await screen.findByText('2 drops now stay online for 7 days.')).toBeInTheDocument()
+})
+
+test('saving a partial batch again leaves the completed lifetimes alone', async () => {
+  const { lifetimes } = server({ refuseRetentionOnce: 'notes' })
+  render()
+  await lunchRow()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Stays online…' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Stays online for 2 drops' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  const left = await screen.findByRole('dialog', { name: 'Stays online for 1 drop' })
+  expect(within(left).getByRole('alert')).toHaveTextContent('Saved 1 of 2 drops.')
+  await userEvent.click(within(left).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(lifetimes.map((d) => d.slug)).toEqual(['lunch', 'notes', 'notes']))
 })
 
 test('a batch delete that stops partway asks again about the drops left, and asking again finishes', async () => {
@@ -289,9 +318,9 @@ test('a batch delete that stops partway asks again about the drops left, and ask
   expect(await screen.findByText('notes was deleted.')).toBeInTheDocument()
 })
 
-test('a stopped batch transfer counts the drops sent, not the ones the new owner already had', async () => {
+test('a stopped batch transfer retries only the drops left, skipping those the new owner already had', async () => {
   const plans: Drop = { ...lunch, slug: 'plans', url: 'https://plans.drop.example.com', owner: { id: 'CAROL', email: 'carol@example.com', name: 'Carol Berg' } }
-  const { transfers } = server({ drops: [lunch, notes, plans], refuseTransfer: 'notes' })
+  const { transfers } = server({ drops: [plans, lunch, notes], refuseTransferOnce: 'notes' })
   render()
   await lunchRow()
   await userEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }))
@@ -301,6 +330,11 @@ test('a stopped batch transfer counts the drops sent, not the ones the new owner
   await userEvent.click(within(dialog).getByRole('button', { name: 'Transfer' }))
   expect(await within(dialog).findByRole('alert')).toHaveTextContent('Moved 1 of 2 drops. It stopped at notes: Wait for the current deploy to finish.')
   expect(transfers.map((t) => t.url)).toEqual(['/api/v1/admin/drops/lunch/owner', '/api/v1/admin/drops/notes/owner'])
+  const left = await screen.findByRole('dialog', { name: 'Transfer 1 drop' })
+  expect(within(left).getByRole('listitem')).toHaveTextContent('notes.drop.example.com')
+  await userEvent.click(within(left).getByRole('button', { name: 'Transfer' }))
+  expect(await screen.findByText('notes now belongs to carol@example.com.')).toBeInTheDocument()
+  expect(transfers.slice(2)).toEqual([{ url: '/api/v1/admin/drops/notes/owner', body: { email: 'carol@example.com', revision: 'second' } }])
 })
 
 test('an owner still being looked up is a new scope, so the selection does not come back with the rows', async () => {
@@ -374,6 +408,22 @@ test('a mixed selection allows transfer and delete but no online lifetime', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Delete…' }))
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete 2 drops' }))
   await waitFor(() => expect(deletes).toEqual(['lunch', 'notes']))
+})
+
+test('an older listing without revisions cannot trigger retention writes', async () => {
+  const { lifetimes } = server({ drops: [{ ...lunch, archiveRevision: undefined }] })
+  render()
+  const overlay = await openLunch()
+  await userEvent.click(within(overlay).getByRole('radio', { name: 'Forever' }))
+  await userEvent.click(within(overlay).getByRole('button', { name: 'Save' }))
+  expect(await within(overlay).findByRole('alert')).toHaveTextContent('Refresh the page')
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Stays online…' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Stays online for 1 drop' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent('Refresh the page')
+  expect(lifetimes).toEqual([])
 })
 
 test('an older server cannot put active drops into the Archived filter', async () => {

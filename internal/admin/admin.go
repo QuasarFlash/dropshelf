@@ -255,12 +255,9 @@ func (s *Service) move(ctx context.Context, a Actor, drop *store.Drop, toUserID 
 	from := drop.OwnerID
 	err := s.Store.Tx(ctx, func(tx store.Store) error {
 		repo := tx.Drops()
-		current, err := repo.LockDrop(ctx, drop.ID)
+		current, err := deploy.LockReviewed(ctx, repo, drop)
 		if err != nil {
 			return err
-		}
-		if current.Slug != drop.Slug || current.OwnerID != from || current.ArchiveGeneration != drop.ArchiveGeneration {
-			return deploy.ErrArchiveConflict
 		}
 		if err = repo.SetOwner(ctx, current.ID, toUserID, s.Now()); err != nil {
 			return err
@@ -307,9 +304,9 @@ func (s *Service) TransferAll(ctx context.Context, a Actor, fromUserID, toUserID
 	}
 }
 
-// ForceDelete is an admin deleting a drop they do not own, through the same path the owner uses.
+// ForceDelete releases the name of an active or archived drop from the toolbox.
 func (s *Service) ForceDelete(ctx context.Context, a Actor, slug string) error {
-	drop, err := s.Store.Drops().GetBySlug(ctx, slug)
+	drop, err := s.Store.Drops().Reserved(ctx, slug)
 	if err != nil {
 		return err
 	}
@@ -353,13 +350,35 @@ func (s *Service) SetRetention(ctx context.Context, a Actor, slug string, p rete
 	if err != nil {
 		return err
 	}
-	now := s.Now()
-	if err := s.Store.Drops().SetRetention(ctx, drop.ID, p.Days, p.ExpiresAt(now), now); err != nil {
+	_, err = s.SetRetentionConfirmed(ctx, a, drop, p)
+	return err
+}
+
+// SetRetentionConfirmed starts the new lifetime when the reviewed drop is locked.
+func (s *Service) SetRetentionConfirmed(ctx context.Context, a Actor, drop *store.Drop, p retention.Policy) (*store.Drop, error) {
+	var updated *store.Drop
+	err := s.Store.Tx(ctx, func(tx store.Store) error {
+		repo := tx.Drops()
+		current, err := deploy.LockReviewed(ctx, repo, drop)
+		if err != nil {
+			return err
+		}
+		now := s.Now()
+		if current.ArchivedAt != nil || (current.ExpiresAt != nil && !now.Before(*current.ExpiresAt)) {
+			return deploy.ErrArchiveConflict
+		}
+		if err := repo.SetRetention(ctx, current.ID, p.Days, p.ExpiresAt(now), now); err != nil {
+			return err
+		}
+		updated, err = repo.Get(ctx, current.ID)
 		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.dropChanged(drop.Slug)
 	s.dropEvent(a, "drop.retention", drop, map[string]any{"from": retention.FromDays(drop.RetentionDays).String(), "to": p.String()})
-	return nil
+	return updated, nil
 }
 
 // SetVisibility changes a drop's visibility through the field-scoped write the API's drop PATCH

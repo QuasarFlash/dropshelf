@@ -166,6 +166,7 @@ func (h *handlers) routes() []route {
 		{"GET", "/api/v1/admin/drops", "listAdminDrops", h.listAdminDrops},
 		{"POST", "/api/v1/admin/drops/{slug}/transfer", "transferDrop", h.transferDrop},
 		{"PUT", "/api/v1/admin/drops/{slug}/owner", "setDropOwner", h.setDropOwner},
+		{"PUT", "/api/v1/admin/drops/{slug}/retention", "setDropRetention", h.setDropRetention},
 		{"DELETE", "/api/v1/admin/drops/{slug}", "adminDeleteDrop", h.adminDeleteDrop},
 		{"DELETE", "/api/v1/admin/tokens/{id}", "revokeMemberToken", h.revokeMemberToken},
 		{"GET", "/api/v1/admin/settings", "getSettings", h.settings},

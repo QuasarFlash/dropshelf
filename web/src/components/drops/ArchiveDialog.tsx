@@ -17,7 +17,7 @@ const stamp = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle:
 const icons = { archive: Archive, restore: ArchiveRestore, delete: Trash2 }
 const labels = { archive: 'Archive', restore: 'Restore', delete: 'Delete forever' }
 
-export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDone, fallbackFocus, admin = false }: {
+export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDone, fallbackFocus, admin: inAdmin = false }: {
   drop: Drop
   action: ArchiveAction
   onClose: () => void
@@ -34,6 +34,7 @@ export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDo
   const toast = useToast()
   const { slug, archivedDeploy, waitingVersion, archiveMaxAgeDays: days } = drop
   const name = drop.name || slug
+  const own = drop.role === 'owner'
   const deleting = action === 'delete'
   const Icon = icons[action]
   const mutation = useArchiveAction(drop, (result) => {
@@ -41,8 +42,10 @@ export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDo
     onDone?.()
     if (action === 'archive') {
       const when = result?.archiveExpiresAt
-      toast.show(`${name} archived${when ? ` · Deletes ${stamp.format(new Date(when))}` : ''}`,
-        admin ? [] : [{ label: 'View archived', onClick: () => void navigate('/archived') }])
+      const view = own
+        ? { label: 'View archived', onClick: () => void navigate('/archived') }
+        : { label: 'View in Admin', onClick: () => void navigate('/admin/drops') }
+      toast.show(`${name} archived${when ? ` · Deletes ${stamp.format(new Date(when))}` : ''}`, inAdmin ? [] : [view])
     } else if (action === 'restore') {
       toast.show(`${name} restored`, [{ label: 'View drop', onClick: () => void navigate(`/drops/${encodeURIComponent(slug)}`) }])
     } else toast.show(`${name} deleted`)
@@ -68,7 +71,10 @@ export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDo
       <div className="grid gap-3.5 text-label text-text">
         {action === 'archive' && (
           <>
-            <p>{drop.currentDeploy ? 'This drop will go offline.' : 'This draft will move to Archived.'} Its address stays reserved. You can restore it from Archived with its versions, data and comments.</p>
+            <p>
+              {drop.currentDeploy ? 'This drop will go offline.' : `This draft will move to ${own ? 'Archived' : 'its owner’s archive'}.`}{' '}
+              Its address stays reserved. You can restore it from {own ? 'Archived' : 'Admin → Drops'} with its versions, data and comments.
+            </p>
             {!!days && (
               <p className="flex gap-2 rounded-md bg-warning-soft p-3 text-warning">
                 <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

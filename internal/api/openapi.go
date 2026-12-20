@@ -64,6 +64,12 @@ func queryParam(name, desc string, s object) object {
 	return object{"name": name, "in": "query", "required": false, "schema": s, "description": desc}
 }
 
+func revisionParam() object {
+	p := queryParam("revision", "The archiveRevision of the drop you reviewed.", object{"type": "string"})
+	p["required"] = true
+	return p
+}
+
 // typeParam is a drop type. A create requires one; a redeploy may name the drop's own; a listing
 // filters by any it is given, repeated.
 func typeParam(desc string, required bool) object {
@@ -298,7 +304,7 @@ func operations() map[string]operation {
 			params: []object{pathParam("slug", "The drop.")}, responses: object{"204": response("Deleted.", nil), "401": unauthorized, "403": forbiddenOwner, "404": notFound, "409": problem("The drop changed or has work in progress."), "503": authUnavailable}},
 		"deleteArchivedDrop": {summary: "Delete an archived drop", security: sessionOnly,
 			description: "Release the reserved name and schedule the contents for removal. Requires an owner or admin session and the current revision.",
-			params:      []object{pathParam("slug", "The drop."), queryParam("revision", "For archived drops only. Pass archiveRevision to confirm permanent deletion.", object{"type": "string"})},
+			params:      []object{pathParam("slug", "The drop."), revisionParam()},
 			responses: object{"204": response("Deleted.", nil), "401": unauthorized, "403": forbiddenOwner, "404": notFound,
 				"409": problem("The drop changed or the revision is missing."), "503": authUnavailable}},
 		"redeployDrop": {summary: "Redeploy a drop from a zip",
@@ -618,9 +624,15 @@ func operations() map[string]operation {
 				"401": unauthorized, "403": problem("Not an admin."), "503": authUnavailable}},
 		"adminDeleteDrop": {summary: "Delete the drop an admin reviewed", security: sessionOnly,
 			description: "Admin only. Confirm the current revision before releasing the address.",
-			params:      []object{pathParam("slug", "The drop."), queryParam("revision", "The archiveRevision shown in the admin list.", object{"type": "string"})},
+			params:      []object{pathParam("slug", "The drop."), revisionParam()},
 			responses: object{"204": response("Deleted.", nil), "401": unauthorized, "403": forbiddenOwner, "404": notFound,
 				"409": problem("The drop changed, the revision is missing or an upload is in progress."), "503": authUnavailable}},
+		"setDropRetention": {summary: "Change how long a reviewed drop stays online", security: sessionOnly,
+			description: "Admin only. Confirm the active drop's current revision. The new lifetime starts when you save.",
+			params:      []object{pathParam("slug", "The drop.")},
+			requestBody: jsonBody("Lifetime and current revision.", ref("SetDropRetentionBody")),
+			responses: object{"200": response("The updated drop.", ref("Drop")), "400": problem("Missing or invalid retention."), "401": unauthorized, "403": problem("An admin session is required."), "404": notFound,
+				"409": problem("The drop changed, expired or is archived, or the revision is missing."), "415": problem("Declare application/json."), "503": authUnavailable}},
 		"setDropOwner": {summary: "Transfer the drop an admin reviewed", security: sessionOnly,
 			description: "Admin only. Confirm the current revision before transferring the drop. The recipient must have signed in at least once.",
 			params:      []object{pathParam("slug", "The drop.")},
@@ -1380,9 +1392,10 @@ func components(sessionCookie string) object {
 					"maxFileBytes": object{"type": "integer", "format": "int64", "description": "The drop's cap on one asset."},
 				}),
 			}),
-			"SetDropOwnerBody": schema([]string{"email", "revision"}, object{"email": str("The recipient's address."), "revision": str("The archiveRevision shown in the admin list.")}),
-			"TransferDropBody": schema([]string{"email"}, object{"email": str("The recipient's address.")}),
-			"TransferResult":   schema([]string{"moved"}, object{"moved": arrayOf(str("A slug moved, in the order moved."))}),
+			"SetDropRetentionBody": schema([]string{"retention", "revision"}, object{"retention": str("A lifetime such as 7d or forever."), "revision": str("The archiveRevision shown in the admin list.")}),
+			"SetDropOwnerBody":     schema([]string{"email", "revision"}, object{"email": str("The recipient's address."), "revision": str("The archiveRevision shown in the admin list.")}),
+			"TransferDropBody":     schema([]string{"email"}, object{"email": str("The recipient's address.")}),
+			"TransferResult":       schema([]string{"moved"}, object{"moved": arrayOf(str("A slug moved, in the order moved."))}),
 			"Settings": schema([]string{"config", "version", "reaperLastRun"}, object{
 				"config":        str("The effective configuration as YAML, secrets redacted."),
 				"version":       str("The server build."),

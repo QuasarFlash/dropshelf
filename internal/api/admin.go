@@ -164,6 +164,35 @@ func (h *handlers) setDropOwner(w http.ResponseWriter, r *http.Request) {
 	h.transferTo(w, r, true)
 }
 
+func (h *handlers) setDropRetention(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	var body struct {
+		Retention string `json:"retention"`
+		Revision  string `json:"revision"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Retention == "" {
+		WriteProblem(w, r, http.StatusBadRequest, "Invalid body", "Pass retention and the drop's revision.")
+		return
+	}
+	d, ok := h.confirmedDrop(w, r, body.Revision)
+	if !ok {
+		return
+	}
+	policy, err := h.Retention.Parse(body.Retention)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	updated, err := h.Admin.SetRetentionConfirmed(r.Context(), h.actorOf(r), d, policy)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.repr(r).drop(r.Context(), updated))
+}
+
 func (h *handlers) transferDrop(w http.ResponseWriter, r *http.Request) {
 	h.transferTo(w, r, false)
 }

@@ -1,29 +1,17 @@
 package api
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
 	"github.com/dropshelf/dropshelf/internal/access"
 	"github.com/dropshelf/dropshelf/internal/auth"
 	"github.com/dropshelf/dropshelf/internal/deploy"
 	"github.com/dropshelf/dropshelf/internal/store"
 )
-
-// The revision identifies what the confirmation showed. It never grants access.
-// Changes to the time limit only affect new archives.
-func archiveRevision(d *store.Drop, age time.Duration) string {
-	if d.ArchivedAt != nil {
-		age = 0
-	}
-	data, _ := json.Marshal([]any{d.ID, d.Slug, d.OwnerID, d.ArchiveGeneration, d.CurrentDeployID, d.RetentionDays, d.Visibility, age})
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
 
 func (h *handlers) confirmedDrop(w http.ResponseWriter, r *http.Request, revision string) (*store.Drop, bool) {
 	p := principal(r)
@@ -44,7 +32,7 @@ func (h *handlers) confirmedDrop(w http.ResponseWriter, r *http.Request, revisio
 		}
 		return nil, false
 	}
-	if archiveRevision(d, h.Deploys.ArchiveMaxAge) != revision {
+	if deploy.ArchiveRevision(d, h.Deploys.ArchiveMaxAge) != revision {
 		writeErr(w, r, deploy.ErrArchiveConflict)
 		return nil, false
 	}

@@ -526,7 +526,7 @@ func (b *reprBuilder) drop(ctx context.Context, s *store.Drop) DropRepr {
 	}
 	r.State = s.State()
 	if b.deploys != nil && (b.admin || b.viewerID == s.OwnerID) && (s.CurrentDeployID == nil || r.CurrentDeploy != nil) {
-		r.ArchiveRevision = archiveRevision(s, b.deploys.ArchiveMaxAge)
+		r.ArchiveRevision = deploy.ArchiveRevision(s, b.deploys.ArchiveMaxAge)
 		r.ArchiveMaxAgeDays = int(b.deploys.ArchiveMaxAge.Hours() / 24)
 	}
 	if s.ArchivedAt != nil {
