@@ -1232,6 +1232,13 @@ type ServerProbeTools struct {
 	ReadOnly int `json:"readOnly"`
 }
 
+type SetDropOwnerBody struct {
+	// The recipient's address.
+	Email string `json:"email"`
+	// The archiveRevision shown in the admin list.
+	Revision string `json:"revision"`
+}
+
 type Settings struct {
 	// The effective configuration as YAML, secrets redacted.
 	Config string `json:"config"`

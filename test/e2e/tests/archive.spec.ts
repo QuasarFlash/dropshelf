@@ -14,6 +14,9 @@ test('archive reserves the address, restore restarts its lifetime and permanent 
   await createDrop(page.request, slug, zip, 'retention=30d')
   try {
     const before = await (await page.request.get(`${baseURL}${path}`)).json()
+    const preview = async () => (await (await page.request.get(`${baseURL}${path}/deploys`)).json()).items[0].previewUrl as string
+    const saved = await preview()
+    expect((await page.request.get(saved)).status()).toBe(200)
     const visit = await page.context().newPage()
     await visit.goto(url)
     await expect(visit.getByText('Published report')).toBeVisible()
@@ -45,6 +48,10 @@ test('archive reserves the address, restore restarts its lifetime and permanent 
     await restore.getByRole('button', { name: 'Restore', exact: true }).click()
     const restored = await (await response).json()
     expect(restored.currentDeploy.id).toBe(before.currentDeploy.id)
+    expect((await page.request.get(saved)).status()).toBe(404)
+    const fresh = await preview()
+    expect(fresh).not.toBe(saved)
+    expect((await page.request.get(fresh)).status()).toBe(200)
     expect(Date.parse(restored.expiresAt)).toBeGreaterThan(Date.parse(before.expiresAt))
     expect(Date.parse(restored.expiresAt) - Date.parse(restored.updatedAt)).toBe(30 * 86400000)
     await visit.reload()

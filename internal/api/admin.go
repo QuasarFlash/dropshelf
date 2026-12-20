@@ -149,14 +149,32 @@ type TransferResultRepr struct {
 	Moved []string `json:"moved"`
 }
 
-// transferDrop gives one live drop to the member with an address. The address, not an id, because
-// that is what an admin knows about a colleague.
+// Separate paths keep older replicas from treating a confirmed dashboard action
+// as a request to modify whichever drop now occupies the address.
+func (h *handlers) adminDeleteDrop(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	if d, ok := h.confirmedDrop(w, r, r.URL.Query().Get("revision")); ok {
+		h.deleteConfirmed(w, r, d)
+	}
+}
+
+func (h *handlers) setDropOwner(w http.ResponseWriter, r *http.Request) {
+	h.transferTo(w, r, true)
+}
+
 func (h *handlers) transferDrop(w http.ResponseWriter, r *http.Request) {
+	h.transferTo(w, r, false)
+}
+
+func (h *handlers) transferTo(w http.ResponseWriter, r *http.Request, confirmed bool) {
 	if !requireAdmin(w, r) {
 		return
 	}
 	var body struct {
-		Email string `json:"email"`
+		Email    string `json:"email"`
+		Revision string `json:"revision"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Email == "" {
 		WriteProblem(w, r, http.StatusBadRequest, "Invalid body", `Expected {"email": "colleague@example.com"}.`)
@@ -172,7 +190,16 @@ func (h *handlers) transferDrop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The service tells the drop host's cache itself, so there is no h.changed here.
-	drop, err := h.Admin.TransferDrop(r.Context(), h.actorOf(r), r.PathValue("slug"), to.ID)
+	var drop *store.Drop
+	if confirmed {
+		expected, ok := h.confirmedDrop(w, r, body.Revision)
+		if !ok {
+			return
+		}
+		drop, err = h.Admin.TransferConfirmed(r.Context(), h.actorOf(r), expected, to.ID)
+	} else {
+		drop, err = h.Admin.TransferDrop(r.Context(), h.actorOf(r), r.PathValue("slug"), to.ID)
+	}
 	if err != nil {
 		writeErr(w, r, err)
 		return

@@ -185,3 +185,33 @@ func TestArchiveIncompleteRevision(t *testing.T) {
 	b.deploys = f.svc
 	require.Empty(t, b.drop(ctx, d).ArchiveRevision)
 }
+
+func TestArchiveAdminReuse(t *testing.T) {
+	f := newFixture(t)
+	f.deployDrop(t, "alice", "museum")
+	const path = "/api/v1/drops/museum"
+	const admin = "/api/v1/admin/drops/museum"
+	do := func(method, url, body string, code int) map[string]any {
+		t.Helper()
+		rr, out := f.do(t, call{method: method, path: url, user: "admin", body: body})
+		require.Equal(t, code, rr.Code, rr.Body.String())
+		return out
+	}
+	rev := func(d map[string]any) string { return d["archiveRevision"].(string) }
+	move := func(revision string, code int) map[string]any {
+		return do("PUT", admin+"/owner", `{"email":"bob@example.com","revision":"`+revision+`"}`, code)
+	}
+	live := rev(do("GET", path, "", 200))
+	a := rev(do("POST", path+"/archive", `{"revision":"`+live+`"}`, 200))
+	moved := move(a, 200)
+	require.Equal(t, "archived", moved["state"])
+	require.Equal(t, "BOB", moved["owner"].(map[string]any)["id"])
+	move(a, 409)
+	do("DELETE", path+"/archive?revision="+rev(moved), "", 204)
+	f.deployDrop(t, "alice", "museum")
+	move(rev(moved), 409)
+	do("DELETE", admin+"?revision="+live, "", 409)
+	d := do("GET", path, "", 200)
+	require.Equal(t, "ALICE", d["owner"].(map[string]any)["id"])
+	do("DELETE", admin+"?revision="+rev(d), "", 204)
+}

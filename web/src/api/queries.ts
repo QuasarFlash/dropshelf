@@ -868,12 +868,17 @@ export function useAdminDrops(filters: AdminDropFilters, enabled = true) {
     queryKey: keys.adminDrops(filters),
     retry: false,
     enabled,
-    queryFn: ({ pageParam }) => {
+    queryFn: async ({ pageParam }) => {
       const params = new URLSearchParams()
       for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v)
       if (pageParam) params.set('cursor', pageParam)
       const qs = params.toString()
-      return api<Page<Drop> & { stateCounts?: Record<string, number> }>('/api/v1/admin/drops' + (qs ? `?${qs}` : ''))
+      const page = await api<Page<Drop> & { stateCounts?: Record<string, number> }>('/api/v1/admin/drops' + (qs ? `?${qs}` : ''))
+      // An older server ignores the state filter. Never let a batch action use those rows.
+      if (filters.state && (!page.stateCounts || page.items.some((d) => d.state !== filters.state))) {
+        throw new Error('This server could not filter drops by state. Refresh the page and try again.')
+      }
+      return page
     },
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor ?? undefined,
@@ -908,7 +913,7 @@ export function useUpdateAdminUser() {
 export function useTransferDrop() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ slug, email }: { slug: string; email: string }) => api<Drop>(`/api/v1/admin/drops/${enc(slug)}/transfer`, { method: 'POST', body: { email } }),
+    mutationFn: ({ drop, email }: { drop: Drop; email: string }) => transferReviewed(drop, email),
     onSuccess: (drop) =>
       Promise.all([
         qc.invalidateQueries({ queryKey: ['admin'] }),
@@ -1054,8 +1059,8 @@ export function useBulkAdminDrops() {
   const qc = useQueryClient()
   const refresh = () => refreshOwners(qc)
   const transfer = useMutation({
-    mutationFn: ({ slugs, email }: { slugs: string[]; email: string }) =>
-      inOrder(slugs, (s) => s, (slug) => api<Drop>(`/api/v1/admin/drops/${enc(slug)}/transfer`, { method: 'POST', body: { email } })),
+    mutationFn: ({ drops, email }: { drops: Drop[]; email: string }) =>
+      inOrder(drops, (d) => d.slug, (d) => transferReviewed(d, email)),
     onSettled: refresh,
   })
   const retention = useMutation({
@@ -1081,10 +1086,19 @@ export function useArchivedDrops(enabled = true) {
 
 export type ArchiveAction = 'archive' | 'restore' | 'delete'
 
-export function removeDrop(drop: Drop) {
-  if (drop.state === 'archived' && !drop.archiveRevision) throw new Error('Refresh the archive before deleting this drop.')
-  const query = drop.state === 'archived' ? `/archive?revision=${enc(drop.archiveRevision!)}` : ''
-  return api<void>(`/api/v1/drops/${enc(drop.slug)}${query}`, { method: 'DELETE' })
+function reviewedRevision(d: Drop) {
+  if (!d.archiveRevision) throw new Error('Refresh the page and try again.')
+  return d.archiveRevision
+}
+
+function transferReviewed(drop: Drop, email: string) {
+  const revision = reviewedRevision(drop)
+  return api<Drop>(`/api/v1/admin/drops/${enc(drop.slug)}/owner`, { method: 'PUT', body: { email, revision } })
+}
+
+function removeDrop(drop: Drop) {
+  const path = drop.state === 'archived' ? `drops/${enc(drop.slug)}/archive` : `admin/drops/${enc(drop.slug)}`
+  return api<void>(`/api/v1/${path}?revision=${enc(reviewedRevision(drop))}`, { method: 'DELETE' })
 }
 
 export function useArchiveAction(drop: Drop, onDone: (result: Drop | void) => void) {

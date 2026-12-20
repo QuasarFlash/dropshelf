@@ -36,6 +36,7 @@ export default function DropOverlay({
   drop,
   onClose,
   onDeleted,
+  onUpdated,
   onNotice,
   returnFocus,
   fallbackFocus,
@@ -43,6 +44,7 @@ export default function DropOverlay({
   drop: Drop
   onClose: () => void
   onDeleted: (slug: string) => void
+  onUpdated: (drop: Drop) => void
   onNotice: (text: string) => void
   returnFocus: () => HTMLElement | null | undefined
   fallbackFocus: RefObject<HTMLElement | null>
@@ -208,9 +210,10 @@ export default function DropOverlay({
               error={transfer.isError ? detailOf(transfer.error) : ''}
               onSubmit={(email) =>
                 transfer.mutate(
-                  { slug: drop.slug, email },
+                  { drop, email },
                   {
                     onSuccess: (d) => {
+                      onUpdated(d)
                       say(`${drop.slug} now belongs to ${d.owner.email}.`)
                       after.current = 'transfer'
                       transfer.reset()
@@ -238,7 +241,10 @@ export default function DropOverlay({
                   e.preventDefault()
                   if (!changed) return
                   const v = keep
-                  update.mutate(v, { onSuccess: () => say(v === 'forever' ? `${drop.slug} is now kept forever.` : `${drop.slug} now stays online for ${keptWords(v).replace(/^Kept for /, '')}.`) })
+                  update.mutate(v, { onSuccess: (d) => {
+                    onUpdated(d)
+                    say(v === 'forever' ? `${drop.slug} is now kept forever.` : `${drop.slug} now stays online for ${keptWords(v).replace(/^Kept for /, '')}.`)
+                  } })
                 }}
               >
                 <RetentionSelector value={keep} onChange={setKeep} rules={instance.data.retention} idPrefix={`${ids}-ret`} />

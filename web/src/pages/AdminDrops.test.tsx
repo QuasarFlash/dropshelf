@@ -42,6 +42,7 @@ const lunch: Drop = {
   name: null,
   description: null,
   slug: 'lunch',
+  state: 'online', archiveRevision: 'original',
   type: 'site',
   url: 'https://lunch.drop.example.com',
   owner: { id: 'BOB', email: 'bob@example.com', name: 'Bob' },
@@ -55,9 +56,9 @@ const lunch: Drop = {
   updatedAt: '2026-09-20T00:00:00Z',
 }
 
-const notes: Drop = { ...lunch, slug: 'notes', url: 'https://notes.drop.example.com', visibility: 'restricted', retention: 'forever', expiresAt: null }
+const notes: Drop = { ...lunch, slug: 'notes', archiveRevision: 'second', url: 'https://notes.drop.example.com', visibility: 'restricted', retention: 'forever', expiresAt: null }
 
-function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refuseTransfer?: string; drops?: Drop[] } = {}) {
+function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refuseTransfer?: string; drops?: Drop[]; oldReplica?: boolean; replaceNotes?: boolean } = {}) {
   const lists: string[] = []
   const transfers: { url: string; body: unknown }[] = []
   const patches: { slug: string; body: unknown }[] = []
@@ -74,10 +75,12 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
       if (url === '/api/v1/admin/users') return new Response(JSON.stringify({ items: [bob, carol] }))
       if (url.startsWith('/api/v1/admin/drops') && method === 'GET') {
         lists.push(url)
+        if (opts.oldReplica && url.includes('state=archived')) return new Response(JSON.stringify({ items: [{ ...lunch, state: undefined, archiveRevision: undefined }] }))
+        if (opts.replaceNotes && transfers.length) drops = drops.map((d) => d.slug === 'notes' ? { ...d, name: 'Replacement', archiveRevision: 'replacement' } : d)
         return new Response(JSON.stringify({ items: drops, stateCounts: { all: 21, online: 7, unpublished: 2, archived: 12 } }))
       }
-      const tr = url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\/transfer$/)
-      if (tr && method === 'POST') {
+      const tr = url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\/owner$/)
+      if (tr && method === 'PUT') {
         const body = JSON.parse(init?.body as string) as { email: string }
         transfers.push({ url, body })
         if (tr[1] === opts.refuseTransfer) return new Response(JSON.stringify({ title: 'Deploy in progress', status: 409, detail: 'Wait for the current deploy to finish.' }), { status: 409 })
@@ -89,7 +92,7 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
         drops = drops.filter((d) => d.slug !== 'lunch')
         return new Response(null, { status: 204 })
       }
-      const one = url.match(/^\/api\/v1\/drops\/([a-z]+)$/)
+      const one = method === 'DELETE' ? url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\?revision=(?:original|second)$/) : url.match(/^\/api\/v1\/drops\/([a-z]+)$/)
       if (one && method === 'PATCH') {
         const body = JSON.parse(init?.body as string) as { retention: string }
         patches.push({ slug: one[1], body })
@@ -190,7 +193,7 @@ test('the drop overlay transfers to the address of the new owner, inside the win
   await userEvent.keyboard('{ArrowDown}{Enter}')
   expect(field).toHaveValue('carol@example.com')
   await userEvent.click(within(overlay).getByRole('button', { name: 'Transfer' }))
-  await waitFor(() => expect(transfers).toEqual([{ url: '/api/v1/admin/drops/lunch/transfer', body: { email: 'carol@example.com' } }]))
+  await waitFor(() => expect(transfers).toEqual([{ url: '/api/v1/admin/drops/lunch/owner', body: { email: 'carol@example.com', revision: 'original' } }]))
   await toasted('lunch now belongs to carol@example.com.')
   expect(within(overlay).getByRole('button', { name: 'Transfer…' })).toHaveFocus()
 })
@@ -259,7 +262,7 @@ test('selected drops go to one new owner, and their online availability changes 
   const dialog = await screen.findByRole('dialog', { name: 'Transfer 2 drops' })
   await userEvent.type(within(dialog).getByLabelText('Email of the new owner'), 'carol@example.com')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Transfer' }))
-  await waitFor(() => expect(transfers.map((t) => t.url)).toEqual(['/api/v1/admin/drops/lunch/transfer', '/api/v1/admin/drops/notes/transfer']))
+  await waitFor(() => expect(transfers.map((t) => t.url)).toEqual(['/api/v1/admin/drops/lunch/owner', '/api/v1/admin/drops/notes/owner']))
   expect(await screen.findByText('2 drops now belong to carol@example.com.')).toBeInTheDocument()
 
   await userEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Stays online…' }))
@@ -297,7 +300,7 @@ test('a stopped batch transfer counts the drops sent, not the ones the new owner
   await userEvent.type(within(dialog).getByLabelText('Email of the new owner'), 'carol@example.com')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Transfer' }))
   expect(await within(dialog).findByRole('alert')).toHaveTextContent('Moved 1 of 2 drops. It stopped at notes: Wait for the current deploy to finish.')
-  expect(transfers.map((t) => t.url)).toEqual(['/api/v1/admin/drops/lunch/transfer', '/api/v1/admin/drops/notes/transfer'])
+  expect(transfers.map((t) => t.url)).toEqual(['/api/v1/admin/drops/lunch/owner', '/api/v1/admin/drops/notes/owner'])
 })
 
 test('an owner still being looked up is a new scope, so the selection does not come back with the rows', async () => {
@@ -371,4 +374,27 @@ test('a mixed selection allows transfer and delete but no online lifetime', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Delete…' }))
   await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete 2 drops' }))
   await waitFor(() => expect(deletes).toEqual(['lunch', 'notes']))
+})
+
+test('an older server cannot put active drops into the Archived filter', async () => {
+  server({ oldReplica: true })
+  render()
+  await lunchRow()
+  await userEvent.click(screen.getByRole('button', { name: /Archived 12/ }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('This server could not filter drops by state.')
+  expect(screen.queryByRole('checkbox', { name: 'Select lunch' })).toBeNull()
+})
+
+test('a refresh drops a reused address from the selection', async () => {
+  server({ replaceNotes: true })
+  render()
+  await lunchRow()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select notes' }))
+  const overlay = await openLunch()
+  await userEvent.click(within(overlay).getByRole('button', { name: 'Transfer…' }))
+  await userEvent.type(within(overlay).getByRole('combobox'), 'carol@example.com')
+  await userEvent.click(within(overlay).getByRole('button', { name: 'Transfer' }))
+  await screen.findByText('Replacement')
+  await userEvent.keyboard('{Escape}')
+  expect(await screen.findByRole('checkbox', { name: 'Select notes' })).not.toBeChecked()
 })

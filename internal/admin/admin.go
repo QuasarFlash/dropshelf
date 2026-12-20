@@ -235,14 +235,14 @@ func (s *Service) TransferDrop(ctx context.Context, a Actor, slug, toUserID stri
 	if err != nil {
 		return nil, err
 	}
-	return s.transfer(ctx, a, drop, toUserID)
+	return s.TransferConfirmed(ctx, a, drop, toUserID)
 }
 
-// transfer is not checked against the recipient's drop cap or storage quota. It is an admin action,
+// TransferConfirmed uses the drop the admin reviewed. The move is not checked against the recipient's drop cap or storage quota. It is an admin action,
 // as an admin's own uploads are exempt, and refusing a TransferAll halfway through an offboarding
 // is worse than a recipient left over quota: the admin panel shows each member's live bytes, so the
 // admin sees the result, and the recipient's next upload is refused until they delete something.
-func (s *Service) transfer(ctx context.Context, a Actor, drop *store.Drop, toUserID string) (*store.Drop, error) {
+func (s *Service) TransferConfirmed(ctx context.Context, a Actor, drop *store.Drop, toUserID string) (*store.Drop, error) {
 	if _, err := s.Store.Users().Get(ctx, toUserID); err != nil {
 		return nil, err
 	}
@@ -253,10 +253,24 @@ func (s *Service) transfer(ctx context.Context, a Actor, drop *store.Drop, toUse
 // per drop.
 func (s *Service) move(ctx context.Context, a Actor, drop *store.Drop, toUserID string) (*store.Drop, error) {
 	from := drop.OwnerID
-	if err := s.Store.Drops().SetOwner(ctx, drop.ID, toUserID, s.Now()); err != nil {
+	err := s.Store.Tx(ctx, func(tx store.Store) error {
+		repo := tx.Drops()
+		current, err := repo.LockDrop(ctx, drop.ID)
+		if err != nil {
+			return err
+		}
+		if current.Slug != drop.Slug || current.OwnerID != from || current.ArchiveGeneration != drop.ArchiveGeneration {
+			return deploy.ErrArchiveConflict
+		}
+		if err = repo.SetOwner(ctx, current.ID, toUserID, s.Now()); err != nil {
+			return err
+		}
+		drop, err = repo.Get(ctx, current.ID)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	drop.OwnerID = toUserID
 	s.dropChanged(drop.Slug) // the drop host caches the row, and the owner is in it
 	s.dropEvent(a, "drop.transfer", drop, map[string]any{"from": from, "to": toUserID})
 	return drop, nil

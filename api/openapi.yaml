@@ -2498,6 +2498,18 @@ components:
                 - issuer
                 - registersClients
             type: object
+        SetDropOwnerBody:
+            properties:
+                email:
+                    description: The recipient's address.
+                    type: string
+                revision:
+                    description: The archiveRevision shown in the admin list.
+                    type: string
+            required:
+                - email
+                - revision
+            type: object
         Settings:
             properties:
                 config:
@@ -3699,6 +3711,123 @@ paths:
                                 $ref: '#/components/schemas/Problem'
                     description: 'The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it.'
             summary: Every drop, with the admin panel's filters
+    /api/v1/admin/drops/{slug}:
+        delete:
+            description: Admin only. Confirm the current revision before releasing the address.
+            operationId: adminDeleteDrop
+            parameters:
+                - description: The drop.
+                  in: path
+                  name: slug
+                  required: true
+                  schema:
+                    type: string
+                - description: The archiveRevision shown in the admin list.
+                  in: query
+                  name: revision
+                  required: false
+                  schema:
+                    type: string
+            responses:
+                "204":
+                    description: Deleted.
+                "401":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: No session cookie or bearer token, or the credential is expired or revoked.
+                "403":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: The caller is neither the drop's owner nor an admin, or the request failed the CSRF check.
+                "404":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: Unknown slug or id.
+                "409":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: The drop changed, the revision is missing or an upload is in progress.
+                "503":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: 'The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it.'
+            security:
+                - session: []
+            summary: Delete the drop an admin reviewed
+    /api/v1/admin/drops/{slug}/owner:
+        put:
+            description: Admin only. Confirm the current revision before transferring the drop. The recipient must have signed in at least once.
+            operationId: setDropOwner
+            parameters:
+                - description: The drop.
+                  in: path
+                  name: slug
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/SetDropOwnerBody'
+                description: Recipient and current revision.
+                required: true
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Drop'
+                    description: The drop with its new owner.
+                "400":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: An email address is required.
+                "401":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: No session cookie or bearer token, or the credential is expired or revoked.
+                "403":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: The caller is neither the drop's owner nor an admin, or the request failed the CSRF check.
+                "404":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: Unknown slug or id.
+                "409":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: The drop changed or the revision is missing.
+                "503":
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: '#/components/schemas/Problem'
+                    description: 'The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it.'
+            security:
+                - session: []
+            summary: Transfer the drop an admin reviewed
     /api/v1/admin/drops/{slug}/queries/{name}/listing-denial:
         delete:
             description: Admin only. Takes back denyListing. Allowing a query that is not stopped changes nothing.

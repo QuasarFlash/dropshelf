@@ -232,6 +232,16 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 		{op: "restoreDrop", call: func() call {
 			return call{method: "POST", path: "/api/v1/drops/ev-one/restore", user: "alice", body: `{"revision":"` + revision + `"}`}
 		}, event: "drop.restore", target: func() string { return "ev-one" }},
+		{op: "setDropOwner", setup: func() {
+			f.deployDrop(t, "alice", "ev-owner")
+			_, d := f.do(t, call{method: "GET", path: "/api/v1/drops/ev-owner", user: "admin"})
+			revision = d["archiveRevision"].(string)
+		}, call: func() call {
+			return call{method: "PUT", path: "/api/v1/admin/drops/ev-owner/owner", user: "admin", body: `{"email":"bob@example.com","revision":"` + revision + `"}`}
+		}, keep: func(d map[string]any) { revision = d["archiveRevision"].(string) }, event: "drop.transfer", target: func() string { return "ev-owner" }},
+		{op: "adminDeleteDrop", call: func() call {
+			return call{method: "DELETE", path: "/api/v1/admin/drops/ev-owner?revision=" + revision, user: "admin"}
+		}, event: "admin.force_delete", target: func() string { return "ev-owner" }},
 		{op: "deleteArchivedDrop", setup: func() {
 			f.deployDrop(t, "alice", "ev-archived")
 			_, d := f.do(t, call{method: "GET", path: "/api/v1/drops/ev-archived", user: "alice"})

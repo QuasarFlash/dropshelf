@@ -118,14 +118,14 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
   // The typed owner is in the scope as well as its id: an address still being looked up shows no rows,
   // and it is a different question from the one the selection was made under.
   const sel = useSelection(
-    items.map((d) => d.slug),
+    items.map(selectionKey),
     JSON.stringify({ ...filters, ownerEmail }),
   )
-  const chosen = sel.selected.map((s) => items.find((d) => d.slug === s)).filter((d): d is Drop => !!d)
+  const chosen = sel.selected.map((s) => items.find((d) => selectionKey(d) === s)).filter((d): d is Drop => !!d)
   const busy = bulk.transfer.isPending || bulk.retention.isPending || bulk.remove.isPending
   // The overlay follows the listing's row while there is one, and keeps the last one seen when a
   // transfer has taken the drop out of a filtered listing.
-  const shownDrop = open ? (items.find((d) => d.slug === open.slug) ?? open) : null
+  const shownDrop = open ? (items.find((d) => selectionKey(d) === selectionKey(open)) ?? open) : null
 
   const unknownOwner = ownerEmail !== '' && users.isSuccess && owner === null
   const note = unknownOwner
@@ -231,11 +231,11 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
               </thead>
               <tbody className={fold.tbody}>
                 {items.map((d) => {
-                  const on = sel.has(d.slug)
+                  const on = sel.has(selectionKey(d))
                   return (
                     <tr key={d.slug} data-selected={on || undefined} className={cn(fold.row, fold.selectable, 'group/drow has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-focus data-[selected]:bg-accent-soft')}>
                       <td className={cn('py-2 pr-0 pl-2.5', fold.select)}>
-                        <Checkbox label={`Select ${d.slug}`} hideLabel checked={on} onClick={(e) => sel.toggle(d.slug, !on, e.shiftKey)} className="relative z-10 align-middle" />
+                        <Checkbox label={`Select ${d.slug}`} hideLabel checked={on} onClick={(e) => sel.toggle(selectionKey(d), !on, e.shiftKey)} className="relative z-10 align-middle" />
                       </td>
                       <td className={cn(td, thumb, fold.hide)}>
                         <div className="h-10 w-16 overflow-hidden rounded-sm shadow-[0_0_0_1px_var(--line)]">
@@ -331,13 +331,13 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
             bulk.transfer.reset()
             setAsking(null)
           }}
-          onConfirm={(email, slugs) =>
+          onConfirm={(email, selected) =>
             bulk.transfer.mutate(
-              { slugs, email },
+              { drops: selected, email },
               {
                 onSuccess: () => {
                   setAsking(null)
-                  say(slugs.length === 1 ? `${slugs[0]} now belongs to ${email}.` : `${drops(slugs.length)} now belong to ${email}.`)
+                  say(selected.length === 1 ? `${selected[0].slug} now belongs to ${email}.` : `${drops(selected.length)} now belong to ${email}.`)
                 },
               },
             )
@@ -408,6 +408,7 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
         <DropOverlay
           key={shownDrop.slug}
           drop={shownDrop}
+          onUpdated={setOpen}
           onClose={() => setOpen(null)}
           onNotice={say}
           onDeleted={(slug) => {
@@ -452,7 +453,7 @@ function TransferMany({
   pending: boolean
   serverError: Error | null
   onCancel: () => void
-  onConfirm: (email: string, slugs: string[]) => void
+  onConfirm: (email: string, selected: Drop[]) => void
   fallbackFocus: RefObject<HTMLElement | null>
 }) {
   const users = useAdminUsers()
@@ -479,11 +480,11 @@ function TransferMany({
         error={error}
         onCancel={onCancel}
         onSubmit={(email) => {
-          const slugs = list.filter((d) => d.owner.email.toLowerCase() !== email.toLowerCase()).map((d) => d.slug)
-          if (slugs.length === 0) return setLocal(`${email} already owns ${list.length === 1 ? 'it' : 'all of them'}.`)
+          const selected = list.filter((d) => d.owner.email.toLowerCase() !== email.toLowerCase())
+          if (selected.length === 0) return setLocal(`${email} already owns ${list.length === 1 ? 'it' : 'all of them'}.`)
           setLocal('')
-          setSent(slugs.length)
-          onConfirm(email, slugs)
+          setSent(selected.length)
+          onConfirm(email, selected)
         }}
       />
     </Dialog>
@@ -613,4 +614,9 @@ function Address({ d }: { d: Drop }) {
       <span className="hidden group-hover/drow:inline group-focus-within/drow:inline">{hostOf(d).slice(d.slug.length)}</span>
     </>
   )
+}
+
+// Reusing an address must never transfer a selection to the new occupant.
+function selectionKey(drop: Drop) {
+  return `${drop.slug}:${drop.archiveRevision ?? drop.createdAt}`
 }
