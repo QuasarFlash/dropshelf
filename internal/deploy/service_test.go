@@ -453,6 +453,29 @@ func TestPendingAndBusy(t *testing.T) {
 	require.Equal(t, store.DeployLive, d.Status)
 }
 
+func TestRedeployDuringFlipReturnsPending(t *testing.T) {
+	e := newEnv(t, 2)
+	ctx := context.Background()
+	gap := lifecycletest.NewGap(5 * time.Second)
+	defer gap.Stop()
+	// The flip has changed pending to live but still needs the drop lock.
+	// A second upload holding that lock must not wait on the pending index.
+	e.svc.Store = lifecycletest.Wrap(e.st, lifecycletest.Hooks{InTx: true,
+		BeforeDropSetCurrentDeploy: func(string, string) { gap.Reach() },
+	})
+	first, err := e.create(t, e.user, "overlap", "", site...)
+	require.NoError(t, err)
+	require.NoError(t, gap.Await())
+	body, n := zipBody(t, zfile{name: "index.html", body: "next"})
+	_, err = e.svc.Redeploy(ctx, first.Drop, Request{Principal: e.user, Body: body, ContentLength: n, Source: "api"})
+	gap.Done()
+	e.svc.Wait()
+	require.ErrorIs(t, err, ErrPending)
+	got, err := e.st.Drops().Get(ctx, first.Drop.ID)
+	require.NoError(t, err)
+	require.Equal(t, &first.Deploy.ID, got.CurrentDeployID)
+}
+
 // The directory pre-check runs on the spooled file, so an archive past the record ceiling is refused
 // before zip.NewReader is given it and no row is written.
 func TestCreateRejectsAnOversizedDirectoryBeforeReadingTheZip(t *testing.T) {

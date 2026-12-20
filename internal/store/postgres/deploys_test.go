@@ -47,10 +47,17 @@ func TestCreateTellsTheTwoUniqueIndexesApart(t *testing.T) {
 	require.NoError(t, st.Deploys().Create(ctx, first))
 	require.Equal(t, 1, first.Version)
 
-	// A real pending collision, translated: still the 409 an author can act on.
+	// A visible pending row stops another upload, but leaves room for a plan.
 	second := *first
 	second.ID = "D-2"
 	require.ErrorIs(t, st.Deploys().Create(ctx, &second), store.ErrConflict)
+	second.Status, second.LeaseUntil = store.DeployPlanned, nil
+	require.NoError(t, st.Deploys().Create(ctx, &second))
+
+	// Bypass Create's check to exercise the index that catches concurrent inserts.
+	_, pending := d.db.ExecContext(ctx, `INSERT INTO deploys (id, drop_id, status, source, created_by, created_at, lease_until, version)
+		VALUES ('D-race', $1, 'pending', 'api', $2, $3, $4, 2)`, drop.ID, u.ID, first.CreatedAt, first.LeaseUntil)
+	require.ErrorIs(t, createDeployErr(pending, drop.ID), store.ErrConflict)
 
 	// A real version collision, captured raw from the database and put through the same translation
 	// Create uses. Raw SQL because Create assigns the number itself, so only a direct insert can

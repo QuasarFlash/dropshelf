@@ -401,6 +401,7 @@ func TestAnInterruptedVersionPurgeIsUnpublishableAndRetried(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, fired, "a version whose purge started never goes live again")
 
+	e.r.KeepHistory = 1 // Increasing retention cannot recover partially deleted objects.
 	e.bl.fail = false
 	require.NoError(t, e.r.RunOnce(ctx))
 	got, err = e.st.Deploys().Get(ctx, old.ID)
@@ -408,6 +409,54 @@ func TestAnInterruptedVersionPurgeIsUnpublishableAndRetried(t *testing.T) {
 	require.NotNil(t, got.PurgedAt, "the next tick claims it again and finishes")
 	require.Equal(t, 0, e.count(t, deploy.DeployPrefix(s.ID, old.ID)))
 	require.Equal(t, 2, e.count(t, deploy.DeployPrefix(s.ID, live.ID)), "the live version is untouched")
+}
+
+func TestInterruptedPurgeFinishesWhenANewDraftNamesTheVersionAsItsBase(t *testing.T) {
+	p := newPruneEnv(t)
+	ctx := context.Background()
+	p.r.KeepDrafts = 1
+	at := p.now.Add(-2 * time.Minute)
+	old := p.mk(t, "OLD", store.DeploySuperseded, at, at, "U", nil)
+	live := p.mk(t, "LIVE", store.DeployLive, at, at, "U", nil)
+	p.serving(t, p.s, live)
+	p.bl.fail = true
+	require.Error(t, p.r.RunOnce(ctx))
+	p.bl.fail = false
+
+	// A full upload can name a base even when its files are already going.
+	draft := p.mk(t, "DRAFT", store.DeployReady, p.now, p.now, "U", old)
+	p.now = p.now.Add(p.r.LeaseTTL + time.Millisecond)
+	require.NoError(t, p.r.RunOnce(ctx))
+	require.True(t, p.purged(t, old))
+	require.False(t, p.purged(t, draft))
+	require.False(t, p.purged(t, live))
+}
+
+func TestInterruptedDraftPurgeFinishesAfterNewerDraftPublishes(t *testing.T) {
+	p := newPruneEnv(t)
+	ctx := context.Background()
+	p.r.KeepDrafts = 1
+	early, late := p.now.Add(-3*time.Minute), p.now.Add(-2*time.Minute)
+	old := p.mk(t, "OLD", store.DeployReady, early, early, "U", nil)
+	newer := p.mk(t, "NEW", store.DeployReady, late, late, "U", nil)
+	p.bl.fail = true
+	require.Error(t, p.r.RunOnce(ctx))
+	p.bl.fail = false
+
+	// Publishing the newer draft moves the interrupted one inside KeepDrafts.
+	newer.Status = store.DeployLive
+	require.NoError(t, p.st.Deploys().Update(ctx, newer))
+	p.serving(t, p.s, newer)
+	p.now = p.now.Add(p.r.LeaseTTL)
+	require.NoError(t, p.r.RunOnce(ctx))
+	require.False(t, p.purged(t, old), "the first worker still holds the lease")
+	p.now = p.now.Add(time.Millisecond)
+	require.NoError(t, p.r.RunOnce(ctx))
+	require.True(t, p.purged(t, old))
+	require.False(t, p.purged(t, newer))
+	busy, err := p.st.Drops().ArchiveBusy(ctx, p.s.ID, p.now)
+	require.NoError(t, err)
+	require.False(t, busy, "a finished purge no longer blocks archiving")
 }
 
 // A purge racing a pending deploy would reach DeleteByDrop while the upload is still writing objects

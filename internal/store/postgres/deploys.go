@@ -81,13 +81,21 @@ func (r *deploys) Create(ctx context.Context, d *store.Deploy) error {
 // the whole statement, subquery included, rather than reusing a number read under the snapshot that
 // has just been beaten.
 func (r *deploys) insert(ctx context.Context, d *store.Deploy) error {
-	return r.q.QueryRowContext(ctx, `INSERT INTO deploys (`+deployInsertCols+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CASE WHEN $3 IN ('planned', 'pending') THEN $17::jsonb ELSE NULL END, $18,
-		        CASE WHEN $3 = 'planned' THEN 0 ELSE (SELECT COALESCE(MAX(version), 0) + 1 FROM deploys WHERE drop_id = $19) END)
+	// A redeploy holds the drop lock. If a flip needs that lock to commit, waiting
+	// on its pending index entry would deadlock. Refuse a visible pending row
+	// before inserting. The unique index still guards concurrent inserts.
+	err := r.q.QueryRowContext(ctx, `INSERT INTO deploys (`+deployInsertCols+`)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, CASE WHEN $3 IN ('planned', 'pending') THEN $17::jsonb ELSE NULL END, $18,
+		       CASE WHEN $3 = 'planned' THEN 0 ELSE (SELECT COALESCE(MAX(version), 0) + 1 FROM deploys WHERE drop_id = $19) END
+		WHERE $3 <> 'pending' OR NOT EXISTS (SELECT 1 FROM deploys WHERE drop_id = $19 AND status = 'pending')
 		RETURNING version`,
 		d.ID, d.DropID, string(d.Status), d.FileCount, d.TotalBytes, d.Source, d.CreatedBy, nullStr(d.Error),
 		ms(d.CreatedAt), msPtr(d.FinishedAt), msPtr(d.SupersededAt), msPtr(d.PurgedAt), msPtr(d.LeaseUntil),
 		d.ReservedBytes, d.Note, nullStrPtr(d.BaseID), nullBytes(d.Plan), d.PublishWanted, d.DropID).Scan(&d.Version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrConflict
+	}
+	return err
 }
 
 // retryOnVersionConflict runs attempt, and runs it a second time if the first lost the version
@@ -478,6 +486,10 @@ func (r *deploys) ClaimPrunable(ctx context.Context, q store.PruneQuery) ([]stor
 		), roots AS (
 			SELECT x.id FROM walk w JOIN deploys x ON x.id = w.cur WHERE x.status IN ('live', 'superseded')
 		), candidates AS (
+			-- Files may already be gone. Finish interrupted purges even if the
+			-- version now ranks higher or a new draft names it as its base.
+			SELECT id FROM deploys WHERE status IN ('ready', 'superseded') AND purging_at IS NOT NULL AND purged_at IS NULL
+			UNION
 			SELECT id FROM (
 				SELECT id, ROW_NUMBER() OVER (PARTITION BY drop_id ORDER BY COALESCE(superseded_at, finished_at, created_at) DESC, id DESC) AS rank
 				FROM deploys WHERE status = 'superseded' AND purged_at IS NULL
