@@ -51,6 +51,16 @@ type Event struct {
 	Collection string
 	ID         string
 	Doc        *store.Doc
+	changeJSON func() ([]byte, error)
+}
+
+// ChangeJSON is the document representation shared by streams receiving this change.
+// The returned bytes are read-only.
+func (e *Event) ChangeJSON() ([]byte, error) {
+	if e.changeJSON != nil {
+		return e.changeJSON()
+	}
+	return json.Marshal(e.Doc.Repr())
 }
 
 // Attach is what a new subscriber is told: the seq its ready event carries, the events replayed
@@ -391,12 +401,18 @@ func (b *Bus) deliver(drop string, ev Event, size int64) {
 	b.totalBytes += e.size
 	b.enforceBudget(sb)
 	b.m.Event(e.Type)
+	// Only the live queues share the encoding. The replay buffer retains the document
+	// alone, so its byte budget and coverage stay the same.
+	live := entry{Event: ev}
+	if ev.Doc != nil && len(sb.subs) != 0 {
+		live.changeJSON = sync.OnceValues(ev.ChangeJSON)
+	}
 	for s := range sb.subs {
 		if s.coll != e.Collection {
 			continue
 		}
 		select {
-		case s.ch <- e.eventFor(s):
+		case s.ch <- live.eventFor(s):
 		default:
 			// A slow consumer holds memory for everyone else; it is told to re-list and dropped.
 			s.fail("reset")

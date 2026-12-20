@@ -20,7 +20,7 @@ import (
 )
 
 // sse is one server-sent event as a browser's EventSource parses it.
-type sse struct{ id, event, data string }
+type sse struct{ id, event, data, wire string }
 
 // sseStream is an open stream read on a goroutine. sawReset is written by the reader before events
 // closes, so it may be read once events is seen closed.
@@ -117,6 +117,7 @@ func (f *fixture) openStream(slug, path string, prep func(*http.Request)) (*sseS
 		var ev sse
 		for sc.Scan() {
 			line := sc.Text()
+			ev.wire += line + "\n"
 			switch {
 			case line == "":
 				if ev.event == "reset" {
@@ -250,6 +251,55 @@ func TestStreamStartsWithReadyAndDeliversWrites(t *testing.T) {
 	hb := f.nextAny(s, 2*time.Second)
 	require.Equal(t, "heartbeat", hb.event)
 	require.Empty(t, hb.id)
+	require.Equal(t, "event: heartbeat\ndata: {}\n\n", hb.wire)
+}
+
+func TestLiveAndReplayedChangeBytesRespectEachFilter(t *testing.T) {
+	f := newFixture(t, nil, 5<<20).withPlatform(true).withRealtime(t)
+	f.publish(t, "lunch", map[string]string{"index.html": ""})
+	const path = "/_dropshelf/db/votes/_events"
+	all, stop := f.stream("lunch", path, "ALICE", nil)
+	defer stop()
+	filtered, stopFiltered := f.stream("lunch", path+"?where=place:eq:Oslo", "BOB", nil)
+	defer stopFiltered()
+	ready := f.next(all, 2*time.Second)
+	require.Equal(t, "id: "+ready.id+"\nevent: ready\ndata: {}\n\n", ready.wire)
+	require.Equal(t, ready.wire, f.next(filtered, 2*time.Second).wire)
+
+	var frames, filteredFrames []string
+	for _, place := range []string{"Oslo", "Bergen"} {
+		method, url, status := "POST", "/_dropshelf/db/votes?id=a", http.StatusCreated
+		if place == "Bergen" {
+			method, url, status = "PATCH", "/_dropshelf/db/votes/a", http.StatusOK
+		}
+		body := `{"place":"` + place + `","big":9007199254740993,"text":"<a>"}`
+		resp := f.platform(method, "lunch", url, "ALICE", body, nil)
+		require.Equal(t, status, resp.Code)
+		data := strings.TrimSpace(resp.Body.String())
+		require.Contains(t, data, `9007199254740993`)
+		require.Contains(t, data, `\u003ca\u003e`)
+		frame := f.next(all, 2*time.Second)
+		want := "id: " + frame.id + "\nevent: change\ndata: " + data + "\n\n"
+		require.NotEmpty(t, frame.id)
+		require.Equal(t, want, frame.wire)
+		frames = append(frames, want)
+		if place == "Bergen" {
+			want = "id: " + frame.id + "\nevent: delete\ndata: {\"id\":\"a\"}\n\n"
+		}
+		require.Equal(t, want, f.next(filtered, 2*time.Second).wire)
+		filteredFrames = append(filteredFrames, want)
+	}
+
+	replay, stopReplay := f.stream("lunch", path+"?since="+ready.id, "ALICE", nil)
+	defer stopReplay()
+	replayFiltered, stopReplayFiltered := f.stream("lunch", path+"?where=place:eq:Oslo&since="+ready.id, "BOB", nil)
+	defer stopReplayFiltered()
+	require.Equal(t, ready.wire, f.next(replay, 2*time.Second).wire)
+	require.Equal(t, ready.wire, f.next(replayFiltered, 2*time.Second).wire)
+	for i, frame := range frames {
+		require.Equal(t, frame, f.next(replay, 2*time.Second).wire)
+		require.Equal(t, filteredFrames[i], f.next(replayFiltered, 2*time.Second).wire)
+	}
 }
 
 func TestStreamsShareDropChecksForOneSecond(t *testing.T) {
@@ -282,7 +332,7 @@ func TestStreamsShareDropChecksForOneSecond(t *testing.T) {
 	f.archiveCycle(t)
 	elapsed.Store(int64(time.Second))
 	require.Equal(t, 201, f.platform("POST", "lunch", "/_dropshelf/db/notes?id=b", "ALICE", `{}`, nil).Code)
-	require.Equal(t, "reset", f.next(notes, 2*time.Second).event)
+	require.Equal(t, "event: reset\ndata: {}\n\n", f.next(notes, 2*time.Second).wire)
 	require.Equal(t, int64(2), reads.Load())
 
 	// A new stream after another quick restore must not inherit the older row.
