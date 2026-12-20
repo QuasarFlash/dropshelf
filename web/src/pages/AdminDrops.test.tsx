@@ -74,7 +74,7 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
       if (url === '/api/v1/admin/users') return new Response(JSON.stringify({ items: [bob, carol] }))
       if (url.startsWith('/api/v1/admin/drops') && method === 'GET') {
         lists.push(url)
-        return new Response(JSON.stringify({ items: drops }))
+        return new Response(JSON.stringify({ items: drops, stateCounts: { all: 21, online: 7, unpublished: 2, archived: 12 } }))
       }
       const tr = url.match(/^\/api\/v1\/admin\/drops\/([a-z]+)\/transfer$/)
       if (tr && method === 'POST') {
@@ -83,6 +83,11 @@ function server(opts: { deleteRefused?: boolean; refuseDeleteOnce?: string; refu
         if (tr[1] === opts.refuseTransfer) return new Response(JSON.stringify({ title: 'Deploy in progress', status: 409, detail: 'Wait for the current deploy to finish.' }), { status: 409 })
         drops = drops.map((d) => (d.slug === tr[1] ? { ...d, owner: { id: 'CAROL', email: body.email, name: 'Carol Berg' } } : d))
         return new Response(JSON.stringify(drops.find((d) => d.slug === tr[1])))
+      }
+      if (url === '/api/v1/drops/lunch/archive?revision=seen' && method === 'DELETE') {
+        deletes.push('lunch')
+        drops = drops.filter((d) => d.slug !== 'lunch')
+        return new Response(null, { status: 204 })
       }
       const one = url.match(/^\/api\/v1\/drops\/([a-z]+)$/)
       if (one && method === 'PATCH') {
@@ -318,4 +323,52 @@ test('a row shows the name, then the address with its suffix kept for hover', as
   const address = button.nextElementSibling as HTMLElement
   expect(address).toHaveTextContent('lunch.drop.example.com')
   expect(address.querySelector('span')).toHaveClass('hidden', 'group-hover/drow:inline')
+})
+
+const archived: Drop = {
+  ...lunch, state: 'archived', archiveRevision: 'seen', currentDeploy: null,
+  archivedDeploy: lunch.currentDeploy!, archivedAt: lunch.createdAt, archivedBytes: 4096, expiresAt: null,
+}
+
+test('state counts come from the entire result and archived clears the expiry filter', async () => {
+  const { lists } = server({ drops: [archived, notes] })
+  render()
+  const row = await lunchRow()
+  expect(within(row).getByText('Archived', { exact: true })).toBeVisible()
+  expect(within(row).getByText('4.1 kB')).toBeVisible()
+  const expiry = screen.getByRole('combobox', { name: 'Goes offline' })
+  await userEvent.selectOptions(expiry, '7d')
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Size' }), '10MB')
+  const filters = screen.getByRole('group', { name: 'Filter by state' })
+  await userEvent.click(within(filters).getByRole('button', { name: /Archived 12/ }))
+  await waitFor(() => expect(lists.at(-1)).toContain('state=archived'))
+  expect(lists.at(-1)).toContain('larger=10MB')
+  expect(lists.at(-1)).not.toContain('expiring')
+  expect(expiry).toBeDisabled()
+  expect(expiry).toHaveValue('')
+})
+
+test('an archive offers restoration, its deadline and deletion without live actions', async () => {
+  server({ drops: [archived] })
+  render()
+  const overlay = await openLunch()
+  expect(within(overlay).queryByText('Open website')).toBeNull()
+  expect(within(overlay).queryByText('Open in the viewer')).toBeNull()
+  expect(within(overlay).getByText('Automatic deletion')).toBeVisible()
+  expect(within(overlay).getByText('Off')).toBeVisible()
+  expect(within(overlay).queryByRole('button', { name: 'Save' })).toBeNull()
+  await userEvent.click(within(overlay).getByRole('button', { name: 'Restore…' }))
+  expect(await screen.findByRole('dialog', { name: 'Restore lunch?' })).toHaveTextContent('Version 1')
+})
+
+test('a mixed selection allows transfer and delete but no online lifetime', async () => {
+  const { deletes } = server({ drops: [archived, notes] })
+  render()
+  await lunchRow()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all shown' }))
+  expect(screen.queryByRole('button', { name: 'Stays online…' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Transfer…' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Delete…' }))
+  await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete 2 drops' }))
+  await waitFor(() => expect(deletes).toEqual(['lunch', 'notes']))
 })

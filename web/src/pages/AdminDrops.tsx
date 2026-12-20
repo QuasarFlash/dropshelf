@@ -5,11 +5,14 @@ import { detailOf } from '../api/client'
 import { BatchStopped, useAdminDrops, useAdminUsers, useBulkAdminDrops, useInstance } from '../api/queries'
 import type { AdminDropFilters, Drop } from '../api/types'
 import AdminPage, { Tools } from '../components/AdminPage'
+import DropState from '../components/admin/DropState'
+import Segmented from '../components/ui/Segmented'
+import { keepLabel } from '../lib/retention'
 import DropOverlay from '../components/admin/DropOverlay'
 import TransferForm from '../components/admin/TransferForm'
 import { Notice, SelectionBar, WhoCanView } from '../components/admin/bits'
 import FoldingSearch from '../components/ui/FoldingSearch'
-import { barAction, barDanger, keptWords, stoppedSentence, storage } from '../components/admin/words'
+import { barAction, barDanger, dateWords, keptWords, states, stoppedSentence, storage } from '../components/admin/words'
 import { fold } from '../components/admin/fold'
 import { useSelection } from '../components/admin/useSelection'
 import { EmptyState, LoadFailed, SkeletonRows } from '../components/connectors/bits'
@@ -73,6 +76,7 @@ export default function AdminDrops() {
  */
 function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | null>; tools: HTMLElement | null }) {
   const [params] = useSearchParams()
+  const [state, setState] = useState<keyof typeof states>('all')
   const [expiry, setExpiry] = useState('')
   const [size, setSize] = useState('')
   const [ownerTyped, setOwnerTyped] = useState(() => params.get('owner') ?? '')
@@ -102,13 +106,15 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
   // Built with only the filters that are set, in a fixed order, so that one set of filters is one
   // cache entry and one address, whichever order they were chosen in.
   const filters: AdminDropFilters = {}
+  if (state !== 'all') filters.state = state
   if (expiry) filters.expiring = expiry
   if (size) filters.larger = size
   if (typeof owner === 'string') filters.owner = owner
   if (q) filters.q = q
   const list = useAdminDrops(filters, ownerKnown)
   const items = ownerKnown ? (list.data?.pages.flatMap((p) => p.items) ?? []) : []
-  const filtered = !!(expiry || size || ownerEmail || q)
+  const counts = ownerKnown ? list.data?.pages[0]?.stateCounts : undefined
+  const filtered = !!(state !== 'all' || expiry || size || ownerEmail || q)
   // The typed owner is in the scope as well as its id: an address still being looked up shows no rows,
   // and it is a different question from the one the selection was made under.
   const sel = useSelection(
@@ -133,6 +139,7 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
     setNotice(text)
   }
   function clearFilters() {
+    setState('all')
     setExpiry('')
     setSize('')
     setOwnerTyped('')
@@ -142,32 +149,46 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
   return (
     <div>
       <Tools at={tools}>
-        {/* Search first, then the filters, as on the dashboard's toolbar. */}
-        <FoldingSearch label="Search addresses" value={searchTyped} onChange={setSearchTyped} fill className="max-[640px]:w-full" />
-        <label htmlFor={expiryId} className="flex items-center gap-2 text-xs text-text-muted max-[640px]:flex-1">
-          Goes offline
-          <Select id={expiryId} className="text-text max-[640px]:flex-1" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-            {expiring.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label htmlFor={sizeId} className="flex items-center gap-2 text-xs text-text-muted max-[640px]:flex-1">
-          Size
-          <Select id={sizeId} className="text-text max-[640px]:flex-1" value={size} onChange={(e) => setSize(e.target.value)}>
-            {larger.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <span className="flex items-center gap-2 text-xs text-text-muted max-[640px]:w-full">
-          <label htmlFor={ownerId}>Owner</label>
-          <PersonPicker id={ownerId} value={ownerTyped} onChange={setOwnerTyped} people={users.data?.items ?? []} placeholder="Anyone" className="w-[150px] text-text max-[640px]:flex-1 [&_input]:h-8" />
-        </span>
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="max-w-full overflow-x-auto">
+            <Segmented
+              label="Filter by state"
+              value={state}
+              options={Object.entries(states).map(([value, label]) => ({ value, label, count: counts?.[value] }))}
+              onChange={(value) => {
+                setState(value as keyof typeof states)
+                if (value === 'archived') setExpiry('')
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 max-[640px]:w-full">
+            <FoldingSearch label="Search addresses" value={searchTyped} onChange={setSearchTyped} fill className="max-[640px]:w-full" />
+            <label htmlFor={expiryId} className="flex items-center gap-2 text-xs text-text-muted max-[640px]:flex-1">
+              Goes offline
+              <Select id={expiryId} disabled={state === 'archived'} className="text-text max-[640px]:flex-1" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+                {expiring.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label htmlFor={sizeId} className="flex items-center gap-2 text-xs text-text-muted max-[640px]:flex-1">
+              Size
+              <Select id={sizeId} className="text-text max-[640px]:flex-1" value={size} onChange={(e) => setSize(e.target.value)}>
+                {larger.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <span className="flex items-center gap-2 text-xs text-text-muted max-[640px]:w-full">
+              <label htmlFor={ownerId}>Owner</label>
+              <PersonPicker id={ownerId} value={ownerTyped} onChange={setOwnerTyped} people={users.data?.items ?? []} placeholder="Anyone" className="w-[124px] text-text max-[640px]:flex-1 [&_input]:h-8" />
+            </span>
+          </div>
+        </div>
       </Tools>
       <p role="status" aria-label="Drops shown" className="sr-only">
         {note}
@@ -202,7 +223,8 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
                   <td aria-hidden="true" className={cn(th, thumb, 'w-[84px]')} />
                   <th scope="col" className={th}>Drop</th>
                   <th scope="col" className={cn(th, 'w-[168px]')}>Owner</th>
-                  <th scope="col" className={cn(th, 'w-[132px]')}>Who can view</th>
+                  <th scope="col" className={cn(th, 'w-[128px]')}>State</th>
+                  <th scope="col" className={cn(th, 'w-[122px]')}>Who can view</th>
                   <th scope="col" className={cn(th, 'w-[148px]')}>Stays online</th>
                   <th scope="col" className={cn(th, 'w-[88px]')}>Storage</th>
                 </tr>
@@ -249,14 +271,24 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
                           <span className="truncate font-medium text-text">{d.owner.name || d.owner.email}</span>
                         </Link>
                       </td>
+                      <td className={cn(td, fold.end)}><DropState drop={d} /></td>
                       <td className={cn(td, 'whitespace-nowrap', fold.meta)}>
                         <WhoCanView visibility={d.visibility} />
                       </td>
-                      <td className={cn(td, 'whitespace-nowrap', fold.end)}>
-                        <ExpiryMark expiry={expiryOf(d)} />
-                        <span className={cn('block text-xs text-text-muted', fold.offPhone)}>{keptWords(d.retention)}</span>
+                      <td className={cn(td, fold.meta)}>
+                        {d.archivedAt ? (
+                          <>
+                            <span title={new Date(d.archivedAt).toLocaleString()}>Archived {dateWords(d.archivedAt)}</span>
+                            <span className="block text-xs text-text-muted">{keepLabel(d.retention)} on restore</span>
+                          </>
+                        ) : (
+                          <>
+                            <ExpiryMark expiry={expiryOf(d)} />
+                            <span className={cn('block text-xs text-text-muted', fold.offPhone)}>{keptWords(d.retention)}</span>
+                          </>
+                        )}
                       </td>
-                      <td className={cn(td, 'font-mono text-xs whitespace-nowrap', fold.meta)}>{d.currentDeploy ? storage(d.currentDeploy.totalBytes) : '0 MB'}</td>
+                      <td className={cn(td, 'font-mono text-xs whitespace-nowrap', fold.meta)}>{storage(d.archivedBytes ?? d.currentDeploy?.totalBytes ?? 0)}</td>
                     </tr>
                   )
                 })}
@@ -278,10 +310,12 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
           <ArrowRightLeft aria-hidden="true" />
           Transfer…
         </button>
-        <button type="button" className={barAction} disabled={busy} onClick={() => setAsking({ kind: 'retention', drops: chosen })}>
-          <Clock aria-hidden="true" />
-          Stays online…
-        </button>
+        {!chosen.some((d) => d.state === 'archived') && (
+          <button type="button" className={barAction} disabled={busy} onClick={() => setAsking({ kind: 'retention', drops: chosen })}>
+            <Clock aria-hidden="true" />
+            Stays online…
+          </button>
+        )}
         <button type="button" className={cn(barAction, barDanger)} disabled={busy} onClick={() => setAsking({ kind: 'delete', drops: chosen })}>
           <Trash2 aria-hidden="true" />
           Delete…
@@ -351,7 +385,7 @@ function Drops({ heading, tools }: { heading: RefObject<HTMLHeadingElement | nul
             const slugs = them.map((d) => d.slug)
             setAsking({ kind: 'delete', drops: them })
             bulk.remove.mutate(
-              { slugs },
+              { drops: them },
               {
                 onSuccess: () => {
                   setAsking(null)
@@ -548,7 +582,7 @@ function DeleteMany({
         if (!o) onCancel()
       }}
       title={`Delete ${drops(list.length)}`}
-      description="This cannot be undone. Each address stops working within a minute, and the names become available to anyone."
+      description="All versions, data and comments will be deleted. The names become available to anyone. This cannot be undone."
       fallbackFocus={fallbackFocus}
       footer={
         <>

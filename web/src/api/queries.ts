@@ -345,11 +345,11 @@ export function useRemovePerson(slug: string) {
  * The admin panel is invalidated whole: its drops listing held the row, and its users listing counts
  * the owner's live drops and bytes, both of which a delete lowers.
  */
-export function useDeleteDrop(slug: string, opts: { onDeleted?: () => void } = {}) {
+export function useDeleteDrop(slug: string, opts: { onDeleted?: () => void; confirmed?: Drop } = {}) {
   const qc = useQueryClient()
   const { onDeleted } = opts
   return useMutation({
-    mutationFn: () => api<void>(`/api/v1/drops/${enc(slug)}`, { method: 'DELETE' }),
+    mutationFn: () => opts.confirmed ? removeDrop(opts.confirmed) : api<void>(`/api/v1/drops/${enc(slug)}`, { method: 'DELETE' }),
     onSuccess: async () => {
       // Whoever shows the drop leaves it first (the viewer closes): removing the drop from the cache
       // unmounts what reads it, a callback passed to mutate with it, and the viewer would stay on the
@@ -857,7 +857,7 @@ export function useAdminUsers(enabled = true) {
 }
 
 /**
- * useAdminDrops pages every live drop with the admin panel's filters. An empty filter is left out of
+ * useAdminDrops pages all drops with the admin panel's filters. An empty filter is left out of
  * the query rather than sent blank, because the server reads a blank expiring or larger as a value it
  * cannot parse. enabled is the caller's, for a filter the page cannot turn into a request yet: an
  * owner address that matches no member has no id to send, and listing everyone's drops in its place
@@ -873,7 +873,7 @@ export function useAdminDrops(filters: AdminDropFilters, enabled = true) {
       for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v)
       if (pageParam) params.set('cursor', pageParam)
       const qs = params.toString()
-      return api<Page<Drop>>('/api/v1/admin/drops' + (qs ? `?${qs}` : ''))
+      return api<Page<Drop> & { stateCounts?: Record<string, number> }>('/api/v1/admin/drops' + (qs ? `?${qs}` : ''))
     },
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor ?? undefined,
@@ -1063,7 +1063,7 @@ export function useBulkAdminDrops() {
     onSettled: refresh,
   })
   const remove = useMutation({
-    mutationFn: ({ slugs }: { slugs: string[] }) => inOrder(slugs, (s) => s, dropRequest.remove),
+    mutationFn: ({ drops }: { drops: Drop[] }) => inOrder(drops, (d) => d.slug, removeDrop),
     onSettled: refresh,
   })
   return { transfer, retention, remove }
