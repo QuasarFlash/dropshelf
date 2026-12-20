@@ -17,7 +17,7 @@ import DeleteSection from './DeleteSection'
  * settings): sections divided by hairlines, each heading carrying its current value at its right so
  * the controls need no helper line. Details (name, address and description) share one Save since
  * they are typed; Stays online and Who can view act at once (the API has one call per setting), so
- * there is no Save bar for the panel. Then Data, and Delete this drop last.
+ * there is no Save bar for the panel. Archive and Delete share the last section after Data.
  */
 export default function Settings({
   drop,
@@ -61,21 +61,24 @@ export default function Settings({
         {administer ? <SharingPanel drop={drop} me={me} /> : <ReaderAccess drop={drop} me={me} />}
       </section>
       <DataSection drop={drop} instance={instance} className={section} />
-      {administer && drop.archiveRevision && (
-        <section className={section}>
-          <div className="flex items-center gap-3 rounded-card p-3 text-label shadow-[inset_0_0_0_1px_var(--line)]">
-            <div className="min-w-0 flex-1">
-              <h3 className="font-semibold">Archive this drop</h3>
-              <p className="text-xs text-text-muted">Take it offline and keep its address reserved.</p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setArchiving(true)}>Archive</Button>
-          </div>
-          {archiving && <ArchiveDialog drop={drop} action="archive" onClose={() => setArchiving(false)} onDone={onDeleted} />}
-        </section>
-      )}
       {administer && (
-        <div data-section="delete" className={section}>
-          <DeleteSection key={drop.slug} drop={drop} onDeleted={onDeleted} asked={askDelete} />
+        <div className={section}>
+          <div role="group" aria-label="Drop actions" className="overflow-hidden rounded-card shadow-[0_0_0_1px_var(--line)]">
+            {drop.archiveRevision && (
+              <>
+                <div className="flex items-center gap-3 p-3 text-label">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-semibold">Archive this drop</h3>
+                    <p className="text-xs text-text-muted">Take it offline and keep its address reserved.</p>
+                  </div>
+                  <Button variant="secondary" size="sm" className="min-w-17" onClick={() => setArchiving(true)}>Archive</Button>
+                </div>
+                <div className="mx-3 h-px bg-line" />
+                {archiving && <ArchiveDialog drop={drop} action="archive" onClose={() => setArchiving(false)} onDone={onDeleted} />}
+              </>
+            )}
+            <DeleteSection key={drop.slug} drop={drop} onDeleted={onDeleted} asked={askDelete} />
+          </div>
         </div>
       )}
     </div>

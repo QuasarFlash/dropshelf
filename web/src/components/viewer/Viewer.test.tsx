@@ -417,10 +417,22 @@ test('Settings: Stays online saves on change, Who can view patches the visibilit
   await waitFor(() => expect(calls.some((c) => c.method === 'PATCH' && c.body?.retention === '7d')).toBe(true))
   await userEvent.click(within(d).getByRole('radio', { name: /Restricted/ }))
   await waitFor(() => expect(calls.some((c) => c.method === 'PATCH' && c.body?.visibility === 'restricted')).toBe(true))
-  // Address and Delete are the last sections of Settings: there is no footer and no second sheet.
+  // Delete is still available when the server does not supply an archive revision.
   expect(within(d).queryByRole('button', { name: 'Change address or delete…' })).not.toBeInTheDocument()
   expect(within(d).getByRole('textbox', { name: 'Address' })).toBeInTheDocument()
+  expect(within(d).queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
   expect(within(d).getByRole('heading', { name: 'Delete this drop' })).toBeInTheDocument()
+})
+
+test('Settings groups Archive above Delete and opens the delete confirmation in the same group', async () => {
+  server({ drops: [{ ...lunch, archiveRevision: 'reviewed' }, other] })
+  mount('/drops/lunch#settings')
+  const d = await dialog()
+  const actions = within(await within(d).findByRole('group', { name: 'Drop actions' }))
+  expect(actions.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Archive this drop', 'Delete this drop'])
+  await userEvent.click(actions.getByRole('button', { name: 'Delete…' }))
+  expect(actions.getByRole('textbox', { name: 'Type lunch to confirm' })).toHaveFocus()
+  expect(actions.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
 })
 
 // Address (design system 1.16.0): the name is checked as you type, Change address asks once, and the
