@@ -26,6 +26,12 @@ type CapacityError struct {
 func (e *CapacityError) Error() string { return fmt.Sprintf("%s: free %d bytes", e.Kind, e.Missing) }
 func (e *CapacityError) Unwrap() error { return e.Kind }
 
+func sameValue[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
+
+func lifetimeEnded(d *store.Drop, now time.Time) bool {
+	return (d.ExpiresAt != nil && !now.Before(*d.ExpiresAt)) || (d.ArchiveExpiresAt != nil && !now.Before(*d.ArchiveExpiresAt))
+}
+
 // ChangeArchive keeps the published version reference even while the host is offline.
 // expected identifies the drop and the state the member saw in the confirmation.
 func (s *Service) ChangeArchive(ctx context.Context, p auth.Principal, expected *store.Drop, archive bool) (*store.Drop, error) {
@@ -44,8 +50,8 @@ func (s *Service) ChangeArchive(ctx context.Context, p auth.Principal, expected 
 		}
 		now := s.Now()
 		if d.OwnerID != expected.OwnerID || d.Slug != expected.Slug || d.ArchiveGeneration != expected.ArchiveGeneration ||
-			(d.ArchivedAt != nil) == archive || (d.ExpiresAt != nil && !now.Before(*d.ExpiresAt)) ||
-			(d.ArchiveExpiresAt != nil && !now.Before(*d.ArchiveExpiresAt)) {
+			!sameValue(d.CurrentDeployID, expected.CurrentDeployID) || !sameValue(d.RetentionDays, expected.RetentionDays) ||
+			d.Visibility != expected.Visibility || (d.ArchivedAt != nil) == archive || lifetimeEnded(d, now) {
 			return ErrArchiveConflict
 		}
 		owner, err := tx.Users().Get(ctx, d.OwnerID)
@@ -75,17 +81,23 @@ func (s *Service) ChangeArchive(ctx context.Context, p auth.Principal, expected 
 					return &CapacityError{ErrArchiveQuota, bytes - room}
 				}
 			}
+		} else if !owner.IsAdmin {
+			if err := s.checkRestore(ctx, tx, d); err != nil {
+				return err
+			}
+		}
+		// A quota query can have waited across the deadline.
+		now = s.Now()
+		if lifetimeEnded(d, now) {
+			return ErrArchiveConflict
+		}
+		if archive {
 			at = &now
 			if s.ArchiveMaxAge > 0 {
 				end := now.Add(s.ArchiveMaxAge)
 				deadline = &end
 			}
 		} else {
-			if !owner.IsAdmin {
-				if err := s.checkRestore(ctx, tx, d); err != nil {
-					return err
-				}
-			}
 			expiry = retention.FromDays(d.RetentionDays).ExpiresAt(now)
 		}
 		if err := repo.SetArchive(ctx, d.ID, at, deadline, expiry, bytes, now); err != nil {

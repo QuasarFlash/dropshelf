@@ -446,8 +446,12 @@ func (r *drops) list(ctx context.Context, where string, args []any, opts store.L
 		return store.Page[store.Drop]{}, err
 	}
 	conds := []string{"deleted_at IS NULL"}
+	if opts.ActiveAt != nil {
+		args = append(args, ms(*opts.ActiveAt))
+		conds = append(conds, fmt.Sprintf("(COALESCE(expires_at,archive_expires_at) IS NULL OR COALESCE(expires_at,archive_expires_at) > $%d)", len(args)))
+	}
 	if where != "" {
-		conds = append(conds, fmt.Sprintf(where, len(args)))
+		conds = append(conds, fmt.Sprintf(where, 1))
 	}
 	if opts.Query != "" {
 		args = append(args, "%"+likeEscaper.Replace(strings.ToLower(opts.Query))+"%")

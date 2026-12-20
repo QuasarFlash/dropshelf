@@ -108,3 +108,42 @@ func TestArchiveLifecycleDraftAndPending(t *testing.T) {
 	_, err = e.svc.ChangeArchive(ctx, e.user, d, true)
 	require.ErrorIs(t, err, ErrPending)
 }
+
+func TestArchiveReviewStale(t *testing.T) {
+	e := newEnv(t, 4)
+	ctx := context.Background()
+	d, v := e.liveDrop(t, "delayed", site...)
+	e.on(t, d, v.ID, false, zfile{name: "index.html", body: "new version"})
+	_, err := e.svc.ChangeArchive(ctx, e.user, d, true)
+	require.ErrorIs(t, err, ErrArchiveConflict)
+	d, err = e.st.Drops().Get(ctx, d.ID)
+	require.NoError(t, err)
+	days := 12
+	until := e.now.Add(12 * 24 * time.Hour)
+	require.NoError(t, e.st.Drops().SetRetention(ctx, d.ID, &days, &until, e.now))
+	_, err = e.svc.ChangeArchive(ctx, e.user, d, true)
+	require.ErrorIs(t, err, ErrArchiveConflict)
+}
+
+func TestArchiveReviewDeadline(t *testing.T) {
+	e := newEnv(t, 4)
+	ctx := context.Background()
+	d, _ := e.liveDrop(t, "delayed", site...)
+	e.svc.ArchiveMaxAge = 24 * time.Hour
+	a, err := e.svc.ChangeArchive(ctx, e.user, d, true)
+	require.NoError(t, err)
+	n := 0
+	e.svc.Now = func() time.Time {
+		n++
+		if n == 1 {
+			return e.now
+		}
+		return *a.ArchiveExpiresAt
+	}
+	_, err = e.svc.ChangeArchive(ctx, e.user, a, false)
+	require.ErrorIs(t, err, ErrArchiveConflict)
+	page, err := e.st.Drops().ListAll(ctx, store.ListOptions{State: "all", WithStateCounts: true, ActiveAt: a.ArchiveExpiresAt})
+	require.NoError(t, err)
+	require.Empty(t, page.Items)
+	require.Zero(t, page.StateCounts["all"])
+}

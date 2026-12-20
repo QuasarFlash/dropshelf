@@ -196,7 +196,8 @@ type Deploy struct {
 
 // ListOptions paginate and filter list calls. Cursor is opaque; an empty cursor starts at the newest row.
 type ListOptions struct {
-	State           string // Empty lists only active drops.
+	ActiveAt        *time.Time // Exclude live and archive lifetimes that have ended, even before the next sweep.
+	State           string     // Empty lists only active drops.
 	WithStateCounts bool
 	Limit           int
 	Cursor          string
