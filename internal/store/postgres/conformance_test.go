@@ -2764,6 +2764,12 @@ func testSocial(t *testing.T, open Opener) {
 	require.NoError(t, err)
 	require.Empty(t, none)
 
+	// The newest bookmark belongs to an archived drop and takes no place on any page.
+	archived := newDrop(owner.ID, "archived")
+	archived.ExpiresAt, archived.ArchivedAt = nil, ptr(T.Add(3*time.Hour))
+	require.NoError(t, s.Drops().Create(ctx, archived))
+	require.NoError(t, s.Social().Bookmark(ctx, archived.ID, a.ID, T.Add(2*time.Hour)))
+
 	// Bookmarks are private: each member's list is their own, newest bookmark first.
 	marks, err := s.Social().ListBookmarked(ctx, a.ID, store.ListOptions{Limit: 10, VisibleTo: a.ID})
 	require.NoError(t, err)
@@ -3336,12 +3342,16 @@ func testDropListingTotal(t *testing.T, open Opener) {
 	gone := newDrop(u1.ID, "tot-gone")
 	require.NoError(t, s.Drops().Create(ctx, gone))
 	require.NoError(t, s.Drops().SoftDelete(ctx, gone.ID, store.ReasonDeleted, T))
+	archived := newDrop(u1.ID, "tot-archived")
+	archived.ExpiresAt, archived.ArchivedAt, archived.ArchiveExpiresAt = nil, &T, ptr(T.Add(time.Hour))
+	archived.ArchiveGeneration, archived.ArchivedBytes = 3, 27
+	require.NoError(t, s.Drops().Create(ctx, archived))
 
 	p1, err := s.Drops().ListAll(ctx, store.ListOptions{Limit: 2, VisibleTo: u1.ID, WithTotal: true})
 	require.NoError(t, err)
 	require.Len(t, p1.Items, 2)
 	require.NotNil(t, p1.Total)
-	require.Equal(t, 5, *p1.Total, "the restricted drop of someone else and the deleted one are not counted")
+	require.Equal(t, 5, *p1.Total, "only visible active drops count")
 
 	p2, err := s.Drops().ListAll(ctx, store.ListOptions{Limit: 2, VisibleTo: u1.ID, WithTotal: true, Cursor: p1.NextCursor})
 	require.NoError(t, err)
@@ -3353,11 +3363,43 @@ func testDropListingTotal(t *testing.T, open Opener) {
 	require.NotNil(t, q.Total)
 	require.Equal(t, 1, *q.Total, "the query narrows the count as it narrows the rows")
 
+	beyond := encodeCursor(T.Add(-time.Minute), hidden.ID)
+	last, err := s.Drops().ListAll(ctx, store.ListOptions{VisibleTo: u1.ID, WithTotal: true, Cursor: beyond})
+	require.NoError(t, err)
+	require.Empty(t, last.Items)
+	require.Empty(t, last.NextCursor)
+	require.NotNil(t, last.Total)
+	require.Equal(t, 5, *last.Total, "an empty later page still counts all visible matching drops")
+
+	empty, err := s.Drops().ListAll(ctx, store.ListOptions{VisibleTo: u1.ID, WithTotal: true, Query: "no-match"})
+	require.NoError(t, err)
+	require.Empty(t, empty.Items)
+	require.NotNil(t, empty.Total)
+	require.Zero(t, *empty.Total)
+
 	// ListByOwner's condition takes the first placeholder, so the count's arguments start after it.
 	own, err := s.Drops().ListByOwner(ctx, u1.ID, store.ListOptions{Limit: 2, WithTotal: true, Query: "tot"})
 	require.NoError(t, err)
 	require.NotNil(t, own.Total)
-	require.Equal(t, 5, *own.Total, "the owner's five, the deleted one left out")
+	require.Equal(t, 5, *own.Total, "the owner's five active drops")
+
+	opts := store.ListOptions{State: store.StateArchived, ActiveAt: &T, WithTotal: true, WithStateCounts: true}
+	saved, err := s.Drops().ListByOwner(ctx, u1.ID, opts)
+	require.NoError(t, err)
+	require.Len(t, saved.Items, 1)
+	require.Equal(t, archived.ArchiveGeneration, saved.Items[0].ArchiveGeneration)
+	require.Equal(t, archived.ArchivedBytes, saved.Items[0].ArchivedBytes)
+	require.Equal(t, archived.ArchiveExpiresAt, saved.Items[0].ArchiveExpiresAt)
+	require.Equal(t, ptr(1), saved.Total, "the total includes the state filter")
+	require.Equal(t, 5, saved.StateCounts[store.StateUnpublished], "state counts exclude the state filter")
+	require.Equal(t, 6, saved.StateCounts[store.StateAll])
+
+	opts.Cursor = beyond
+	end, err := s.Drops().ListByOwner(ctx, u1.ID, opts)
+	require.NoError(t, err)
+	require.Empty(t, end.Items)
+	require.Equal(t, saved.Total, end.Total)
+	require.Equal(t, saved.StateCounts, end.StateCounts)
 
 	plain, err := s.Drops().ListAll(ctx, store.ListOptions{Limit: 2})
 	require.NoError(t, err)

@@ -223,8 +223,8 @@ type ListOptions struct {
 	OwnerID        string
 	ExpiringBefore *time.Time // expires_at at or before this; a drop kept forever never matches
 	MinLiveBytes   int64      // the current deploy's total_bytes at or above this
-	// WithTotal asks the drop listings for Page.Total as well: one more query, a count of the rows
-	// the same filters match, cursor aside, so every page of one listing says the same number.
+	// WithTotal asks the drop listings for Page.Total, the number of rows that match the filters
+	// across all pages. The cursor affects only which rows are returned.
 	WithTotal bool
 }
 
