@@ -8,8 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,17 +52,68 @@ type Event struct {
 	Type       string
 	Collection string
 	ID         string
-	Doc        *store.Doc
-	changeJSON func() ([]byte, error)
+	// Doc is a replayed change's document. A live change keeps its document in live instead.
+	Doc  *store.Doc
+	live *liveDoc
 }
 
-// ChangeJSON is the document representation shared by streams receiving this change.
-// The returned bytes are read-only.
+// ChangeJSON is a change's document as the stream writes it. Streams that are sent the same live
+// change share the bytes, which are read-only.
 func (e *Event) ChangeJSON() ([]byte, error) {
-	if e.changeJSON != nil {
-		return e.changeJSON()
+	switch {
+	case e.live != nil:
+		return e.live.json()
+	case e.Doc != nil:
+		return json.Marshal(e.Doc.Repr())
 	}
-	return json.Marshal(e.Doc.Repr())
+	return nil, fmt.Errorf("bus: a %s event has no document", e.Type)
+}
+
+// liveDoc is a live change's document for the streams that are sent it. It holds the document
+// until a stream asks for its encoding, and from then on the encoding in the document's place, so
+// an event waiting in a queue keeps one of the two and never both. An encoding that outgrows its
+// document is not kept: <, > and & are each written as six bytes, so text made of them encodes to
+// six times its size. Each stream then encodes its own copy and the queues go on holding the
+// document alone. Either way a queue nobody reads holds its length times the largest document,
+// the product the configuration is validated against, and at most encodingRoom more for each event.
+type liveDoc struct {
+	// encoded is read without the lock, because every stream of a busy drop asks for it.
+	encoded atomic.Pointer[[]byte]
+	mu      sync.Mutex
+	doc     *store.Doc // nil once encoded holds its place
+	grows   bool       // the encoding outgrew the document and is made for each stream
+}
+
+// encodingRoom is how much longer than its document's data an encoding may be and still be kept:
+// room for the six keys the store adds, with an id of the greatest length.
+const encodingRoom = 512
+
+func (l *liveDoc) json() ([]byte, error) {
+	if b := l.encoded.Load(); b != nil {
+		return *b, nil
+	}
+	l.mu.Lock()
+	if l.grows {
+		doc := l.doc
+		l.mu.Unlock()
+		return json.Marshal(doc.Repr())
+	}
+	defer l.mu.Unlock()
+	if b := l.encoded.Load(); b != nil {
+		return *b, nil
+	}
+	// The first stream encodes while the others wait for it, so the work is done once.
+	b, err := json.Marshal(l.doc.Repr())
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > len(l.doc.Data)+encodingRoom {
+		l.grows = true
+		return b, nil
+	}
+	l.encoded.Store(&b)
+	l.doc = nil
+	return b, nil
 }
 
 // Attach is what a new subscriber is told: the seq its ready event carries, the events replayed
@@ -374,16 +427,28 @@ func (b *Bus) restart(drop string, seq int64, collection string) {
 	b.m.ReplayBytes(b.totalBytes)
 }
 
-// eventFor is the event a subscriber receives for an entry: a change that matches its filter, a
-// delete for one that does not, and every delete (design section 8.4).
+// passes reports whether a subscriber is sent an entry as it is: every delete, and a change that
+// matches its filter. A change that does not match reaches it as a delete (design section 8.4).
+func (e *entry) passes(s *Subscription) bool {
+	if e.Type != "change" || len(s.conds) == 0 {
+		return true
+	}
+	ok, err := docfilter.Match(e.Doc, s.conds)
+	return err == nil && ok
+}
+
+// deletion is the delete sent in a change's place. The caller holds the bus lock.
+func (e *entry) deletion() *Event {
+	if e.filtered == nil {
+		e.filtered = &Event{Seq: e.Seq, Type: "delete", Collection: e.Collection, ID: e.ID}
+	}
+	return e.filtered
+}
+
+// eventFor is the event a replaying subscriber receives for a buffered entry.
 func (e *entry) eventFor(s *Subscription) *Event {
-	if e.Type == "change" && len(s.conds) > 0 {
-		if ok, err := docfilter.Match(e.Doc, s.conds); err != nil || !ok {
-			if e.filtered == nil {
-				e.filtered = &Event{Seq: e.Seq, Type: "delete", Collection: e.Collection, ID: e.ID}
-			}
-			return e.filtered
-		}
+	if !e.passes(s) {
+		return e.deletion()
 	}
 	return &e.Event
 }
@@ -401,18 +466,26 @@ func (b *Bus) deliver(drop string, ev Event, size int64) {
 	b.totalBytes += e.size
 	b.enforceBudget(sb)
 	b.m.Event(e.Type)
-	// Only the live queues share the encoding. The replay buffer retains the document
-	// alone, so its byte budget and coverage stay the same.
-	live := entry{Event: ev}
-	if ev.Doc != nil && len(sb.subs) != 0 {
-		live.changeJSON = sync.OnceValues(ev.ChangeJSON)
-	}
+	// The queues share one event for a change, made for the first subscriber that is owed it. It
+	// carries the document as a liveDoc, which bounds what a queue nobody reads can hold. The
+	// replay buffer's entry keeps the document itself, inside its own byte budget.
+	var change *Event
 	for s := range sb.subs {
 		if s.coll != e.Collection {
 			continue
 		}
+		out := &e.Event
+		switch {
+		case !e.passes(s):
+			out = e.deletion()
+		case e.Doc != nil:
+			if change == nil {
+				change = &Event{Seq: e.Seq, Type: e.Type, Collection: e.Collection, ID: e.ID, live: &liveDoc{doc: e.Doc}}
+			}
+			out = change
+		}
 		select {
-		case s.ch <- live.eventFor(s):
+		case s.ch <- out:
 		default:
 			// A slow consumer holds memory for everyone else; it is told to re-list and dropped.
 			s.fail("reset")
@@ -447,6 +520,7 @@ func (b *Bus) enforceBudget(current *dropBuffer) {
 			return
 		}
 		oldest := current.entries[0]
+		current.entries[0] = nil // The backing array outlives this slot. Release the evicted document.
 		current.entries = current.entries[1:]
 		current.bytes -= oldest.size
 		b.totalBytes -= oldest.size
