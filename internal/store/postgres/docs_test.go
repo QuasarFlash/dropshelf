@@ -64,6 +64,35 @@ func TestDocWritesNotifyOnCommitOnTheSchemaChannel(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded, "nothing for the rolled-back write")
 }
 
+func TestCreateChecksQuotasBeforeReservedIDs(t *testing.T) {
+	s := openStore(t, open)
+	owner, member, drop := docDrop(t, s)
+	by := store.Actor{UserID: member.ID}
+	lim := docLimits
+	lim.MaxCollectionsPerDrop, lim.MaxDocsPerMember = 1, 1
+	create := func(collection, id string) error {
+		_, err := s.Docs().Create(t.Context(), &store.Doc{
+			DropID: drop.ID, Collection: collection, ID: id, Data: raw(`{}`), CreatedAt: T,
+		}, by, lim)
+		return err
+	}
+	require.NoError(t, create("one", member.ID), "a member may use their own id")
+	before, err := s.Docs().Usage(t.Context(), drop.ID)
+	require.NoError(t, err)
+
+	var quota *store.QuotaExceeded
+	require.ErrorAs(t, create("two", owner.ID), &quota)
+	require.Equal(t, "collections", quota.Quota)
+	require.ErrorAs(t, create("one", owner.ID), &quota)
+	require.Equal(t, "memberDocs", quota.Quota)
+	lim.MaxDocsPerMember = 0
+	require.ErrorIs(t, create("one", owner.ID), store.ErrReservedID)
+	after, err := s.Docs().Usage(t.Context(), drop.ID)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	require.NoError(t, create("one", "another"), "an unlimited member may add to the existing collection")
+}
+
 func TestDocUpdatesAccountForStoredJSONBytes(t *testing.T) {
 	for _, method := range []string{"patch", "put"} {
 		t.Run(method, func(t *testing.T) {
