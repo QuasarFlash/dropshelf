@@ -652,9 +652,21 @@ type TokenGrant struct {
 	ExpiresAt time.Time
 }
 
+// TokenIdentity is the token and owner information needed to authenticate one request.
+type TokenIdentity struct {
+	TokenID, UserID string
+	Email, Name     string
+	IsAdmin         bool
+	ExpiresAt       time.Time
+	GrantID         *string
+}
+
 type TokenRepo interface {
 	Create(ctx context.Context, t *Token) error // ErrConflict on a duplicate hash or id
 	GetByHash(ctx context.Context, hash string) (*Token, error)
+	// IdentityByHash returns ErrNotFound for a missing token or an absent or disabled owner.
+	// The caller checks expiry against its clock after the read.
+	IdentityByHash(ctx context.Context, hash string) (*TokenIdentity, error)
 	// ListByUser answers the member's dashboard tokens and, for each OAuth sign-in, its newest access
 	// token, so one sign-in is one entry however often its client has refreshed. Newest first, an
 	// OAuth entry dated by its sign-in.

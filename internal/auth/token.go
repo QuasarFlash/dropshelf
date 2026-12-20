@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -70,9 +69,7 @@ func (t *TokenAuth) Authenticate(r *http.Request) (*Principal, error) {
 	if !ok || !strings.HasPrefix(plain, TokenPrefix) {
 		return nil, ErrUnauthenticated
 	}
-	ctx := r.Context()
-	// GetByHash is deliberately not expiry-aware, so the expiry is checked here.
-	tok, err := t.Store.Tokens().GetByHash(ctx, HashToken(plain))
+	tok, err := t.Store.Tokens().IdentityByHash(r.Context(), HashToken(plain))
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			return nil, err
@@ -83,25 +80,12 @@ func (t *TokenAuth) Authenticate(r *http.Request) (*Principal, error) {
 	if !now.Before(tok.ExpiresAt) {
 		return nil, ErrUnauthenticated
 	}
-	u, err := t.Store.Users().Get(ctx, tok.UserID)
-	if err != nil {
-		// A missing row is a definitive refusal; anything else is the store failing to answer, and is
-		// reported as itself so an outage is not recorded as a rejected token. Either way the request
-		// is refused, because Require has one failure path.
-		if !errors.Is(err, store.ErrNotFound) {
-			return nil, fmt.Errorf("auth: read token user %s: %w", tok.UserID, err)
-		}
-		return nil, ErrUnauthenticated
-	}
-	if u.DisabledAt != nil {
-		return nil, ErrUnauthenticated
-	}
-	t.touch(r, tok.ID, now)
-	p := &Principal{UserID: u.ID, Email: u.Email, Name: u.Name, Admin: u.IsAdmin, Kind: KindToken}
+	t.touch(r, tok.TokenID, now)
+	p := &Principal{UserID: tok.UserID, Email: tok.Email, Name: tok.Name, Admin: tok.IsAdmin, Kind: KindToken}
 	if tok.GrantID != nil {
 		p.GrantID = *tok.GrantID
 	} else {
-		p.TokenID = tok.ID
+		p.TokenID = tok.TokenID
 	}
 	return p, nil
 }

@@ -44,6 +44,20 @@ func (r *tokens) GetByHash(ctx context.Context, hash string) (*store.Token, erro
 	return scanToken(r.q.QueryRowContext(ctx, `SELECT `+tokenCols+` FROM api_tokens WHERE token_hash = $1`, hash))
 }
 
+func (r *tokens) IdentityByHash(ctx context.Context, hash string) (*store.TokenIdentity, error) {
+	var identity store.TokenIdentity
+	err := r.q.QueryRowContext(ctx, `
+		SELECT t.id, t.user_id, t.expires_at, t.grant_id, u.email, u.name, u.is_admin
+		FROM api_tokens t JOIN users u ON u.id = t.user_id
+		WHERE t.token_hash = $1 AND u.disabled_at IS NULL`, hash).Scan(
+		&identity.TokenID, &identity.UserID, &identity.ExpiresAt, &identity.GrantID,
+		&identity.Email, &identity.Name, &identity.IsAdmin)
+	if err != nil {
+		return nil, notFoundIfNoRows(err)
+	}
+	return &identity, nil
+}
+
 // listTokens is the one listing query. An OAuth sign-in holds a token row per refresh, and only its
 // newest is listed, dated by the sign-in rather than by the refresh, so the entry neither multiplies
 // nor jumps to the top of the list every hour. Its last use is the latest of all its rows: a refresh
