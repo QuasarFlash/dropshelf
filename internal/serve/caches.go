@@ -145,20 +145,14 @@ func NewSlugCache(lookup func(ctx context.Context, slug string) (*store.Drop, er
 }
 
 func (c *SlugCache) Get(ctx context.Context, slug string) (*store.Drop, error) {
-	return c.resolve(ctx, slug, false, false)
+	return c.resolve(ctx, slug, false)
 }
 
-// The host can reuse a negative lookup, but a positive entry on another replica
-// may still point at the published version after archive. Check before any file,
-// preview, platform call or conditional response is admitted.
-func (c *SlugCache) resolve(ctx context.Context, slug string, fresh, recheckUnpublished bool) (*store.Drop, error) {
+// A fresh lookup can reuse a miss, but must check the current row before granting access.
+func (c *SlugCache) resolve(ctx context.Context, slug string, fresh bool) (*store.Drop, error) {
 	now := c.now()
-	if e, ok := c.entries.Get(slug); ok && now.Sub(e.at) < c.ttl {
-		// A regular visit to a drop with no published version already re-reads
-		// its state in nothingServing. Previews and platform calls bypass it.
-		if !fresh || e.err != nil || (recheckUnpublished && e.drop.ArchivedAt == nil && e.drop.DeletedAt == nil && e.drop.CurrentDeployID == nil) {
-			return e.drop, e.err
-		}
+	if e, ok := c.entries.Get(slug); ok && now.Sub(e.at) < c.ttl && (!fresh || e.err != nil) {
+		return e.drop, e.err
 	}
 	drop, err := c.lookup(ctx, slug)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {

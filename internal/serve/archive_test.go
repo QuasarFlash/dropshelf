@@ -13,18 +13,67 @@ import (
 	"github.com/dropshelf/dropshelf/internal/store"
 )
 
+func (f *fixture) setArchiveInStoreOnly(t *testing.T, at *time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error {
+		return tx.Drops().SetArchive(ctx, f.drop.ID, at, nil, nil, 0, f.now)
+	}))
+}
+
+func TestArchiveVisitorOnAnotherReplica(t *testing.T) {
+	f := newFixture(t, asUser{"U"}, 5<<20)
+	f.publish(t, "launch", map[string]string{"index.html": "page", "file.txt": "download"})
+	now := f.now
+	f.drops.now = func() time.Time { return now }
+	f.drops.ttl = 5 * time.Second
+	warm := f.get("GET", "launch", "/", nil)
+	require.Equal(t, 200, warm.Code)
+	conditional := map[string]string{"If-None-Match": warm.Header().Get("ETag")}
+
+	// Only the replica handling the change invalidates its own cache.
+	f.setArchiveInStoreOnly(t, &f.now)
+	now = now.Add(4 * time.Second)
+	require.Equal(t, 200, f.get("GET", "launch", "/file.txt", nil).Code)
+	require.Equal(t, 304, f.get("GET", "launch", "/", conditional).Code)
+	now = now.Add(time.Second)
+	require.Equal(t, 404, f.get("GET", "launch", "/", conditional).Code)
+	require.Equal(t, 404, f.get("GET", "launch", "/file.txt", nil).Code)
+
+	f.setArchiveInStoreOnly(t, nil)
+	now = now.Add(5 * time.Second)
+	require.Equal(t, 200, f.get("GET", "launch", "/", nil).Code)
+}
+
+func TestArchiveBypassesWarmSlugForProtectedRequests(t *testing.T) {
+	for _, kind := range []string{"preview", "platform", "scoped session"} {
+		t.Run(kind, func(t *testing.T) {
+			f := newFixture(t, asUser{"U"}, 5<<20).withPlatform(true)
+			f.publish(t, "launch", map[string]string{"index.html": "page"})
+			require.Equal(t, 200, f.get("GET", "launch", mePath, nil).Code)
+			require.Equal(t, 200, f.get("GET", "launch", "/", nil).Code)
+			f.setArchiveInStoreOnly(t, &f.now)
+			switch kind {
+			case "preview":
+				require.Equal(t, 404, f.onVersion("GET", "launch", f.live.Version, "/", nil).Code)
+			case "platform":
+				require.Equal(t, 404, f.get("GET", "launch", mePath, nil).Code)
+			case "scoped session":
+				f.h.visitor = asLink{"U", f.drop.ID}
+				require.Equal(t, 418, f.get("GET", "launch", "/", nil).Code)
+			}
+		})
+	}
+}
+
 func TestArchiveVisitor(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, asUser{"U"}, 5<<20)
 	f.publish(t, "launch", map[string]string{"index.html": "private content", "file.txt": "download content"})
 	warm := f.get("GET", "launch", "/", nil)
 	require.Equal(t, 200, warm.Code)
-	set := func(at *time.Time) {
-		require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error {
-			return tx.Drops().SetArchive(ctx, f.drop.ID, at, nil, nil, 0, f.now)
-		}))
-	}
-	set(&f.now)
+	f.setArchiveInStoreOnly(t, &f.now)
+	f.drops.Invalidate("launch")
 	page := f.get("GET", "launch", "/", map[string]string{"If-None-Match": warm.Header().Get("ETag")})
 	require.Equal(t, 404, page.Code)
 	require.Contains(t, page.Body.String(), "This drop is archived")
@@ -40,7 +89,8 @@ func TestArchiveVisitor(t *testing.T) {
 	preview := f.onVersion("GET", "launch", f.live.Version, "/", nil)
 	require.Equal(t, 404, preview.Code)
 	require.NotContains(t, preview.Body.String(), "archived")
-	set(nil)
+	f.setArchiveInStoreOnly(t, nil)
+	f.drops.Invalidate("launch")
 	require.Equal(t, 404, f.onVersion("GET", "launch", f.live.Version, "/", nil).Code)
 	require.Equal(t, 404, f.onVersion("GET", "launch", f.live.Version, "/_dropshelf/db/notes", nil).Code)
 	addr := "https://r" + strconv.FormatInt(10_000_000+int64(f.live.Version), 36) + "--launch.drop.example.com/"
@@ -61,7 +111,7 @@ func TestArchiveVisitorDenials(t *testing.T) {
 			require.NoError(t, f.st.Users().Create(ctx, &store.User{ID: "V", Email: "v@example.com", CreatedAt: f.now, LastLoginAt: f.now}))
 			f.publish(t, "secret", map[string]string{"index.html": "shh"})
 			require.NoError(t, f.st.Drops().SetVisibility(ctx, f.drop.ID, v, f.now))
-			require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error { return tx.Drops().SetArchive(ctx, f.drop.ID, &f.now, nil, nil, 0, f.now) }))
+			f.setArchiveInStoreOnly(t, &f.now)
 			rr := f.get("GET", "secret", "/", nil)
 			require.Equal(t, 404, rr.Code)
 			require.NotContains(t, rr.Body.String(), "archived")
@@ -98,10 +148,8 @@ func TestArchiveAdmittedWrite(t *testing.T) {
 }
 
 func (f *fixture) archiveCycle(t *testing.T) {
-	ctx := context.Background()
-	for _, at := range []*time.Time{&f.now, nil} {
-		require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error { return tx.Drops().SetArchive(ctx, f.drop.ID, at, nil, nil, 0, f.now) }))
-	}
+	f.setArchiveInStoreOnly(t, &f.now)
+	f.setArchiveInStoreOnly(t, nil)
 }
 
 func TestArchiveAdmittedStream(t *testing.T) {

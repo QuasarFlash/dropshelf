@@ -252,6 +252,45 @@ func TestStreamStartsWithReadyAndDeliversWrites(t *testing.T) {
 	require.Empty(t, hb.id)
 }
 
+func TestStreamsShareDropChecksForOneSecond(t *testing.T) {
+	f := newFixture(t, nil, 5<<20).withPlatform(true).withRealtime(t)
+	f.plat.Heartbeat = time.Minute
+	f.publish(t, "lunch", map[string]string{"index.html": ""})
+	var reads, elapsed atomic.Int64
+	cache := f.h.streamDrops
+	cache.now = func() time.Time { return f.now.Add(time.Duration(elapsed.Load())) }
+	cache.lookup = func(ctx context.Context, id string) (*store.Drop, error) {
+		reads.Add(1)
+		return f.rows.Drop(ctx, id)
+	}
+
+	// Use different collections to send the events one at a time.
+	open := func(collection string) *sseStream {
+		t.Helper()
+		path := "/_dropshelf/db/" + collection
+		s, stop := f.stream("lunch", path+"/_events", "ALICE", nil)
+		t.Cleanup(stop)
+		require.Equal(t, "ready", f.next(s, 2*time.Second).event)
+		require.Equal(t, 201, f.platform("POST", "lunch", path+"?id=a", "ALICE", `{}`, nil).Code)
+		require.Equal(t, "change", f.next(s, 2*time.Second).event)
+		return s
+	}
+	open("votes")
+	notes := open("notes")
+	require.Equal(t, int64(1), reads.Load())
+
+	f.archiveCycle(t)
+	elapsed.Store(int64(time.Second))
+	require.Equal(t, 201, f.platform("POST", "lunch", "/_dropshelf/db/notes?id=b", "ALICE", `{}`, nil).Code)
+	require.Equal(t, "reset", f.next(notes, 2*time.Second).event)
+	require.Equal(t, int64(2), reads.Load())
+
+	// A new stream after another quick restore must not inherit the older row.
+	f.archiveCycle(t)
+	open("reports")
+	require.Equal(t, int64(3), reads.Load())
+}
+
 func TestTwoReplicasDeliverEachOthersWrites(t *testing.T) {
 	f := newFixture(t, nil, 5<<20).withPlatform(true).withRealtime(t)
 	g := f.secondReplica(t) // a second Handler and bus over the same store
@@ -336,6 +375,8 @@ func TestFilteredStreamAndUnfilteredDeletes(t *testing.T) {
 
 func TestTheHeartbeatEndsAStreamWhoseRightHasLapsed(t *testing.T) {
 	f := newFixture(t, nil, 5<<20).withPlatform(true).withRealtime(t)
+	// The fixture's clock stands still between the three independent checks.
+	f.h.streamDrops.ttl = 0
 	f.publish(t, "lunch", map[string]string{"index.html": ""})
 
 	// Visibility, changed on "another replica": the fixture's cache is not invalidated.

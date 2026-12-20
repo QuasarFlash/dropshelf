@@ -81,9 +81,8 @@ type Config struct {
 }
 
 // DropReader is the store access a drop host needs beyond its slug cache: one drop's row, read by
-// id, and that drop's newest deploy. Both answers come from the store and neither is cached, because
-// the only branch that reads them is the branch where a cached row is what put the truth out of
-// reach. See dropAtOneMoment for the rule they are read under.
+// id, and that drop's newest deploy. The holding page needs uncached reads of both.
+// See dropAtOneMoment for the rule they are read under.
 //
 // Drop answers for a soft-deleted row rather than hiding it, since a drop deleted since this replica
 // cached its row is an answer and not an absence, and returns store.ErrNotFound only when the row is
@@ -158,6 +157,9 @@ type Handler struct {
 	log       *slog.Logger
 	// platform serves the routes under PlatformPrefix; nil serves none of them but the script's 404.
 	platform *Platform
+	// Stream checks share a separate one-second cache keyed by drop ID, so a rename
+	// or reuse of the address cannot move a stream to a different drop.
+	streamDrops *SlugCache
 	// asks makes the no-access page's ask for access; nil offers none (SetAsks). scheme is the drop
 	// hosts' own, which a post from a drop's page names in its Origin.
 	asks   Asks
@@ -173,6 +175,7 @@ func New(cfg Config, drops *SlugCache, manifests *ManifestCache, rows DropReader
 	h.scheme = "https"
 	if plat != nil {
 		h.scheme = plat.scheme
+		h.streamDrops = NewSlugCache(rows.Drop, time.Second, now)
 	} else if u, err := url.Parse(cfg.DashboardURL); err == nil && u.Scheme != "" {
 		h.scheme = u.Scheme
 	}
@@ -275,11 +278,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 
 	// Step 2: resolve the drop.
-	// The access request endpoint never serves content. It reads the row
-	// again before writing, including when the member clicked a stale button.
-	ask := r.URL.Path == AccessRequestPath && p.DropID == ""
-	ordinary := !platformPath && PreviewVersionFromContext(r.Context()) == 0 && p.DropID == ""
-	drop, err := h.drops.resolve(r.Context(), slug, !ask, ordinary)
+	// Ordinary files can lag an archive or restore on another replica by the slug TTL.
+	// Previews, scoped sessions and platform requests need the current generation.
+	// Asking for access reads the row again before writing.
+	fresh := p.DropID != "" || PreviewVersionFromContext(r.Context()) != 0 || (platformPath && r.URL.Path != AccessRequestPath)
+	drop, err := h.drops.resolve(r.Context(), slug, fresh)
 	// A browser link's session is good for one drop, named by id so a rename keeps it and a new drop
 	// under the old name does not inherit it (design 2026-11-29). On any other name, known or not, it is
 	// no credential at all: this sits before the visibility check and the unknown-name page, so the
@@ -997,7 +1000,11 @@ func (h *Handler) servePlatform(w http.ResponseWriter, r *http.Request, p *auth.
 		if v := h.visitor.StreamCheck(ctx, r, &pr.principal, now); v != StreamKeep {
 			return v
 		}
-		row, err := h.rows.Drop(ctx, drop.ID)
+		row, err := h.streamDrops.resolve(ctx, drop.ID, version > 0 || p.DropID != "")
+		// A stream opened just after restore can be newer than the shared row.
+		if row != nil && row.ArchiveGeneration < drop.ArchiveGeneration {
+			row, err = h.streamDrops.resolve(ctx, drop.ID, true)
+		}
 		if err == nil && row == nil {
 			return StreamUnavailable
 		}
