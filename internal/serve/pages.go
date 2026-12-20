@@ -19,6 +19,7 @@ var pages = template.Must(template.ParseFS(templateFS, "templates/*.html"))
 // ask the owner without saying who that is, since who owns a drop is a fact about it that a visitor
 // without access has not been given.
 type NotFoundData struct {
+	DraftOnly    bool
 	Slug         string
 	Reason       string // unknown, restricted, expired, deleted, failed, unpublished, path
 	When         string
@@ -61,7 +62,7 @@ func (NotFoundData) AskPath() string { return AccessRequestPath }
 // Go with a test of its own instead of a condition that has to be read out of the markup.
 func (d NotFoundData) NameIsFree() bool {
 	switch d.Reason {
-	case "path", "unpublished", "restricted":
+	case "path", "unpublished", "restricted", "archived":
 		return false
 	default:
 		return true
@@ -70,7 +71,11 @@ func (d NotFoundData) NameIsFree() bool {
 
 func RenderNotFound(w http.ResponseWriter, status int, d NotFoundData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "private, no-cache")
+	if d.Reason == "archived" {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = pages.ExecuteTemplate(w, "notfound.html", d)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if eq .Reason "path"}}Not found{{else if eq .Reason "restricted"}}Access restricted{{else}}No drop here{{end}}</title>
+<title>{{if eq .Reason "path"}}Not found{{else if eq .Reason "restricted"}}Access restricted{{else if eq .Reason "archived"}}This drop is archived{{else}}No drop here{{end}}</title>
 <style>
 {{template "fontfaces"}}
   /* A page the server answers on a drop's own address, in the v2 design system's look (design/
@@ -65,6 +65,10 @@
   {{else if .CanAsk}}
   <form class="ask" method="post" action="{{.AskPath}}"><button class="btn" type="submit">Ask for access</button></form>
   {{end}}
+{{else if eq .Reason "archived"}}
+  <div class="card">{{.Picture}}<div class="addr-row"><span class="addr"><b>{{.Slug}}</b>{{.HostRest}}</span></div></div>
+  <h1>This drop is archived</h1>
+  <p>{{if .DraftOnly}}This address is reserved.{{else}}This link will work again if the drop is restored.{{end}}</p>
 {{else if eq .Reason "expired"}}
   <h1>This drop expired</h1>
   {{/* Not "has been removed": expiry ends the serving, and the objects go on the reaper's next

@@ -71,7 +71,7 @@ func (l *Login) openLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, linkSpent, http.StatusServiceUnavailable)
 		return
 	}
-	if err != nil || drop.DeletedAt != nil {
+	if err != nil || drop.DeletedAt != nil || drop.ArchivedAt != nil || drop.ArchiveGeneration != link.ArchiveGeneration {
 		l.linkGone(w)
 		return
 	}
@@ -84,7 +84,7 @@ func (l *Login) openLink(w http.ResponseWriter, r *http.Request) {
 	}
 	// Dated as a sign-in is, so a session opened in a sign-out's own second is not taken for one the
 	// sign-out ended.
-	claims := LinkClaims{UserID: u.ID, DropID: drop.ID, IssuedAt: issueSecond(now, u), ExpiresAt: now.Add(l.LinkSessionTTL).Unix()}
+	claims := LinkClaims{UserID: u.ID, DropID: drop.ID, ArchiveGeneration: drop.ArchiveGeneration, IssuedAt: issueSecond(now, u), ExpiresAt: now.Add(l.LinkSessionTTL).Unix()}
 	sealed, err := l.Codec.Seal(CookieLink, claims)
 	if err != nil {
 		l.Log.Error("browser link: seal cookie", "error", err)

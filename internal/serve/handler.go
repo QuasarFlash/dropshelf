@@ -281,12 +281,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	now := h.now()
 
 	// Step 2: resolve the drop.
-	drop, err := h.drops.Get(r.Context(), slug)
+	// The access request endpoint never serves content. It reads the row
+	// again before writing, including when the member clicked a stale button.
+	ask := r.URL.Path == AccessRequestPath && p.DropID == ""
+	ordinary := !platformPath && PreviewVersionFromContext(r.Context()) == 0 && p.DropID == ""
+	drop, err := h.drops.resolve(r.Context(), slug, !ask, ordinary)
 	// A browser link's session is good for one drop, named by id so a rename keeps it and a new drop
 	// under the old name does not inherit it (design 2026-11-29). On any other name, known or not, it is
 	// no credential at all: this sits before the visibility check and the unknown-name page, so the
 	// session learns nothing about which names exist.
-	if p.DropID != "" && (errors.Is(err, store.ErrNotFound) || (err == nil && drop.ID != p.DropID)) {
+	if p.DropID != "" && (errors.Is(err, store.ErrNotFound) || (err == nil && (drop.ID != p.DropID || drop.ArchivedAt != nil || drop.ArchiveGeneration != p.ArchiveGeneration))) {
 		h.signInRequired(w, r, platformPath)
 		return
 	}
@@ -321,7 +325,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.unavailableFor(w, r, platformPath)
 		return
 	}
-	if r.URL.Path == AccessRequestPath && h.answerAsk(w, r, p, drop, visible, now) {
+	if drop.ArchivedAt == nil && r.URL.Path == AccessRequestPath && h.answerAsk(w, r, p, drop, visible, now) {
 		return
 	}
 	if !visible {
@@ -334,11 +338,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, PlatformPrefix) {
+		if drop.ArchivedAt != nil {
+			WriteProblem(w, r, http.StatusNotFound, "Not found", "")
+			return
+		}
 		h.servePlatform(w, r, p, slug, drop, now)
 		return
 	}
 
-	if h.answerFromRow(w, slug, drop, now) {
+	if drop.ArchivedAt != nil && PreviewVersionFromContext(r.Context()) != 0 {
+		h.notFoundPage(w, NotFoundData{Slug: slug, Reason: "unknown"})
+		return
+	}
+	if h.answerFromRow(w, r, slug, drop, now) {
 		return
 	}
 
@@ -546,7 +558,7 @@ func expired(drop *store.Drop, now time.Time) bool {
 // A live row with nothing serving is the only row that needs a second observation, and it is what
 // sends a request into nothingServing.
 func rowSettles(drop *store.Drop, now time.Time) bool {
-	return drop.DeletedAt != nil || expired(drop, now) || drop.CurrentDeployID != nil
+	return drop.ArchivedAt != nil || drop.DeletedAt != nil || expired(drop, now) || drop.CurrentDeployID != nil
 }
 
 // answerFromRow writes the answer a drop row gives on its own and reports whether it gave one. A
@@ -556,11 +568,14 @@ func rowSettles(drop *store.Drop, now time.Time) bool {
 // Both rows a request can be decided by go through it: the one the slug cache answered with, and the
 // one nothingServing re-read from the store. A row is judged by its own state that way, never by
 // another row's, which is the same rule the pairing below is built on.
-func (h *Handler) answerFromRow(w http.ResponseWriter, slug string, drop *store.Drop, now time.Time) bool {
+func (h *Handler) answerFromRow(w http.ResponseWriter, r *http.Request, slug string, drop *store.Drop, now time.Time) bool {
 	switch {
 	case drop.DeletedAt != nil:
 		h.notFoundPage(w, NotFoundData{Slug: slug, Reason: reasonOf(drop.DeletedReason),
 			When: drop.DeletedAt.Format(time.RFC1123), DashboardURL: h.cfg.DashboardURL})
+		return true
+	case drop.ArchivedAt != nil:
+		h.notFoundPage(w, NotFoundData{Slug: slug, Reason: "archived", DraftOnly: drop.CurrentDeployID == nil, Picture: picture.SVG(slug), HostRest: hostRest(slug, r.Host)})
 		return true
 	case expired(drop, now):
 		h.notFoundPage(w, NotFoundData{Slug: slug, Reason: "expired",
@@ -689,6 +704,10 @@ func (h *Handler) nothingServing(w http.ResponseWriter, r *http.Request, slug, d
 	// The row this function read is the one every answer below is about, so it is the one the visitor
 	// is judged against. It runs before rowSettles, so the deletion and expiry pages are covered too,
 	// and before the deploy is read for the holding pages: each of those says the name is taken.
+	if p.DropID != "" && (m.row.ArchivedAt != nil || p.ArchiveGeneration != m.row.ArchiveGeneration) {
+		h.signInRequired(w, r, false)
+		return nil
+	}
 	visible, err := h.access.CanView(r.Context(), userID, m.row)
 	if err != nil {
 		h.log.Error("drop access could not be decided", "slug", slug, "user", userID, "error", err)
@@ -712,7 +731,7 @@ func (h *Handler) nothingServing(w http.ResponseWriter, r *http.Request, slug, d
 		// the row that is current rather than repeating this pair of reads, and the answer is this
 		// row's own.
 		h.drops.Invalidate(slug)
-		if h.answerFromRow(w, slug, m.row, now) {
+		if h.answerFromRow(w, r, slug, m.row, now) {
 			return nil
 		}
 		return m.row
@@ -987,7 +1006,7 @@ func (h *Handler) servePlatform(w http.ResponseWriter, r *http.Request, p *auth.
 		if err != nil {
 			return StreamUnavailable
 		}
-		if row.DeletedAt != nil || expired(row, now) {
+		if row.DeletedAt != nil || row.ArchivedAt != nil || row.ArchiveGeneration != drop.ArchiveGeneration || expired(row, now) {
 			return StreamRefuse
 		}
 		ok, err := h.access.CanView(ctx, userID, row)

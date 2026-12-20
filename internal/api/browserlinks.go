@@ -84,7 +84,7 @@ func (h *handlers) createBrowserLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principal(r)
-	l := &store.BrowserLink{ID: ulid.Make().String(), UserID: p.UserID, DropID: drop.ID, Path: path}
+	l := &store.BrowserLink{ID: ulid.Make().String(), UserID: p.UserID, DropID: drop.ID, ArchiveGeneration: drop.ArchiveGeneration, Path: path}
 	if body.Version != 0 {
 		editor, err := access.CanEdit(r.Context(), h.Store.Grants(), p, drop)
 		if err != nil {

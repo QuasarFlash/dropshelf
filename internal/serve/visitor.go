@@ -109,7 +109,7 @@ func (v *CookieVisitor) linkCookie(w http.ResponseWriter, r *http.Request) (*aut
 		v.Codec.Clear(w, auth.CookieLink)
 		return nil, auth.ErrUnauthenticated
 	}
-	return &auth.Principal{UserID: c.UserID, Kind: auth.KindSession, DropID: c.DropID}, nil
+	return &auth.Principal{UserID: c.UserID, Kind: auth.KindSession, DropID: c.DropID, ArchiveGeneration: c.ArchiveGeneration}, nil
 }
 
 // isNavigation follows the rule in spec 9.2: fetch metadata when the browser sends it, else an Accept
@@ -194,7 +194,7 @@ func (v *CookieVisitor) streamVisitor(ctx context.Context, r *http.Request, now 
 // renewed, since a link's session has nothing to renew to.
 func (v *CookieVisitor) streamLink(ctx context.Context, r *http.Request, opened *auth.Principal, now time.Time) StreamVerdict {
 	var c auth.LinkClaims
-	if !v.Links || v.Codec.Read(r, auth.CookieLink, &c) != nil || c.DropID != opened.DropID || c.UserID != opened.UserID || now.Unix() >= c.ExpiresAt {
+	if !v.Links || v.Codec.Read(r, auth.CookieLink, &c) != nil || c.DropID != opened.DropID || c.ArchiveGeneration != opened.ArchiveGeneration || c.UserID != opened.UserID || now.Unix() >= c.ExpiresAt {
 		return StreamRefuse
 	}
 	st, err := v.Users.UserState(ctx, c.UserID)

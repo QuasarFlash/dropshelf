@@ -1,0 +1,66 @@
+package serve
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/dropshelf/dropshelf/internal/store"
+)
+
+func TestArchiveVisitor(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, asUser{"U"}, 5<<20)
+	f.publish(t, "launch", map[string]string{"index.html": "private content", "file.txt": "download content"})
+	warm := f.get("GET", "launch", "/", nil)
+	require.Equal(t, 200, warm.Code)
+	set := func(at *time.Time) {
+		require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error {
+			return tx.Drops().SetArchive(ctx, f.drop.ID, at, nil, nil, 0, f.now)
+		}))
+	}
+	set(&f.now)
+	page := f.get("GET", "launch", "/", map[string]string{"If-None-Match": warm.Header().Get("ETag")})
+	require.Equal(t, 404, page.Code)
+	require.Contains(t, page.Body.String(), "This drop is archived")
+	require.Contains(t, page.Header().Get("Cache-Control"), "no-store")
+	require.NotContains(t, page.Body.String(), "Publish something here")
+	require.NotContains(t, page.Body.String(), "private content")
+	require.NotContains(t, page.Body.String(), "Ada Owner")
+	for _, path := range []string{"/file.txt", "/_dropshelf/db/notes", "/_dropshelf/assets", "/_dropshelf/connect"} {
+		rr := f.get("GET", "launch", path, nil)
+		require.Equal(t, 404, rr.Code, path)
+		require.NotContains(t, rr.Body.String(), "download content")
+	}
+	preview := f.onVersion("GET", "launch", f.live.Version, "/", nil)
+	require.Equal(t, 404, preview.Code)
+	require.NotContains(t, preview.Body.String(), "archived")
+	set(nil)
+	require.Equal(t, 200, f.get("GET", "launch", "/", nil).Code)
+	f.h.visitor = asLink{"U", f.drop.ID}
+	require.Equal(t, 418, f.get("GET", "launch", "/", nil).Code)
+}
+
+func TestArchiveVisitorDenials(t *testing.T) {
+	for _, v := range []string{store.VisibilityRestricted, store.VisibilityPrivate} {
+		t.Run(v, func(t *testing.T) {
+			ctx := context.Background()
+			f := newFixture(t, asUser{"V"}, 5<<20)
+			require.NoError(t, f.st.Users().Create(ctx, &store.User{ID: "V", Email: "v@example.com", CreatedAt: f.now, LastLoginAt: f.now}))
+			f.publish(t, "secret", map[string]string{"index.html": "shh"})
+			require.NoError(t, f.st.Drops().SetVisibility(ctx, f.drop.ID, v, f.now))
+			require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error { return tx.Drops().SetArchive(ctx, f.drop.ID, &f.now, nil, nil, 0, f.now) }))
+			rr := f.get("GET", "secret", "/", nil)
+			require.Equal(t, 404, rr.Code)
+			require.NotContains(t, rr.Body.String(), "archived")
+			require.NotContains(t, rr.Body.String(), "Ask for access")
+			if v == store.VisibilityRestricted {
+				require.Contains(t, rr.Body.String(), "not shared with you")
+			} else {
+				require.Contains(t, rr.Body.String(), "No drop at this address")
+			}
+		})
+	}
+}

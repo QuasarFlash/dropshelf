@@ -10,15 +10,15 @@ import (
 
 type browserLinks struct{ q querier }
 
-const browserLinkCols = "id, user_id, code_hash, drop_id, version, path, token_id, grant_id, expires_at, used_at, created_at"
+const browserLinkCols = "id, user_id, code_hash, drop_id, version, path, token_id, grant_id, expires_at, used_at, created_at, archive_generation"
 
 func (r *browserLinks) Create(ctx context.Context, l *store.BrowserLink) error {
 	var version sql.NullInt64
 	if l.Version != nil {
 		version = sql.NullInt64{Int64: int64(*l.Version), Valid: true}
 	}
-	_, err := r.q.ExecContext(ctx, `INSERT INTO browser_links (`+browserLinkCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		l.ID, l.UserID, l.CodeHash, l.DropID, version, l.Path, nullStrPtr(l.TokenID), nullStrPtr(l.GrantID), ms(l.ExpiresAt), msPtr(l.UsedAt), ms(l.CreatedAt))
+	_, err := r.q.ExecContext(ctx, `INSERT INTO browser_links (`+browserLinkCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+		l.ID, l.UserID, l.CodeHash, l.DropID, version, l.Path, nullStrPtr(l.TokenID), nullStrPtr(l.GrantID), ms(l.ExpiresAt), msPtr(l.UsedAt), ms(l.CreatedAt), l.ArchiveGeneration)
 	if isUnique(err) {
 		return store.ErrConflict
 	}
@@ -37,7 +37,7 @@ WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $2
   AND (token_id IS NULL OR EXISTS (SELECT 1 FROM api_tokens t WHERE t.id = token_id AND t.expires_at > $2))
   AND (grant_id IS NULL OR EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = grant_id AND g.idle_expires_at > $2 AND g.expires_at > $2))
 RETURNING `+browserLinkCols, hash, ms(now)).
-		Scan(&l.ID, &l.UserID, &l.CodeHash, &l.DropID, &version, &l.Path, &tokenID, &grantID, &l.ExpiresAt, &used, &l.CreatedAt)
+		Scan(&l.ID, &l.UserID, &l.CodeHash, &l.DropID, &version, &l.Path, &tokenID, &grantID, &l.ExpiresAt, &used, &l.CreatedAt, &l.ArchiveGeneration)
 	if err != nil {
 		return nil, notFoundIfNoRows(err)
 	}

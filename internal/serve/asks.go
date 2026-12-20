@@ -46,7 +46,7 @@ func (a *StoreAsks) Ask(ctx context.Context, drop *store.Drop, userID string) er
 	if err != nil {
 		return err
 	}
-	if fresh.Visibility != store.VisibilityRestricted || fresh.DeletedAt != nil || (fresh.ExpiresAt != nil && !fresh.ExpiresAt.After(now)) {
+	if fresh.Visibility != store.VisibilityRestricted || fresh.DeletedAt != nil || fresh.ArchivedAt != nil || (fresh.ExpiresAt != nil && !fresh.ExpiresAt.After(now)) {
 		return nil
 	}
 	_, err = access.Ask(ctx, a.st.Notifications(), fresh, userID, now)
@@ -61,7 +61,7 @@ func (h *Handler) SetAsks(a Asks) { h.asks = a }
 // browser link's session), on a restricted drop that is still live. A private drop is answered as
 // unknown before this is asked, and an owner or an admin never reaches the no-access page.
 func (h *Handler) mayAsk(p *auth.Principal, drop *store.Drop, now time.Time) bool {
-	return h.asks != nil && isPerson(p) && drop.Visibility == store.VisibilityRestricted && drop.DeletedAt == nil &&
+	return h.asks != nil && isPerson(p) && drop.Visibility == store.VisibilityRestricted && drop.DeletedAt == nil && drop.ArchivedAt == nil &&
 		(drop.ExpiresAt == nil || drop.ExpiresAt.After(now))
 }
 

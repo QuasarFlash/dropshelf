@@ -57,7 +57,8 @@ type Principal struct {
 	TokenID string
 	// DropID is the one drop a browser link's session is good for (design 2026-11-29), and empty for
 	// every other principal.
-	DropID string
+	DropID            string
+	ArchiveGeneration int64 // The scoped session belongs to this generation of the drop.
 }
 
 type ctxKey struct{}

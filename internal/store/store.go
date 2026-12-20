@@ -762,12 +762,13 @@ type UploadTicket struct {
 // BrowserLink is a short-lived, single-use code that signs one browser in to one drop (design
 // 2026-11-29). Only the code's hash is kept.
 type BrowserLink struct {
-	ID       string
-	UserID   string
-	CodeHash string
-	DropID   string
-	Version  *int   // the version whose preview the link opens; nil is the drop's own address
-	Path     string // a path on the drop's address, "/" when none was asked for
+	ArchiveGeneration int64
+	ID                string
+	UserID            string
+	CodeHash          string
+	DropID            string
+	Version           *int   // the version whose preview the link opens; nil is the drop's own address
+	Path              string // a path on the drop's address, "/" when none was asked for
 	// TokenID is the personal token that asked for the link and GrantID the OAuth sign-in, at most
 	// one of them set. Revoking either deletes the link while it is unopened.
 	TokenID   *string

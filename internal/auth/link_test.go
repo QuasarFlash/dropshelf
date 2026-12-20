@@ -339,3 +339,15 @@ func TestAnOutageAfterTheSpendSaysToAskForANewLink(t *testing.T) {
 	require.NotContains(t, rr.Body.String(), "Try again")
 	requireLinkHeaders(t, rr)
 }
+
+func TestArchiveVisitorUnusedLink(t *testing.T) {
+	f := newLinkFixture(t)
+	code := f.mint(t, nil)
+	ctx := context.Background()
+	for _, at := range []*time.Time{&f.now, nil} {
+		require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error { return tx.Drops().SetArchive(ctx, f.drop.ID, at, nil, nil, 0, f.now) }))
+	}
+	rr := f.open(t, code)
+	require.Nil(t, cookieNamed(rr, "__Secure-dropshelf_link"))
+	require.Contains(t, rr.Body.String(), linkSentence)
+}

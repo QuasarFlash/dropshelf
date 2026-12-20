@@ -65,10 +65,11 @@ type SessionClaims struct {
 // LinkClaims is the payload of the link cookie: the member, the one drop the session is good for, and
 // when it was issued and ends.
 type LinkClaims struct {
-	UserID    string `json:"u"`
-	DropID    string `json:"d"`
-	IssuedAt  int64  `json:"iat"`
-	ExpiresAt int64  `json:"exp"`
+	ArchiveGeneration int64  `json:"ag,omitempty"`
+	UserID            string `json:"u"`
+	DropID            string `json:"d"`
+	IssuedAt          int64  `json:"iat"`
+	ExpiresAt         int64  `json:"exp"`
 }
 
 // NeedsRenewal reports whether the cookie is past half its TTL, the point at which spec 9.3 says a
