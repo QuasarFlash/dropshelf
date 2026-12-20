@@ -71,7 +71,7 @@ const quiet = 'grid size-7 shrink-0 place-items-center rounded-md text-text-mute
  *
  * Each row is the number and its state in words, then the compact time, who and how big; where
  * it came from is not shown. The row's first line ends with its actions, in this order: the note (an exclamation mark),
- * the line an agent or the CLI wrote on what the version changes; Preview (a page with a magnifier);
+ * the line written at upload about what the version changes; Preview (a page with a magnifier);
  * and Publish. The note shows on hover or focus on every row, and stays while it is open; Preview
  * and Publish show always on a draft and on hover or focus on a previous version. All of them
  * always show on touch. A manager can preview any version that still has its files and publish one;
@@ -101,7 +101,7 @@ export default function VersionList({
   canManage: boolean
   /** onPreview shows the version in the viewer's own stage instead of a new tab. */
   onPreview?: (v: Version) => void
-  /** onNewVersion opens the folder picker for a new version of this drop. */
+  /** onNewVersion opens the dialog for the draft's files and note. */
   onNewVersion?: () => void
   /** outcome is this session's upload outcome card, shown above the timeline. */
   outcome?: ReactNode
@@ -294,17 +294,26 @@ function NoteButton({ v, who }: { v: Version; who: string }) {
   const box = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const timer = useRef<number | undefined>(undefined)
-  const [spot, setSpot] = useState<{ top: number; right: number; host: HTMLElement } | null>(null)
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  const popover = useRef<HTMLSpanElement>(null)
   const open = pinned || hover
-  // Placed under the icon, and kept there while the panel scrolls or the window changes size.
   useLayoutEffect(() => {
     if (!open) return
+    // Keep the portal inside the viewer for screen readers. Measure it once mounted so a
+    // long note on a narrow screen can open above the button and stay within the viewport.
+    if (!host) {
+      setHost(button.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body)
+      return
+    }
     const place = () => {
       const b = button.current
-      if (!b) return
+      const el = popover.current
+      if (!b || !el) return
       const r = b.getBoundingClientRect()
-      // Inside the viewer's dialog, so it stays part of what a screen reader may read there.
-      setSpot({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right), host: b.closest<HTMLElement>('[role="dialog"]') ?? document.body })
+      const below = r.bottom + 4
+      const top = below + el.offsetHeight + 8 <= window.innerHeight ? below : r.top - el.offsetHeight - 4
+      el.style.top = `${Math.max(8, top)}px`
+      el.style.right = `${Math.max(8, Math.min(window.innerWidth - r.right, window.innerWidth - el.offsetWidth - 8))}px`
     }
     place()
     window.addEventListener('scroll', place, true)
@@ -313,7 +322,7 @@ function NoteButton({ v, who }: { v: Version; who: string }) {
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [open])
+  }, [open, host, v.note, who])
   useEffect(() => {
     if (!pinned) return
     const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setPinned(false)
@@ -359,20 +368,20 @@ function NoteButton({ v, who }: { v: Version; who: string }) {
         <CircleAlert aria-hidden="true" />
       </button>
       {open &&
-        spot &&
+        host &&
         createPortal(
           <span
             id={`${id}-note`}
             role="note"
-            style={{ top: spot.top, right: spot.right }}
-            className="pointer-events-none fixed z-50 block w-64 max-w-[calc(100vw-16px)] rounded-card bg-raised p-3 text-left text-label leading-[18px] text-text shadow-e3"
+            ref={popover}
+            className="pointer-events-none fixed z-50 block w-64 max-w-[calc(100vw-16px)] rounded-card bg-raised p-3 text-left text-label leading-[18px] wrap-anywhere text-text shadow-e3"
           >
             <span className="mb-1 block text-xs font-medium text-text-muted">
               {dotted([who, agoCompact(new Date(v.createdAt))])}
             </span>
             {v.note}
           </span>,
-          spot.host,
+          host,
         )}
     </span>
   )

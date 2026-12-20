@@ -171,7 +171,7 @@ test('a folder picked through the input goes to the dialog, and Publish starts t
 })
 
 // A folder dropped on a card whose index sits one level down is still a new version of that drop:
-// the check and its one button, then the version starts, never the new-drop dialog with its name.
+// fixing the root leaves room for a note before the draft starts.
 test('a version whose folder needs Use dist stays a version after the fix', async () => {
   stubFetch()
   const start = flow({ name: 'idle' })
@@ -183,8 +183,13 @@ test('a version whose folder needs Use dist stays a version after the fix', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Offer' }))
   const dialog = await screen.findByRole('dialog', { name: 'New version of lunch' })
   expect(within(dialog).queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+  const submit = within(dialog).getByRole('button', { name: 'Upload draft' })
+  expect(submit).toBeDisabled()
+  await userEvent.type(within(dialog).getByRole('textbox', { name: /Version note/ }), 'Fix navigation')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Use dist' }))
-  await vi.waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ slug: 'lunch', redeploySlug: 'lunch', publish: false })))
+  expect(start).not.toHaveBeenCalled()
+  await userEvent.click(submit)
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ slug: 'lunch', redeploySlug: 'lunch', publish: false, note: 'Fix navigation' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
@@ -211,6 +216,50 @@ test('the next new drop is not prefilled with the last name asked for', async ()
   await userEvent.click(screen.getByRole('button', { name: 'Offer' }))
   const second = await screen.findByRole('dialog', { name: 'New drop' })
   expect(within(second).getByRole('textbox', { name: 'Address' })).toHaveValue('blog')
+})
+
+test('New version keeps the note through a zip change and retries with the same base and note', async () => {
+  stubFetch()
+  const start = flow({ name: 'idle' })
+  function Version() {
+    const d = useDeploy()
+    return (
+      <>
+        <button onClick={() => d.newVersion('lunch', 'D4')}>New version</button>
+        <button onClick={d.tryAgain}>Retry</button>
+      </>
+    )
+  }
+  const tree = () => <DeployProvider instance={instance} me={me}><Version /></DeployProvider>
+  const { rerender } = renderApp(tree())
+  const open = screen.getByRole('button', { name: 'New version' })
+  await userEvent.click(open)
+  const dialog = screen.getByRole('dialog', { name: 'New version of lunch' })
+  const field = within(dialog).getByRole('textbox', { name: /Version note/ })
+  const submit = within(dialog).getByRole('button', { name: 'Upload draft' })
+  await userEvent.type(field, 'Added menu')
+  expect(submit).toBeDisabled()
+  const zip = screen.getByTestId('zip-input')
+  const pick = (name: string) => fireEvent.change(zip, { target: { files: [new File(['zip'], name, { type: 'application/zip' })] } })
+  pick('menu.zip')
+  await within(dialog).findByText('menu')
+  pick('update.zip')
+  await within(dialog).findByText('update')
+  expect(field).toHaveValue('Added menu')
+  expect(start).not.toHaveBeenCalled()
+  fireEvent.change(field, { target: { value: 'x'.repeat(201) } })
+  expect(submit).toBeDisabled()
+  fireEvent.change(field, { target: { value: '  Added menu  ' } })
+  await userEvent.click(submit)
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ redeploySlug: 'lunch', publish: false, base: 'D4', note: 'Added menu' }))
+  const retry = flow({ name: 'failed', message: 'Upload failed', drop: drop('lunch') })
+  rerender(tree())
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(retry.mock.calls).toEqual(start.mock.calls)
+  await userEvent.click(open)
+  expect(screen.getByRole('textbox', { name: /Version note/ })).toHaveValue('')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(retry).toHaveBeenCalledTimes(1)
 })
 
 test('Try again on a failed version sends the same folder as a version again', async () => {

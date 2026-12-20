@@ -104,7 +104,7 @@ export default function Dialog({
               </span>
             )}
             <div className="min-w-0 flex-1">
-              <RD.Title className="text-base leading-6 font-semibold">{title}</RD.Title>
+              <RD.Title className="text-base leading-6 font-semibold wrap-anywhere">{title}</RD.Title>
               <ToastEcho />
               {description ? <RD.Description className="mt-1 text-label text-text-muted">{description}</RD.Description> : <RD.Description className="sr-only">{title}</RD.Description>}
             </div>

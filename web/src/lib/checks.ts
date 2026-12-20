@@ -45,9 +45,10 @@ function indexRoot(c: Extract<Collection, { kind: 'files' }>): string {
 export function checkCollection(c: Collection, limits: Instance['limits']): Check | null {
   const name = folderName(c)
   if (c.kind === 'zip') {
-    if (c.file.size === 0) return { message: `${c.file.name} is empty, so there is nothing to put online.`, action: chooseAnother }
+    const zipAction = { label: 'Choose another zip', kind: 'choose-another' } as const
+    if (c.file.size === 0) return { message: `${c.file.name} is empty, so there is nothing to put online.`, action: zipAction }
     if (c.file.size > limits.maxZipBytes) {
-      return { message: `${c.file.name} is ${formatBytes(c.file.size)}. The limit is ${formatLimit(limits.maxZipBytes)} zipped.`, action: chooseAnother }
+      return { message: `${c.file.name} is ${formatBytes(c.file.size)}. The limit is ${formatLimit(limits.maxZipBytes)} zipped.`, action: zipAction }
     }
     return null
   }

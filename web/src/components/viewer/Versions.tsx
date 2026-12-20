@@ -50,7 +50,7 @@ export default function Versions({ drop, versions, edit, preview, onPreview, ask
         canManage={edit}
         previewing={preview?.id}
         onPreview={onPreview}
-        onNewVersion={edit ? () => deploy.chooseFolder(drop.slug, drop.currentDeploy?.id) : undefined}
+        onNewVersion={edit ? () => deploy.newVersion(drop.slug, drop.currentDeploy?.id) : undefined}
         outcome={edit && deploy.current?.slug === drop.slug ? inFlight ? <UploadRow next={next} /> : <OutcomeCard /> : undefined}
       />
     </section>

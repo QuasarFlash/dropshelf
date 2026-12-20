@@ -8,6 +8,7 @@ vi.mock('../lib/collect', async (orig) => {
 
 import { FolderDropProvider } from './FolderDropProvider'
 import { useFolderDrop } from '../hooks/useFolderDrop'
+import { collectFromDataTransfer, type Collection } from '../lib/collect'
 
 function Probe() {
   const { dragging, over, bind } = useFolderDrop()
@@ -73,5 +74,22 @@ test('disabled, a file drop is still prevented but never offered', async () => {
   document.body.dispatchEvent(drop)
   expect(drop.defaultPrevented).toBe(true)
   await new Promise((r) => setTimeout(r, 0))
+  expect(onDrop).not.toHaveBeenCalled()
+})
+
+test('a folder dropped on a card cannot fill a different version dialog opened during the walk', async () => {
+  const onDrop = vi.fn()
+  let finish!: (files: Collection) => void
+  const walk = new Promise<Collection>((resolve) => { finish = resolve })
+  vi.mocked(collectFromDataTransfer).mockReturnValueOnce(walk)
+  const view = render(<FolderDropProvider enabled onDrop={onDrop}><Probe /></FolderDropProvider>)
+  fireEvent.drop(screen.getByTestId('card'), { dataTransfer: files })
+  view.rerender(
+    <FolderDropProvider enabled pending={{ forSlug: 'report', collection: null, check: null }} onDrop={onDrop}>
+      <Probe />
+    </FolderDropProvider>,
+  )
+  finish({ kind: 'files', files: [], totalBytes: 0, hasIndex: true })
+  await walk
   expect(onDrop).not.toHaveBeenCalled()
 })

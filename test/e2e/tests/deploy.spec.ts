@@ -10,6 +10,8 @@ const url = dropURL(slug)
 // A name of its own, so the drop's card can be found by it: every drop of the fixture would
 // otherwise be named after the fixture page's title.
 const name = `Deploy lifecycle ${runId}`
+const firstNote = 'Initial layout'
+const secondNote = 'Updated header & footer (#2) '.padEnd(200, 'x')
 
 test.describe.serial('deploy lifecycle', () => {
   // The drop is deleted by the last test as part of what that test asserts, but only if the file
@@ -22,7 +24,7 @@ test.describe.serial('deploy lifecycle', () => {
 
   test('drop a zip, wait for live, open the drop', async ({ page, context }) => {
     await login(page, 'admin@example.com')
-    await deployZip(page, { slug, zip: zipDir(fixtureDir), retention: '1 day', name })
+    await deployZip(page, { slug, zip: zipDir(fixtureDir), retention: '1 day', name, note: firstNote })
 
     // The new drop is a card on Home, and its card opens the viewer at the drop's own address.
     await page.getByRole('button', { name: 'Search drops' }).click()
@@ -47,15 +49,30 @@ test.describe.serial('deploy lifecycle', () => {
     await expect(v.getByText(/^Until /)).toHaveAttribute('title', /^Goes offline /)
   })
 
-  test('a new version keeps the address', async ({ page }) => {
+  test('a new version keeps the address and each version keeps its own note', async ({ page }) => {
     await login(page, 'admin@example.com')
-    await uploadVersion(page, slug, folderOf(fixtureDir, { 'index.html': '<h1>second version</h1>' }), 2)
+    await uploadVersion(page, slug, folderOf(fixtureDir, { 'index.html': '<h1>second version</h1>' }), 2, secondNote)
     // page.request carries this context's cookies, which is what the drop host asks for: an
     // anonymous request to a drop would be redirected to sign in rather than served.
     const res = await page.request.get(`${url}/`)
     expect(res.status()).toBe(200)
     expect(await res.text()).toContain('second version')
-    await expect(versionRow(viewer(page, slug), 1)).not.toContainText('Published')
+    const v = viewer(page, slug)
+    await expect(versionRow(v, 1)).not.toContainText('Published')
+
+    // Reopen both notes on a phone. Even a long unbroken word must fit, including
+    // when the button is too close to the bottom for the note to open below it.
+    await page.setViewportSize({ width: 320, height: 680 })
+    await page.reload()
+    for (const [n, note] of [[1, firstNote], [2, secondNote]] as const) {
+      await versionRow(v, n).getByRole('button', { name: `Note on v${n}` }).click()
+      const popover = v.getByRole('note')
+      await expect(popover).toContainText(note)
+      await expect(popover).toBeInViewport({ ratio: 1 })
+      expect(await popover.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.keyboard.press('Escape')
+      await expect(v.getByRole('note')).toHaveCount(0)
+    }
   })
 
   test('extend retention to forever', async ({ page }) => {

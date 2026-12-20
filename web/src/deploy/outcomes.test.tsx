@@ -101,11 +101,13 @@ test('a refused name stays in the dialog with the server sentence under the fiel
   vi.mocked(upload).mockRejectedValue(new ApiError({ type: 'about:blank', title: 'Slug taken', status: 409, detail: 'Another live drop uses this name.' }))
   const dialog = await choose()
   await named(dialog, 'lunch')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: /Version note/ }), 'First menu')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Publish' }))
   const again = await screen.findByRole('dialog', { name: 'New drop' })
   expect(await within(again).findByRole('alert')).toHaveTextContent('Another live drop uses this name.')
   expect(within(again).getByRole('textbox', { name: 'Address' })).toHaveValue('lunch')
   expect(again).toHaveTextContent('1 file')
+  expect(within(again).getByRole('textbox', { name: /Version note/ })).toHaveValue('First menu')
 
   // Another folder from there is a fresh dialog: its own address, and no refusal of the old name.
   const team = new File(['<h1>'], 'index.html')
@@ -114,6 +116,7 @@ test('a refused name stays in the dialog with the server sentence under the fiel
   await userEvent.setup({ pointerEventsCheck: 0 }).upload(screen.getByTestId('folder-input'), team)
   const fresh = await screen.findByRole('dialog', { name: 'New drop' })
   await waitFor(() => expect(within(fresh).getByRole('textbox', { name: 'Address' })).toHaveValue('team-page'))
+  expect(within(fresh).getByRole('textbox', { name: /Version note/ })).toHaveValue('')
   expect(within(fresh).queryByText('Another live drop uses this name.')).not.toBeInTheDocument()
 })
 

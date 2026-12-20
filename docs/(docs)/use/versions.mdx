@@ -12,29 +12,32 @@ upload, preview and publish its versions.
 A drop numbers its versions in the order they arrive, and never reuses a number. A failed upload
 keeps its number, so the list shows it beside the ones that worked.
 
-To see a drop's versions, open the drop, select **Settings** and expand **Versions**. Each row gives
-the number, when it was uploaded, who uploaded it, where from, and its size. The state is one of:
+To see a drop's versions, open the drop and select **Versions**. Expand the rows above or below
+the published version to see newer or earlier versions. Each row shows the version number, who
+uploaded it and when. The state is one of:
 
 - **Published**: the version the drop's address serves.
 - **Draft**: uploaded and never published.
-- **Previous**: published once, and replaced since.
+- Earlier versions have no label. Another version has replaced them.
 - **Uploading**: still arriving.
 - **Failed**: the upload did not finish. The reason follows the word.
-- **No longer available**: its files were removed, so you can neither preview nor publish it.
-
-The **Settings** tab is there for the owner, editors and admins. Other members see the drop's
-**Overview** only.
+- **Files removed**: you can no longer preview or publish this version.
 
 ## Add a new version as a draft
 
-A new version from the dashboard always arrives as a draft. Visitors keep seeing the published
-version until you publish the new one.
+When you update a drop from the dashboard, the new version starts as a draft. Visitors keep seeing
+the published version until you publish the new one.
 
 To add a new version:
 
-1. Drag the folder onto the drop's card or row on **My drops**. Or open the drop, select
-   **Settings**, and select **New version** beside **Versions**, then pick the folder.
-2. Wait for the upload to finish. The drop shows a draft badge, such as **v5 draft**.
+1. Open the drop and select **Versions**.
+2. Select **New version**.
+3. Choose a folder or a zip.
+4. To describe what changed, enter an optional [**Version note**](#notes-on-a-version).
+5. Select **Upload draft**. The draft appears in **Versions** when the upload finishes.
+
+To upload a draft without a note, drag the folder or zip onto your drop's card or row in **My drops**.
+This starts the upload immediately.
 
 From the CLI, `dropshelf push` on a drop that already has a version also makes a draft. Add
 `--publish` to make it live at once. The [CLI reference](/docs/reference/cli#push) lists the flags.
@@ -46,9 +49,8 @@ called `blog` is at `v7--blog.drop.example.com`. Every link inside it stays on t
 
 To preview a version:
 
-1. Open the drop and select **Settings**.
-2. Under **Versions**, select **Preview** beside the version. The drop's viewer shows that version,
-   with a banner above it.
+1. Open the drop and select **Versions**.
+2. Select **Preview** beside the version. The viewer shows that version with a banner above it.
 3. Select **Back to published** when you are done. For a drop with nothing published yet, the
    button reads **Close preview**.
 
@@ -63,23 +65,22 @@ choose **Preview** again. The published drop keeps its original address.
 
 ## Publish a draft or an earlier version
 
-Publishing makes a kept version the one the address serves. Publishing a **Previous** version is
+Publishing makes a kept version the one the address serves. Publishing an earlier version is
 how you go back to it.
 
 To publish a version:
 
-1. Open the drop and select **Settings**.
-2. Under **Versions**, select **Publish** beside the version.
+1. Open the drop and select **Versions**.
+2. Select **Publish** beside the version.
 
-The version goes live, and the one it replaces becomes **Previous**. The drop's retention starts
-again from now, as it does for every publish.
+The version goes live and replaces the published version. The drop's retention starts again.
 
 For a draft on your own drop, there are shorter ways. Select **Publish** on its row in **My drops**,
 or the publish button in the card at the top of the drop's panel.
 
-Sometimes another version was published after the one you are publishing was started. The dashboard
-then names who published it, when, and which files changed. Select **Publish anyway** to replace it,
-or **Cancel** to keep it.
+If someone published a version after you started yours, the dashboard shows who published it and
+when. It also shows their note, if any, and which files changed. Select **Publish anyway** to
+replace that version, or **Cancel** to keep it.
 
 Your admin may limit how much storage each member's published versions take. A publish counts the
 version against the owner's limit, so it is refused when the limit would be passed.
@@ -89,18 +90,23 @@ From the CLI, `dropshelf publish <version>` publishes a version; see the
 ## How many versions are kept
 
 Your admin decides how many earlier published versions and how many drafts each drop keeps. By
-default it is five of each, counted apart. The line at the top of **Versions** says what your
-instance keeps. [Set limits and retention](/docs/self-host/configure/limits-and-retention) covers
-the setting.
+default it is five of each, counted apart.
+[Set limits and retention](/docs/self-host/configure/limits-and-retention) covers the setting.
 
 Beyond those counts, the oldest version's files are removed shortly after. Its row stays, marked
-**No longer available**. Kept versions and drafts do not count against your storage: only the
+**Files removed**. Kept versions and drafts do not count against your storage: only the
 published version does.
 
 ## Notes on a version
 
-A note is one line on what a version changes, up to 200 characters. You add it when you upload from
-the CLI or through an agent, not from the dashboard.
+In **New drop** or **New version**, use **Version note** to describe what changed in one line of
+up to 200 characters. The note is optional. You cannot add or edit it after uploading the version.
+
+To read a note, open **Versions** and select the note icon on the version's row. On a computer,
+move the pointer over the row or use **Tab** to reveal the icon.
+
+Only people who can edit the drop can read a draft's note. Once you publish the version, anyone
+who can open the drop can read its note.
 
 To add a note from the CLI, pass `--note`:
 
@@ -108,8 +114,7 @@ To add a note from the CLI, pass `--note`:
 dropshelf push --note "<what-changed>"
 ```
 
-The note appears under the version in **Versions**, and in the message about a version published
-since. A draft's note is visible only to the people who can manage the drop.
+An agent can also include a note when it uploads a version.
 
 ## Next steps
 

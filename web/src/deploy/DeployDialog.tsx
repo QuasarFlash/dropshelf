@@ -14,10 +14,11 @@ import { slugTones, useSlugCheck } from '../hooks/useSlugCheck'
 import { suggestedName } from '../lib/checks'
 import { strippedRoot } from '../lib/collect'
 import { DESCRIPTION_LIMIT, NAME_LIMIT, pageMeta } from '../lib/page'
-import { daysOf, daysUntil, endDay, isoDay, keepLabel } from '../lib/retention'
+import { daysOf, daysUntil, endDay, isoDay, keepLabel, keepShort } from '../lib/retention'
 import FolderRow from './FolderRow'
 import InviteField, { EMAIL, type Invites } from './InviteField'
 
+const NOTE_LIMIT = 200
 const DAY = 86_400_000
 
 // Who can view in the design's words and icons (design-system.html, Writing): Organization is the
@@ -29,14 +30,19 @@ const visWords: Record<Visibility, { word: string; icon: ReactNode; note: string
   public: { word: 'Organization', icon: <Building2 aria-hidden="true" />, note: 'Every member can open it.' },
 }
 
-function Track({ label, name, value, options, onChange }: { label: string; name: string; value: string; options: { value: string; label: string; icon?: ReactNode }[]; onChange: (v: string) => void }) {
+function Track({ label, name, value, options, onChange }: { label: string; name: string; value: string; options: { value: string; label: string; short?: string; icon?: ReactNode }[]; onChange: (v: string) => void }) {
   return (
-    <div role="radiogroup" aria-labelledby={label} className={segRadioTrack}>
+    <div role="radiogroup" aria-labelledby={label} className={cn(segRadioTrack, '@container/track')}>
       {options.map((o) => (
-        <label key={o.value} className={segRadio}>
+        <label key={o.value} className={cn(segRadio, '@max-[370px]/track:flex-auto @max-[370px]/track:gap-0.5 @max-[370px]/track:px-1 @max-[280px]/track:px-0.5 @max-[280px]/track:text-xs')}>
           <input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} aria-label={o.label} className="sr-only" />
           {o.icon}
-          {o.label}
+          {o.short ? (
+            <>
+              <span className="@max-[330px]/track:hidden">{o.label}</span>
+              <span className="hidden @max-[330px]/track:inline">{o.short}</span>
+            </>
+          ) : o.label}
         </label>
       ))}
     </div>
@@ -46,15 +52,8 @@ function Track({ label, name, value, options, onChange }: { label: string; name:
 const fieldLabel = 'text-label font-medium'
 
 /**
- * DeployDialog is New drop (design-system.html, Dialog; the prototype's newDropDialog): the folder
- * as a compact row with Change; the address as one box with its suffix and one status line under it,
- * prefilled from the folder with the live availability check and the free names under a taken one;
- * Name and Description (optional), prefilled from the folder's index.html; Stays online with the real
- * end at the right of its heading, and a Last day online date under Custom; and Who can view, where
- * Restricted asks who with the people field and the other two say what they mean. Stays online and
- * Who can view are remembered. Publish is the one filled button with Cancel beside it; Publish as
- * draft, on the left, uploads v1 without making it live. Enter in the address publishes. An empty
- * address asks the server to pick one.
+ * New drop and New version share the file picker and optional version note. A new version
+ * is always a draft. Only a new drop needs the address check, page metadata and settings.
  */
 export default function DeployDialog({
   pending,
@@ -76,11 +75,112 @@ export default function DeployDialog({
   onDiscard: () => void
   onUseRoot: () => void
   onChooseAnother: () => void
-  /** onChooseZip opens the zip picker, offered while the dialog has no folder yet. */
+  /** onChooseZip opens the zip picker for the first selection or a replacement zip. */
   onChooseZip?: () => void
 }) {
   const id = useId()
-  const [slug, setSlugState] = useState(() => initialSlug ?? (pending.collection ? suggestedName(pending.collection) : ''))
+  const version = pending.forSlug
+  const [noteText, setNoteText] = useState(pending.initialNote ?? '')
+  // As in deploy.CheckNote, count Unicode code points after trimming. A native maxlength
+  // would count some characters twice and silently truncate a pasted note.
+  const noteValue = noteText.trim()
+  const count = Array.from(noteValue).length
+  const noteError = /[\p{Cc}\p{Zl}\p{Zp}]/u.test(noteValue)
+    ? 'Use one line of text without control characters.'
+    : count > NOTE_LIMIT ? `Use ${NOTE_LIMIT} characters or fewer.` : ''
+  const noteField = (
+    <div className="grid min-w-0 gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={`${id}-version-note`} className={fieldLabel}>
+          Version note <span className="ml-1 font-normal text-faint">Optional</span>
+        </label>
+        <span id={`${id}-count`} className={cn('font-mono text-xs tabular-nums', count > NOTE_LIMIT ? 'text-danger' : 'text-text-muted')}>
+          {count} / {NOTE_LIMIT}
+        </span>
+      </div>
+      <Input
+        id={`${id}-version-note`}
+        value={noteText}
+        onChange={(e) => setNoteText(e.target.value)}
+        placeholder="What changed?"
+        autoComplete="off"
+        invalid={!!noteError}
+        aria-describedby={noteError ? `${id}-note-error` : `${id}-count`}
+        className="min-w-0 w-full"
+      />
+      {noteError && <p id={`${id}-note-error`} role="alert" className="text-xs text-danger">{noteError}</p>}
+    </div>
+  )
+  const files = pending.collection ? (
+    <FolderRow pending={pending} onUseRoot={onUseRoot} onChooseAnother={pending.collection.kind === 'zip' && onChooseZip ? onChooseZip : onChooseAnother} />
+  ) : (
+    <ChooseWell limit={instance.limits.maxZipBytes} onChoose={onChooseAnother} onChooseZip={onChooseZip} />
+  )
+  const ready = pending.collection !== null && pending.check === null && !noteError
+  if (version) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onDiscard()
+        }}
+        icon={<FolderUp />}
+        title={`New version of ${version}`}
+        description="Upload a draft to review before publishing."
+        footer={
+          <>
+            <Button variant="secondary" onClick={onDiscard}>Cancel</Button>
+            <Button type="submit" form={`${id}-form`} disabled={!ready}>
+              <Upload aria-hidden="true" />
+              Upload draft
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={`${id}-form`}
+          className="grid grid-cols-1 gap-3.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (ready) onPut({ forSlug: version, note: noteValue || undefined })
+          }}
+        >
+          {files}
+          {noteField}
+        </form>
+      </Dialog>
+    )
+  }
+  return (
+    <NewDropDialog
+      instance={instance}
+      collection={pending.collection}
+      initialSlug={initialSlug}
+      refusal={refusal}
+      onPut={onPut}
+      onDiscard={onDiscard}
+      files={files}
+      noteField={noteField}
+      versionNote={noteValue || undefined}
+      ready={ready}
+    />
+  )
+}
+
+function NewDropDialog({ instance, collection, initialSlug, refusal, onPut, onDiscard, files, noteField, versionNote, ready }: {
+  instance: Instance
+  collection: Pending['collection']
+  initialSlug?: string
+  refusal?: string
+  onPut: (req: PutRequest) => void
+  onDiscard: () => void
+  files: ReactNode
+  noteField: ReactNode
+  versionNote?: string
+  ready: boolean
+}) {
+  const id = useId()
+  const [slug, setSlugState] = useState(() => initialSlug ?? (collection ? suggestedName(collection) : ''))
   // The address follows the folder until a person types one: New drop can open before its folder.
   const [slugTouched, setSlugTouched] = useState(initialSlug !== undefined)
   const setSlug = (v: string) => {
@@ -88,9 +188,9 @@ export default function DeployDialog({
     setSlugState(v)
   }
   useEffect(() => {
-    if (pending.collection && !slugTouched) setSlugState(suggestedName(pending.collection))
+    if (collection && !slugTouched) setSlugState(suggestedName(collection))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending.collection])
+  }, [collection])
   // A new drop starts Private and kept Forever, whatever the last one was: the person opens it up on
   // purpose. Where the instance offers neither, the closest it does: Restricted, and its default length.
   const allowPrivate = instance.visibility?.allowPrivate ?? false
@@ -105,7 +205,7 @@ export default function DeployDialog({
   const [touched, setTouched] = useState({ name: false, description: false })
   useEffect(() => {
     let on = true
-    void pageOf(pending.collection).then((m) => {
+    void pageOf(collection).then((m) => {
       if (!on || !m) return
       setName((v) => (v === '' ? m.title : v))
       setDescription((v) => (v === '' ? m.description : v))
@@ -113,7 +213,7 @@ export default function DeployDialog({
     return () => {
       on = false
     }
-  }, [pending.collection])
+  }, [collection])
 
   // People to add under Restricted, sent once the drop exists; not remembered between drops.
   const [invites, setInvites] = useState<Invites>({ emails: [], role: 'viewer' })
@@ -124,15 +224,14 @@ export default function DeployDialog({
   const nameOk = shape === 'empty' || slugOk
   const inviting = shownVisibility === 'restricted' && invites.emails.length > 0
   const invitesOk = !inviting || invites.emails.every((e) => EMAIL.test(e))
-  const canPut = pending.collection !== null && pending.check === null && nameOk && invitesOk
-  const version = pending.forSlug
+  const canPut = ready && nameOk && invitesOk
   // The remembered retention has to be one the instance still offers.
   const keep = instance.retention.presets.includes(retention) || (retention === 'forever' && instance.retention.allowForever) || /^\d+d$/.test(retention) ? retention : instance.retention.default
   // Custom is any length that is not a preset: its last day is a date field under the track, bounded by maxCustom.
   const custom = pickCustom || (keep !== 'forever' && !instance.retention.presets.includes(keep))
   const maxDays = daysOf(instance.retention.maxCustom)
   const keepOptions = [
-    ...instance.retention.presets.map((v) => ({ value: v, label: keepLabel(v) })),
+    ...instance.retention.presets.map((v) => ({ value: v, label: keepLabel(v), short: keepShort(v) })),
     ...(instance.retention.allowForever ? [{ value: 'forever', label: 'Forever' }] : []),
     { value: 'custom', label: 'Custom' },
   ]
@@ -143,34 +242,21 @@ export default function DeployDialog({
   // so an untouched prefill is left to the server, which fills the same words from the same page; one
   // the person edited or cleared is sent. publish false uploads v1 as a draft.
   function put(publish: boolean) {
-    if (canPut) onPut({ slug, retention: keep, visibility: shownVisibility, name: touched.name || name !== '' ? name : undefined, description: touched.description ? description : undefined, publish, ...(inviting ? { invites } : {}) })
+    if (!canPut) return
+    onPut({
+      slug,
+      note: versionNote,
+      retention: keep,
+      visibility: shownVisibility,
+      name: touched.name || name !== '' ? name : undefined,
+      description: touched.description ? description : undefined,
+      publish,
+      ...(inviting ? { invites } : {}),
+    })
   }
   function submit(e: React.FormEvent) {
     e.preventDefault()
     put(true)
-  }
-
-  // A new version never asks for a name: the dialog is only its folder row, with the one check and
-  // its one way forward. It starts the moment the check clears, so Publish is not offered.
-  if (version) {
-    return (
-      <Dialog
-        open
-        onOpenChange={(o) => {
-          if (!o) onDiscard()
-        }}
-        icon={<FolderUp />}
-        title={`New version of ${version}`}
-        description="It will wait as a draft until you publish it."
-        footer={
-          <Button variant="secondary" onClick={onDiscard}>
-            Cancel
-          </Button>
-        }
-      >
-        <FolderRow pending={pending} onUseRoot={onUseRoot} onChooseAnother={onChooseAnother} />
-      </Dialog>
-    )
   }
 
   const bad = note?.tone === 'bad'
@@ -189,22 +275,20 @@ export default function DeployDialog({
           <Button variant="ghost" onClick={() => put(false)} disabled={!canPut} className="mr-auto" title="Uploads v1 without putting it online">
             Publish as draft
           </Button>
-          <Button variant="secondary" onClick={onDiscard}>
-            Cancel
-          </Button>
-          <Button type="submit" form={`${id}-form`} disabled={!canPut}>
-            <Upload aria-hidden="true" />
-            Publish
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={onDiscard}>
+              Cancel
+            </Button>
+            <Button type="submit" form={`${id}-form`} disabled={!canPut}>
+              <Upload aria-hidden="true" />
+              Publish
+            </Button>
+          </div>
         </>
       }
     >
-      <form id={`${id}-form`} onSubmit={submit} className="grid gap-3.5">
-        {pending.collection ? (
-          <FolderRow pending={pending} onUseRoot={onUseRoot} onChooseAnother={onChooseAnother} />
-        ) : (
-          <ChooseWell limit={instance.limits.maxZipBytes} onChoose={onChooseAnother} onChooseZip={onChooseZip} />
-        )}
+      <form id={`${id}-form`} onSubmit={submit} className="grid grid-cols-1 gap-3.5">
+        {files}
         <div className="grid gap-1.5">
           <label htmlFor={`${id}-slug`} className={fieldLabel}>
             Address
@@ -282,6 +366,7 @@ export default function DeployDialog({
             className="block w-full"
           />
         </div>
+        {noteField}
         <div className="grid gap-1.5">
           <p className="flex items-baseline justify-between gap-2">
             <span id={`${id}-keep`} className={fieldLabel}>
@@ -375,12 +460,12 @@ function trimPartialRune(b: Uint8Array): Uint8Array {
 }
 
 /**
- * ChooseWell stands where the folder row goes while New drop is open before its folder (the
+ * ChooseWell stands where the folder row goes until the files arrive (the
  * prototype's well): one button that opens the folder picker, a zip as the other way, and the drop
  * anywhere on the page still works. What was set above and below it stays when the folder arrives.
  */
 function ChooseWell({ limit, onChoose, onChooseZip }: { limit: number; onChoose: () => void; onChooseZip?: () => void }) {
-  // One compact row, as tall as the folder row that replaces it, so the dialog fits without scrolling.
+  // The size limit stays together when the hint wraps on a phone.
   return (
     <div className="flex items-center gap-3 rounded-card bg-sunken py-2.5 pr-3 pl-3 text-label text-text-muted shadow-[inset_0_0_0_1px_var(--line)]">
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-md bg-surface text-accent-text shadow-[var(--e1),0_0_0_1px_var(--line)] [&_svg]:size-[18px]">
@@ -401,7 +486,7 @@ function ChooseWell({ limit, onChoose, onChooseZip }: { limit: number; onChoose:
             </>
           )}
         </p>
-        <p className="truncate text-xs">Or drop it anywhere on the page · up to {formatLimit(limit)}</p>
+        <p className="text-xs">Or drop it anywhere on the page · <span className="whitespace-nowrap">up to {formatLimit(limit)}</span></p>
       </div>
     </div>
   )

@@ -7,16 +7,27 @@ import type { Phase } from './useDeployFlow'
 
 /**
  * Pending is what the deploy dialog shows: the collection, who it is a new version of, and the check
- * that stops it. collection is null while New drop is open before a folder is chosen: the dialog asks
- * for one in place, and what was set in it stays when the folder arrives.
+ * that stops it. The collection is null until files are chosen. A retry restores the note.
  */
-export type Pending = { collection: Collection | null; forSlug: string | null; check: Check | null }
+export type Pending = { collection: Collection | null; forSlug: string | null; check: Check | null; initialNote?: string }
 
 /**
  * PutRequest is what the deploy dialog asks for. name and description are undefined when the field
  * was never touched and empty, so the server takes the page's; "" is a person's "none".
  */
-export type PutRequest = { slug: string; retention: string; visibility: Visibility; name?: string; description?: string; /** publish false uploads the first version as a draft; absent, it goes live. */ publish?: boolean; /** invites are added once the drop exists. */ invites?: { emails: string[]; role: Role } }
+export type PutRequest =
+  | { forSlug: string; note?: string }
+  | {
+      slug: string
+      retention: string
+      visibility: Visibility
+      name?: string
+      description?: string
+      note?: string
+      /** With publish false, the first version waits as a draft. */
+      publish?: boolean
+      invites?: { emails: string[]; role: Role }
+    }
 
 export type DeployApi = {
   phase: Phase
@@ -26,7 +37,7 @@ export type DeployApi = {
   /** asked is the name the last attempt asked for, which Try again puts back in the field. */
   asked: string
   /** base is the live version the page shows for that drop, what a new version is built on. */
-  chooseFolder: (forSlug?: string, base?: string) => void
+  newVersion: (forSlug: string, base?: string) => void
   /** newDrop opens the New drop dialog before any folder, so its settings can be seen and set first. */
   newDrop: () => void
   chooseZip: () => void
@@ -53,7 +64,7 @@ const inert: DeployApi = {
   current: null,
   pending: null,
   asked: '',
-  chooseFolder: () => {},
+  newVersion: () => {},
   newDrop: () => {},
   chooseZip: () => {},
   offer: () => {},

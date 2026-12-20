@@ -627,6 +627,21 @@ test('a restricted draft asks for both parameters, and the defaults ask for neit
   expect(vi.mocked(upload).mock.calls[1][0].path).toBe('/api/v1/drops?type=site&slug=lunch&retention=7d')
 })
 
+test('both upload routes carry a version note without changing the other parameters', async () => {
+  vi.mocked(upload).mockResolvedValue(accepted)
+  vi.mocked(api).mockResolvedValue(live)
+  const { result } = renderHook(() => useDeployFlow(), { wrapper })
+  const note = 'Café & tea + lunch #2'
+  const opts = { collection: files, slug: 'lunch', retention: '7d', publish: false, note }
+  await act(() => result.current.start(opts))
+  await act(() => result.current.start({ ...opts, redeploySlug: 'lunch', base: 'D1' }))
+  const paths = vi.mocked(upload).mock.calls.map(([req]) => req.path)
+  expect(paths).toEqual([
+    '/api/v1/drops?type=site&slug=lunch&retention=7d&note=Caf%C3%A9+%26+tea+%2B+lunch+%232&publish=false',
+    '/api/v1/drops/lunch/deploys?publish=false&base=D1&note=Caf%C3%A9+%26+tea+%2B+lunch+%232',
+  ])
+})
+
 test('a redeploy kept as a draft says so in the query, and a published one sends nothing', async () => {
   vi.mocked(upload).mockResolvedValue(accepted)
   vi.mocked(api).mockResolvedValue(live)

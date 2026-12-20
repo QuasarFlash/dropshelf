@@ -90,7 +90,7 @@ test('dropping on my row in the list does the same', async () => {
   await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({ redeploySlug: 'lunch', publish: false })))
 })
 
-test('V on a focused card of mine opens the folder picker for it, and N opens New drop', async () => {
+test('V on a focused card of mine opens New version, and N opens New drop', async () => {
   serve()
   flow({ name: 'idle' })
   const mine = await mount()
@@ -98,11 +98,15 @@ test('V on a focused card of mine opens the folder picker for it, and N opens Ne
   const click = vi.spyOn(folderInput, 'click').mockImplementation(() => {})
   within(mine).getByRole('link', { name: 'lunch.drop.example.com' }).focus()
   await userEvent.keyboard('v')
+  const dialog = await screen.findByRole('dialog', { name: 'New version of lunch' })
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Choose a folder' }))
   expect(click).toHaveBeenCalledTimes(1)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   const theirsCard = screen.getByRole('article', { name: 'report.drop.example.com' })
   within(theirsCard).getByRole('link', { name: 'report.drop.example.com' }).focus()
   await userEvent.keyboard('v')
   expect(click).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   // N opens New drop with no folder yet: the dialog asks for one in place, so the picker waits.
   document.body.focus()
   await userEvent.keyboard('n')

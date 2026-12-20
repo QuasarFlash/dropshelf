@@ -38,13 +38,8 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
   const folderInput = useRef<HTMLInputElement>(null)
   const zipInput = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState<Pending | null>(null)
-  // Whether the New drop dialog is open with no folder yet; offer reads it to fill that dialog.
-  const waitingForFolder = useRef(false)
-  useEffect(() => {
-    waitingForFolder.current = pending !== null && pending.collection === null
-  }, [pending])
-  // The collection the dialog holds or held, which Try again puts back.
-  const [held, setHeld] = useState<Collection | null>(null)
+  // A retry belongs to the last submitted files, including their note and live base.
+  const [held, setHeld] = useState<{ collection: Collection; note?: string; base?: string } | null>(null)
   const [current, setCurrent] = useState<DeployApi['current']>(null)
   const [asked, setAsked] = useState('')
   const [chosen, setChosen] = useState('')
@@ -52,14 +47,9 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
   // Which offer the dialog is for: another folder starts it afresh (its own address and name), while
   // Use dist narrows the same offer and keeps what the person typed or was given.
   const [offered, setOffered] = useState(0)
-  // The folder the pickers were opened for: a new version of that drop, or null for a new drop.
-  const pickFor = useRef<string | null>(null)
   // baseFor is, per drop, the live version the page showed when a new version of it was asked for:
   // what that version is built on (design 2026-11-11 section 6.9).
   const baseFor = useRef(new Map<string, string>())
-  // startedOn is the base the held folder was last sent on: Try again sends it on that base again,
-  // whatever the page showed since, since that is what its files were built from.
-  const startedOn = useRef<string | undefined>(undefined)
   // refused is the toast's Publish refused because something was published since.
   const [refused, setRefused] = useState<{ refusal: LiveMoved; url: string; again: () => void; publishing?: boolean } | null>(null)
   void me
@@ -70,109 +60,103 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
     else toast.show(current?.slug ? `Settle ${current.slug} first` : 'Settle the last upload first')
   }, [flow.phase, current, toast])
 
+  const uploadDraft = useCallback(
+    (collection: Collection, slug: string, note?: string) => {
+      const base = baseFor.current.get(slug)
+      setHeld({ collection, base, note })
+      setCurrent({ slug, forSlug: slug, folder: folderName(collection) })
+      setAsked(slug)
+      setPending(null)
+      void flow.start({ collection, slug, retention: '', publish: false, redeploySlug: slug, base, note })
+    },
+    [flow],
+  )
+
   const offer = useCallback(
-    (c: Collection, forSlug: string | null, base?: string) => {
+    (c: Collection, target: string | null, base?: string) => {
       if (guarded(flow.phase)) {
         refuse()
         return
       }
-      if (forSlug && base) baseFor.current.set(forSlug, base)
+      if (target && base) baseFor.current.set(target, base)
       const check = checkCollection(c, instance.limits)
       const name = folderName(c)
       if (c.kind === 'files') setChosen(`${name} chosen, ${formatCount(c.files.length, 'file')}, ${formatBytes(c.totalBytes)}`)
       else setChosen(`${name} chosen, ${formatBytes(c.file.size)}`)
-      setHeld(c)
-      if (forSlug && !check) {
-        // A new version skips the dialog: it waits as a draft until Publish, never replacing.
-        setCurrent({ slug: forSlug, forSlug, folder: name })
-        setAsked(forSlug)
-        setPending(null)
-        startedOn.current = baseFor.current.get(forSlug)
-        void flow.start({ collection: c, slug: forSlug, retention: '', publish: false, redeploySlug: forSlug, base: startedOn.current })
+      // Dropping onto a card is still a one-step draft. Inside New version, a picker or a
+      // page drop fills the same dialog and leaves the note in place until Upload draft.
+      if (target && !pending?.forSlug && !check) {
+        uploadDraft(c, target)
         return
       }
-      // A new drop starts from the folder's name, never from the last name asked for. A folder for a
-      // New drop dialog already open with none fills that dialog: it is not a fresh offer, so what
-      // was set in it stays.
-      const filling = !forSlug && waitingForFolder.current
-      if (!forSlug && !filling) setAsked('')
-      if (!filling) setOffered((n) => n + 1)
+      const forSlug = pending?.forSlug ?? target
+      const filling = pending && pending.forSlug === forSlug && (forSlug !== null || !pending.collection)
+      if (!filling) {
+        setAsked('')
+        setOffered((n) => n + 1)
+      }
       setPending({ collection: c, forSlug, check })
     },
-    [flow, instance.limits, refuse],
+    [flow.phase, instance.limits, refuse, pending, uploadDraft],
   )
 
-  const chooseFolder = useCallback(
-    (forSlug?: string, base?: string) => {
+  const openDialog = useCallback(
+    (forSlug: string | null, base?: string) => {
       if (guarded(flow.phase)) {
         refuse()
         return
       }
-      if (forSlug && base) baseFor.current.set(forSlug, base)
-      pickFor.current = forSlug ?? null
-      folderInput.current?.click()
+      if (forSlug) {
+        if (base) baseFor.current.set(forSlug, base)
+        else baseFor.current.delete(forSlug)
+      }
+      setAsked('')
+      setOffered((n) => n + 1)
+      setPending({ collection: null, forSlug, check: null })
     },
     [flow.phase, refuse],
   )
-  const newDrop = useCallback(() => {
-    if (guarded(flow.phase)) {
-      refuse()
-      return
-    }
-    setAsked('')
-    setOffered((n) => n + 1)
-    setPending({ collection: null, forSlug: null, check: null })
-  }, [flow.phase, refuse])
+  const newDrop = useCallback(() => openDialog(null), [openDialog])
   const chooseZip = useCallback(() => {
     if (guarded(flow.phase)) {
       refuse()
       return
     }
-    pickFor.current = null
     zipInput.current?.click()
   }, [flow.phase, refuse])
 
   function picked(input: HTMLInputElement) {
-    // The selection is copied out before the input is cleared, because clearing it empties the
-    // FileList; cleared so that choosing the same folder twice in a row still fires a change event.
+    // Copy before clearing the input so picking the same folder again still fires change.
     const chosen = input.files ? Array.from(input.files) : []
     input.value = ''
     if (chosen.length === 0) return
-    const forSlug = pickFor.current
-    void collectFromFileList(chosen).then((c) => offer(c, forSlug))
+    void collectFromFileList(chosen).then((c) => offer(c, null))
   }
 
   const put = useCallback(
     (req: PutRequest) => {
-      // An open dialog with no folder yet has nothing to send, whatever was held before it.
-      const c = pending ? pending.collection : held
+      // An open dialog with no files yet has nothing to send, whatever was held before it.
+      const c = pending ? pending.collection : held?.collection
       if (!c) return
+      if ('forSlug' in req) {
+        uploadDraft(c, req.forSlug, req.note)
+        return
+      }
+      setHeld({ collection: c, note: req.note })
       setAsked(req.slug)
       setCurrent({ slug: req.slug || null, forSlug: null, folder: folderName(c) })
       setPending(null)
-      void flow.start({ collection: c, slug: req.slug, retention: req.retention, visibility: req.visibility, publish: req.publish ?? true, name: req.name, description: req.description, invites: req.invites })
+      void flow.start({ collection: c, ...req, publish: req.publish ?? true })
     },
-    [pending, held, flow],
+    [pending, held, flow, uploadDraft],
   )
 
-  // Use dist narrows the folder; a version whose check that clears starts at once, as a version.
   const applyRoot = useCallback(() => {
-    if (!pending || !pending.collection || pending.check?.action.kind !== 'use-root') return
+    if (!pending?.collection || pending.check?.action.kind !== 'use-root') return
     const inner = pending.check.action.label.replace(/^Use /, '')
-    const c = narrowToRoot(pending.collection, inner)
-    const check = checkCollection(c, instance.limits)
-    setHeld(c)
-    if (pending.forSlug && !check) {
-      const forSlug = pending.forSlug
-      setCurrent({ slug: forSlug, forSlug, folder: folderName(c) })
-      setAsked(forSlug)
-      setPending(null)
-      startedOn.current = baseFor.current.get(forSlug)
-      void flow.start({ collection: c, slug: forSlug, retention: '', publish: false, redeploySlug: forSlug, base: startedOn.current })
-      return
-    }
-    setPending({ collection: c, forSlug: pending.forSlug, check })
-  }, [pending, instance.limits, flow])
+    const collection = narrowToRoot(pending.collection, inner)
+    setPending({ ...pending, collection, check: checkCollection(collection, instance.limits) })
+  }, [pending, instance.limits])
 
   // Try again puts the same files back with the name the attempt asked for, which is what makes it
   // safe: the server either publishes the one drop of that name or refuses the second attempt.
@@ -182,11 +166,10 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
     const forSlug = current?.forSlug ?? null
     if (held && forSlug) {
       // A version tries again as a version: the same folder, the same drop, no dialog.
-      setCurrent({ slug: forSlug, forSlug, folder: folderName(held) })
-      void flow.start({ collection: held, slug: forSlug, retention: '', publish: false, redeploySlug: forSlug, base: startedOn.current })
+      void flow.start({ ...held, slug: forSlug, retention: '', publish: false, redeploySlug: forSlug })
       return
     }
-    if (held) setPending({ collection: held, forSlug: null, check: checkCollection(held, instance.limits) })
+    if (held) setPending({ collection: held.collection, forSlug: null, check: checkCollection(held.collection, instance.limits), initialNote: held.note })
     setCurrent(null)
   }, [flow, held, current, instance.limits])
   const startOver = useCallback(() => {
@@ -313,7 +296,7 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
       current: current ? { ...current, slug: slugOnScreen } : null,
       pending,
       asked,
-      chooseFolder,
+      newVersion: openDialog,
       newDrop,
       chooseZip,
       offer,
@@ -329,7 +312,7 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
       stateOf,
       showOutcome: () => setOutcomeOpen(true),
     }),
-    [flow, current, slugOnScreen, pending, asked, chooseFolder, newDrop, chooseZip, offer, applyRoot, put, tryAgain, startOver, stateOf],
+    [flow, current, slugOnScreen, pending, asked, openDialog, newDrop, chooseZip, offer, applyRoot, put, tryAgain, startOver, stateOf],
   )
 
   // A refusal before the server's 202 (a taken name, a limit) is answered in the dialog itself: the
@@ -339,7 +322,7 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
   // The refused dialog is the held folder again, with the server's sentence. A folder offered since
   // is a fresh dialog of its own, so the sentence about the old name does not follow it.
   const refusedDialog = pending === null && refusedBefore && held !== null
-  const shown: Pending | null = pending ?? (refusedDialog && held ? { collection: held, forSlug: null, check: null } : null)
+  const shown: Pending | null = pending ?? (refusedDialog && held ? { collection: held.collection, forSlug: null, check: null, initialNote: held.note } : null)
 
   return (
     <DeployContext.Provider value={value}>
@@ -362,7 +345,7 @@ export function DeployProvider({ instance, me, children }: { instance: Instance;
             else setPending(null)
           }}
           onUseRoot={applyRoot}
-          onChooseAnother={() => chooseFolder(shown.forSlug ?? undefined)}
+          onChooseAnother={() => folderInput.current?.click()}
           onChooseZip={chooseZip}
         />
       )}

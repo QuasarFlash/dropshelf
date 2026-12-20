@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { pickDay } from '../test/pickDay'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -74,8 +74,33 @@ test('Publish as draft sends the same choices as a draft', async () => {
   serveSlug({ available: true })
   const { onPut, dialog } = mount(folder(['dist/index.html']))
   await within(dialog).findByText('Available')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: /Version note/ }), '  First layout  ')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Publish as draft' }))
-  expect(onPut).toHaveBeenCalledWith({ slug: 'dist', retention: 'forever', visibility: 'private', publish: false })
+  expect(onPut).toHaveBeenCalledWith({ slug: 'dist', retention: 'forever', visibility: 'private', publish: false, note: 'First layout' })
+})
+
+test('the version note counts Unicode characters and refuses invalid text before either upload', async () => {
+  serveSlug({ available: true })
+  const { onPut, dialog } = mount(folder(['index.html']))
+  const note = within(dialog).getByRole('textbox', { name: /Version note/ })
+  const full = '🚀'.repeat(200)
+  const publish = within(dialog).getByRole('button', { name: 'Publish' })
+  const draft = within(dialog).getByRole('button', { name: 'Publish as draft' })
+  fireEvent.change(note, { target: { value: full + '!' } })
+  expect(note).toHaveAccessibleDescription('Use 200 characters or fewer.')
+  expect(note).toBeInvalid()
+  expect(publish).toBeDisabled()
+  expect(draft).toBeDisabled()
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Address' }), '{Enter}')
+  expect(onPut).not.toHaveBeenCalled()
+  fireEvent.change(note, { target: { value: 'new\u2028heading' } })
+  expect(note).toHaveAccessibleDescription('Use one line of text without control characters.')
+  expect(publish).toBeDisabled()
+  fireEvent.change(note, { target: { value: full } })
+  expect(note).toHaveAccessibleDescription('200 / 200')
+  expect(note).toBeValid()
+  await userEvent.click(publish)
+  expect(onPut).toHaveBeenCalledWith(expect.objectContaining({ note: full, publish: true }))
 })
 
 test('Custom stays chosen and sends the days to the picked date', async () => {

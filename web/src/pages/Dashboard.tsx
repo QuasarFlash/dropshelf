@@ -50,7 +50,7 @@ function extendTo(instance: Instance): string {
 /**
  * Targets wraps the grid or list with what makes the reader's own cards and rows targets for a new
  * version: the drag state and the bind handlers from the drop-target provider, and the V key on a
- * focused card or row of theirs, which opens the folder picker for that drop.
+ * focused card or row of theirs, which opens New version for that drop.
  */
 function Targets({ me, render, baseOf }: { me: User; render: (targets: { possible: boolean; over: string | null }, bind: (slug: string) => Record<string, unknown>) => ReactNode; baseOf: (slug: string) => string | undefined }) {
   const { dragging, over, bind } = useFolderDrop()
@@ -59,7 +59,7 @@ function Targets({ me, render, baseOf }: { me: User; render: (targets: { possibl
     const active = document.activeElement
     const host = active?.closest<HTMLElement>('[data-own-slug]')
     const slug = host?.dataset.ownSlug
-    if (slug) deploy.chooseFolder(slug, baseOf(slug))
+    if (slug) deploy.newVersion(slug, baseOf(slug))
   })
   void me
   return <>{render({ possible: dragging, over }, (slug) => ({ ...bind(slug), 'data-own-slug': slug }))}</>
@@ -353,7 +353,11 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   }
 
   return (
-    <FolderDropProvider enabled={dropZone || page === 'expiring'} onDrop={(c, target) => deploy.offer(c, target, target ? baseOf(target) : undefined)}>
+    <FolderDropProvider
+      enabled={dropZone || page === 'expiring' || !!deploy.pending}
+      pending={deploy.pending}
+      onDrop={(c, target) => deploy.offer(c, target, target ? baseOf(target) : undefined)}
+    >
       {/* No page shows a title or description (design 1.35.0, as Home since 1.15.0): the header and
           the sidebar already say where you are, so the page's content leads. The heading stays for
           screen readers and as the focus target after navigation. */}

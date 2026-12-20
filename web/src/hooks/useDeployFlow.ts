@@ -79,6 +79,8 @@ export type StartOptions = {
   redeploySlug?: string
   /** base is the version a new version is built on: the live one the page showed (design 2026-11-11 section 6.9). */
   base?: string
+  /** The version's optional, one-line note, set only at upload. */
+  note?: string
   /** name is sent as it is, "" included ("" is none); undefined leaves the page's title to the server. */
   name?: string
   /** description is a PATCH after the 202: the create's body is the zip and its query is no place for a sentence. */
@@ -168,15 +170,16 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** redeployPath is a new version's upload: a draft unless asked to go live, built on base when the page knows it. */
-function redeployPath(slug: string, publish: boolean, base?: string): string {
+function redeployPath(slug: string, { publish, base, note }: StartOptions): string {
   const params = new URLSearchParams()
   if (!publish) params.set('publish', 'false')
   if (base) params.set('base', base)
+  if (note) params.set('note', note)
   const q = params.toString()
   return `/api/v1/drops/${encodeURIComponent(slug)}/deploys${q ? `?${q}` : ''}`
 }
 
-function newDropPath(slug: string, retention: string, visibility: Visibility | undefined, publish: boolean, name?: string): string {
+function newDropPath({ slug, retention, visibility, publish, name, note }: StartOptions): string {
   // The dashboard deploys a dropped folder as a site; the type is required on
   // create and fixed from then on (design 2026-10-02 section 4.4).
   const params = new URLSearchParams({ type: 'site' })
@@ -188,6 +191,7 @@ function newDropPath(slug: string, retention: string, visibility: Visibility | u
   if (retention) params.set('retention', retention)
   if (visibility && visibility !== 'public') params.set('visibility', visibility)
   if (name !== undefined) params.set('name', name)
+  if (note) params.set('note', note)
   if (!publish) params.set('publish', 'false')
   const qs = params.toString()
   return '/api/v1/drops' + (qs ? `?${qs}` : '')
@@ -426,7 +430,7 @@ export function useDeployFlow() {
           body = await zipFiles(o.collection.files, { signal: work.signal, onProgress: (p) => set({ name: 'zipping', done: p.done, total: p.total }) })
         }
         set({ name: 'uploading', sent: 0, total: body.size })
-        const path = o.redeploySlug ? redeployPath(o.redeploySlug, o.publish, o.base) : newDropPath(o.slug, o.retention, o.visibility, o.publish, o.name)
+        const path = o.redeploySlug ? redeployPath(o.redeploySlug, o) : newDropPath(o)
         let accepted
         try {
           accepted = await upload({ path, body, signal: work.signal, onProgress: (sent, total) => set({ name: 'uploading', sent, total }) })

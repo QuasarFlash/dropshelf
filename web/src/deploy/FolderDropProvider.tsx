@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FolderDropContext, type FolderDropState } from '../hooks/useFolderDrop'
 import { collectFromDataTransfer, type Collection } from '../lib/collect'
 import { carriesFiles } from '../lib/drag'
+import type { Pending } from '../hooks/useDeploy'
 
 /**
  * FolderDropProvider makes the whole page the drop target (design/components/drop-zone.md, "The
@@ -17,14 +18,35 @@ import { carriesFiles } from '../lib/drag'
  * pairs is what tells a crossing apart from a drag that really left the window. Chrome leaves
  * relatedTarget null on dragleave, so the target itself cannot answer that question.
  */
-export function FolderDropProvider({ enabled, onDrop, children }: { enabled: boolean; onDrop: (c: Collection, target: string | null) => void; children: ReactNode }) {
+export function FolderDropProvider({ enabled, pending, onDrop, children }: {
+  enabled: boolean
+  pending?: Pending | null
+  onDrop: (c: Collection, target: string | null) => void
+  children: ReactNode
+}) {
   const [dragging, setDragging] = useState(false)
   const [over, setOver] = useState<string | null>(null)
   const depth = useRef(0)
+  // A directory walk may finish after the user has opened another dialog, replaced the
+  // files or cancelled. Never attach those files to a different draft and its note.
+  const selection = useRef<Promise<Collection> | null>(null)
+  useLayoutEffect(() => {
+    return () => { selection.current = null }
+  }, [pending, enabled])
   const latest = useRef({ enabled, onDrop })
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = { enabled, onDrop }
   })
+
+  const collect = useCallback((data: DataTransfer, target: string | null) => {
+    const walk = collectFromDataTransfer(data)
+    selection.current = walk
+    void walk.then((files) => {
+      if (selection.current !== walk) return
+      selection.current = null
+      latest.current.onDrop(files, target)
+    })
+  }, [])
 
   useEffect(() => {
     const enter = (e: DragEvent) => {
@@ -52,7 +74,7 @@ export function FolderDropProvider({ enabled, onDrop, children }: { enabled: boo
       setDragging(false)
       setOver(null)
       if (!latest.current.enabled || !e.dataTransfer) return
-      void collectFromDataTransfer(e.dataTransfer).then((c) => latest.current.onDrop(c, null))
+      collect(e.dataTransfer, null)
     }
     document.addEventListener('dragenter', enter)
     document.addEventListener('dragover', over_)
@@ -64,7 +86,7 @@ export function FolderDropProvider({ enabled, onDrop, children }: { enabled: boo
       document.removeEventListener('dragleave', leave)
       document.removeEventListener('drop', drop)
     }
-  }, [])
+  }, [collect])
 
   const value = useMemo<FolderDropState>(
     () => ({
@@ -95,11 +117,11 @@ export function FolderDropProvider({ enabled, onDrop, children }: { enabled: boo
           setDragging(false)
           setOver(null)
           if (!latest.current.enabled) return
-          void collectFromDataTransfer(e.dataTransfer).then((c) => latest.current.onDrop(c, slug))
+          collect(e.dataTransfer, slug)
         },
       }),
     }),
-    [dragging, over],
+    [dragging, over, collect],
   )
 
   return <FolderDropContext.Provider value={value}>{children}</FolderDropContext.Provider>

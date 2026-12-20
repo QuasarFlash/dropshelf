@@ -46,6 +46,7 @@ test('a single index.html is a website', () => {
 
 test('size, count and per-file limits name the numbers', () => {
   expect(checkCollection(zip('site.zip', 212 * 2 ** 20), limits)?.message).toBe('site.zip is 222.3 MB. The limit is 100 MB zipped.')
+  expect(checkCollection(zip('site.zip', 0), limits)?.action.label).toBe('Choose another zip')
   expect(checkCollection(zip('site.zip', 0), limits)?.message).toBe('site.zip is empty, so there is nothing to put online.')
   const many = folder(Array.from({ length: 5001 }, (_, i) => `portfolio/f${i}.txt`).concat('portfolio/index.html'), 1)
   expect(checkCollection(many, limits)?.message).toBe('portfolio has 5,002 files. The limit is 5,000 files.')

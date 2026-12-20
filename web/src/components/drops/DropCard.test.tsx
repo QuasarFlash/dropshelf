@@ -285,7 +285,7 @@ test('days left is amber under a week and red from two days', () => {
 
 test('while an upload can be cancelled, the picture shows the Cancel pill', () => {
   const noop = () => {}
-  const deploy = { phase: { name: 'idle' }, current: null, pending: null, asked: '', chooseFolder: noop, chooseZip: noop, offer: noop, applyRoot: noop, discard: noop, put: noop, tryAgain: noop, startOver: noop, recheck: async () => {}, resume: async () => {}, cancel: noop, canCancel: true, stateOf: () => undefined, showOutcome: noop } as unknown as DeployApi
+  const deploy = { phase: { name: 'idle' }, current: null, pending: null, asked: '', newVersion: noop, chooseZip: noop, offer: noop, applyRoot: noop, discard: noop, put: noop, tryAgain: noop, startOver: noop, recheck: async () => {}, resume: async () => {}, cancel: noop, canCancel: true, stateOf: () => undefined, showOutcome: noop } as unknown as DeployApi
   renderApp(
     <DeployContext.Provider value={deploy}>
       <DropCard drop={drop('lunch', { name: 'Lunch votes' })} me={me} page="mine" state={{ kind: 'uploading', percent: 40 }} onOpen={() => {}} />
