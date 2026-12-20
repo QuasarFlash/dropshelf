@@ -20,6 +20,13 @@ import (
 // starts empty and the suite can run in parallel with itself. The schema is dropped when the test
 // ends. Migrating is the caller's, because one test drives Migrate itself.
 func newSchema(t *testing.T) *DB {
+	db, err := Open(schemaURL(t))
+	require.NoError(t, err)
+	return db
+}
+
+// schemaURL is the address of an empty schema of the test's own, dropped when the test ends.
+func schemaURL(t *testing.T) string {
 	base := os.Getenv("DROPSHELF_TEST_POSTGRES_URL")
 	if base == "" {
 		t.Skip("DROPSHELF_TEST_POSTGRES_URL is not set")
@@ -37,9 +44,7 @@ func newSchema(t *testing.T) *DB {
 	if strings.Contains(base, "?") {
 		sep = "&"
 	}
-	db, err := Open(fmt.Sprintf("%s%ssearch_path=%s", base, sep, schema))
-	require.NoError(t, err)
-	return db
+	return fmt.Sprintf("%s%ssearch_path=%s", base, sep, schema)
 }
 
 // open returns a migrated store in a schema of its own.
@@ -61,12 +66,16 @@ func migrationCount(t *testing.T) int {
 
 func TestConformance(t *testing.T) { runConformance(t, open) }
 
-func TestPoolAfterBurst(t *testing.T) {
-	db := newSchema(t)
+// A replica keeps the connections of a burst for the next one, the whole pool if the burst used
+// it, and hands them back to Postgres once nobody has used them for the idle time.
+func TestThePoolKeepsABurstsConnectionsUntilTheyGoUnused(t *testing.T) {
+	db, err := openPool(schemaURL(t), 300*time.Millisecond)
+	require.NoError(t, err)
 	defer db.Close()
-	require.Equal(t, 16, db.DB().Stats().MaxOpenConnections)
+	stats := db.DB().Stats
+	require.Equal(t, 16, stats().MaxOpenConnections)
 
-	const burst = 6
+	const burst = 16
 	func() {
 		for range burst {
 			conn, err := db.DB().Conn(t.Context())
@@ -74,8 +83,12 @@ func TestPoolAfterBurst(t *testing.T) {
 			defer conn.Close()
 		}
 	}()
-	require.NoError(t, db.Ping(t.Context()))
-	require.Equal(t, burst, db.DB().Stats().Idle)
+	require.Equal(t, burst, stats().Idle, "the burst's connections wait for the next one")
+
+	// database/sql looks for unused connections once a second at the most.
+	require.Eventually(t, func() bool { return stats().OpenConnections == 0 }, 10*time.Second, 100*time.Millisecond,
+		"connections nobody used for the idle time are handed back")
+	require.EqualValues(t, burst, stats().MaxIdleTimeClosed)
 }
 
 func TestMigrateIsIdempotentAndSerialised(t *testing.T) {

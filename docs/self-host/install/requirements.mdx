@@ -47,6 +47,15 @@ dropshelf keeps every record except the deployed files in Postgres 14 or later. 
 database, and a configuration without `database.url` refuses to start. Create an empty database and a
 user that owns it. dropshelf creates its tables on first start.
 
+Each server pod uses a pool of up to 16 connections to Postgres. The pool closes connections after
+a minute of inactivity. The pod holds one more connection while
+[drop data](/docs/self-host/configure/features) is on and another while connectors are on.
+
+Allow 18 connections per pod. Include one extra pod for a rollout. For the chart's two replicas,
+start with 54 connections. With `autoscaling.enabled` and the default `maxReplicas` of 6, start with
+126. In both cases, leave extra room for pods still shutting down, backups and your own sessions.
+Check Postgres's `max_connections` before you scale up.
+
 ## Object store
 
 An instance uses exactly one object store for the files of every drop:
