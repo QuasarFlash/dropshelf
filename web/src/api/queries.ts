@@ -1068,3 +1068,45 @@ export function useBulkAdminDrops() {
   })
   return { transfer, retention, remove }
 }
+
+export function useArchivedDrops(enabled = true) {
+  return useQuery({
+    queryKey: ['drops', 'archived'],
+    // An older replica may ignore the state filter during a rolling upgrade.
+    queryFn: async () => (await whole('/api/v1/drops', { state: 'archived' })).filter((d) => d.state === 'archived'),
+    retry: false,
+    enabled,
+  })
+}
+
+export type ArchiveAction = 'archive' | 'restore' | 'delete'
+
+export function removeDrop(drop: Drop) {
+  if (drop.state === 'archived' && !drop.archiveRevision) throw new Error('Refresh the archive before deleting this drop.')
+  const query = drop.state === 'archived' ? `/archive?revision=${enc(drop.archiveRevision!)}` : ''
+  return api<void>(`/api/v1/drops/${enc(drop.slug)}${query}`, { method: 'DELETE' })
+}
+
+export function useArchiveAction(drop: Drop, onDone: (result: Drop | void) => void) {
+  const qc = useQueryClient()
+  const { slug, archiveRevision: revision } = drop
+  return useMutation<Drop | void, Error, ArchiveAction>({
+    mutationFn: (action) => {
+      if (!revision) throw new Error('Refresh the page and try again.')
+      if (action === 'delete') return removeDrop(drop)
+      return api<Drop>(`/api/v1/drops/${enc(slug)}/${action}`, { method: 'POST', body: { revision } })
+    },
+    onSuccess: (result) => {
+      onDone(result)
+      if (drop.state === 'archived') {
+        qc.setQueryData<Drop[]>(['drops', 'archived'], (list) => list?.filter((d) => d.slug !== slug))
+      }
+      for (const key of [keys.drop, keys.dropDB, keys.dropAssets, keys.people, keys.comments, keys.versions, keys.slug]) {
+        qc.removeQueries({ queryKey: key(slug) })
+      }
+    },
+    onSettled: async () => {
+      await Promise.all([invalidateListings(qc), ...[['admin'], ['userDrops'], keys.notifications].map((queryKey) => qc.invalidateQueries({ queryKey }))])
+    },
+  })
+}

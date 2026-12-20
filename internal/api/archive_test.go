@@ -155,7 +155,7 @@ func TestArchiveAPI(t *testing.T) {
 	counts["all"], counts["online"] = 1.0, 0.0
 	require.Equal(t, counts, request("GET", admin+"&q=muse", "admin", "", 200)["stateCounts"])
 	request("GET", admin+"&state=typo", "admin", "", 400)
-	del := path + "?revision=" + rev(a)
+	del := path + "/archive?revision=" + rev(a)
 	request("DELETE", path, "alice", "", 404)
 	f.users["alice"].Kind = auth.KindToken
 	request("DELETE", del, "alice", "", 403)
@@ -166,8 +166,22 @@ func TestArchiveAPI(t *testing.T) {
 	request("DELETE", del, "alice", "", 409)
 	a = request("POST", path+"/archive", "admin", body(rev(restored)), 200)
 	request("DELETE", del, "alice", "", 409)
-	request("DELETE", path+"?revision="+rev(a), "admin", "", 204)
+	request("DELETE", path+"/archive?revision="+rev(a), "admin", "", 204)
 	f.deployDrop(t, "alice", "museum")
 	request("DELETE", del, "alice", "", 409)
 	request("GET", path, "alice", "", 200)
+}
+
+func TestArchiveIncompleteRevision(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.deployDrop(t, "alice", "museum")
+	d, err := f.st.Drops().GetBySlug(ctx, "museum")
+	require.NoError(t, err)
+	d.ArchivedAt = &f.now
+	missing := "missing"
+	d.CurrentDeployID = &missing
+	b := newReprBuilder(f.st, f.deps.DropURL, f.deps.PreviewURL, d.OwnerID, nil)
+	b.deploys = f.svc
+	require.Empty(t, b.drop(ctx, d).ArchiveRevision)
 }

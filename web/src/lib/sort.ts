@@ -1,7 +1,7 @@
 import type { Drop } from '../api/types'
 import { timeBadge } from './expiry'
 
-export type SortKey = 'updated' | 'name' | 'expires' | 'likes' | 'attention'
+export type SortKey = 'updated' | 'name' | 'expires' | 'likes' | 'attention' | 'archived' | 'oldest'
 
 /**
  * SORTS is the sort menu, in its order. The attention order is not in it: only the list's Status
@@ -35,7 +35,7 @@ export function needRank(drop: Drop, meId: string, now: Date = new Date()): 0 | 
  * attention order first, A to Z and the soonest end first. The headers draw it, so the arrow says what
  * the list shows: down for descending (newest first), up for ascending (A to Z).
  */
-export const NATURAL: Record<SortKey, 'ascending' | 'descending'> = { updated: 'descending', likes: 'descending', name: 'ascending', expires: 'ascending', attention: 'ascending' }
+export const NATURAL: Record<SortKey, 'ascending' | 'descending'> = { archived: 'descending', oldest: 'ascending', updated: 'descending', likes: 'descending', name: 'ascending', expires: 'ascending', attention: 'ascending' }
 
 /** direction is how a sort, reversed or not, actually orders the list. */
 export function direction(key: SortKey, desc: boolean): 'ascending' | 'descending' {
@@ -64,6 +64,11 @@ export function sortDrops(drops: Drop[], key: SortKey, meId: string, now: Date =
 function sorted(drops: Drop[], key: SortKey, meId: string, now: Date): Drop[] {
   const out = [...drops]
   switch (key) {
+    case 'oldest':
+    case 'archived': {
+      const time = (d: Drop) => new Date(d.archivedAt ?? d.updatedAt).getTime()
+      return out.sort((a, b) => (key === 'oldest' ? time(a) - time(b) : time(b) - time(a)) || a.slug.localeCompare(b.slug))
+    }
     case 'updated':
       return out.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime() || a.slug.localeCompare(b.slug))
     case 'name':

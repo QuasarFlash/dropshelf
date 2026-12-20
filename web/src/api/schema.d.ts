@@ -683,8 +683,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete a drop
-         * @description Release the name and schedule the contents for removal. An archived drop requires a session and the current revision.
+         * Delete an active drop
+         * @description Release the name and schedule the contents for removal.
          */
         delete: operations["deleteDrop"];
         options?: never;
@@ -730,7 +730,11 @@ export interface paths {
          * @description Stop hosting the drop and reserve its name. Keep its stored versions and data until deletion. Requires an owner or admin session.
          */
         post: operations["archiveDrop"];
-        delete?: never;
+        /**
+         * Delete an archived drop
+         * @description Release the reserved name and schedule the contents for removal. Requires an owner or admin session and the current revision.
+         */
+        delete: operations["deleteArchivedDrop"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5956,10 +5960,7 @@ export interface operations {
     };
     deleteDrop: {
         parameters: {
-            query?: {
-                /** @description For archived drops only. Pass archiveRevision to confirm permanent deletion. */
-                revision?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The drop. */
@@ -6003,7 +6004,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description A deploy is in progress. */
+            /** @description The drop changed or has work in progress. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6228,6 +6229,75 @@ export interface operations {
             };
             /** @description Declare application/json. */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteArchivedDrop: {
+        parameters: {
+            query?: {
+                /** @description For archived drops only. Pass archiveRevision to confirm permanent deletion. */
+                revision?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The drop. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The caller is neither the drop's owner nor an admin, or the request failed the CSRF check. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown slug or id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The drop changed or the revision is missing. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

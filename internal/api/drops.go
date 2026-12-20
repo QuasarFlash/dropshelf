@@ -583,20 +583,27 @@ func (h *handlers) patchDrop(w http.ResponseWriter, r *http.Request) {
 // admin.force_delete from this route and from the operator toolbox alike. Either way the deploy
 // service tells the slug cache.
 func (h *handlers) deleteDrop(w http.ResponseWriter, r *http.Request) {
-	var drop *store.Drop
-	var ok bool
-	if q := r.URL.Query(); q.Has("revision") {
-		drop, ok = h.confirmedDrop(w, r, q.Get("revision"))
-		if ok && drop.ArchivedAt == nil {
-			writeErr(w, r, deploy.ErrArchiveConflict)
-			return
-		}
-	} else {
-		drop, ok = h.administeredDrop(w, r)
+	drop, ok := h.administeredDrop(w, r)
+	if ok {
+		h.deleteConfirmed(w, r, drop)
 	}
+}
+
+// An older server must never interpret archive deletion as an ordinary
+// deletion if another tab has restored the drop or reused its address.
+func (h *handlers) deleteArchivedDrop(w http.ResponseWriter, r *http.Request) {
+	drop, ok := h.confirmedDrop(w, r, r.URL.Query().Get("revision"))
 	if !ok {
 		return
 	}
+	if drop.ArchivedAt == nil {
+		writeErr(w, r, deploy.ErrArchiveConflict)
+		return
+	}
+	h.deleteConfirmed(w, r, drop)
+}
+
+func (h *handlers) deleteConfirmed(w http.ResponseWriter, r *http.Request, drop *store.Drop) {
 	if p := principal(r); p.Admin && drop.OwnerID != p.UserID {
 		if err := h.Admin.DeleteConfirmed(r.Context(), h.actorOf(r), drop); err != nil {
 			writeErr(w, r, err)

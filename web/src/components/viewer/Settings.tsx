@@ -7,6 +7,9 @@ import Avatar from '../ui/Avatar'
 import { section, sectionHead, sectionTitle } from './box'
 import DetailsForm from '../drop/DetailsForm'
 import DataSection from './DataSection'
+import { useState } from 'react'
+import Button from '../ui/Button'
+import ArchiveDialog from '../drops/ArchiveDialog'
 import DeleteSection from './DeleteSection'
 
 /**
@@ -32,6 +35,7 @@ export default function Settings({
   /** askDelete says the reader arrived from Delete… (#delete), which opens the confirmation. */
   askDelete?: boolean
 }) {
+  const [archiving, setArchiving] = useState(false)
   const administer = canAdminister(drop, me)
   return (
     <div className="grid px-4 pt-2 pb-4">
@@ -57,6 +61,18 @@ export default function Settings({
         {administer ? <SharingPanel drop={drop} me={me} /> : <ReaderAccess drop={drop} me={me} />}
       </section>
       <DataSection drop={drop} instance={instance} className={section} />
+      {administer && drop.archiveRevision && (
+        <section className={section}>
+          <div className="flex items-center gap-3 rounded-card p-3 text-label shadow-[inset_0_0_0_1px_var(--line)]">
+            <div className="min-w-0 flex-1">
+              <h3 className="font-semibold">Archive this drop</h3>
+              <p className="text-xs text-text-muted">Take it offline and keep its address reserved.</p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setArchiving(true)}>Archive</Button>
+          </div>
+          {archiving && <ArchiveDialog drop={drop} action="archive" onClose={() => setArchiving(false)} onDone={onDeleted} />}
+        </section>
+      )}
       {administer && (
         <div data-section="delete" className={section}>
           <DeleteSection key={drop.slug} drop={drop} onDeleted={onDeleted} asked={askDelete} />

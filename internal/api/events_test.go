@@ -232,6 +232,14 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 		{op: "restoreDrop", call: func() call {
 			return call{method: "POST", path: "/api/v1/drops/ev-one/restore", user: "alice", body: `{"revision":"` + revision + `"}`}
 		}, event: "drop.restore", target: func() string { return "ev-one" }},
+		{op: "deleteArchivedDrop", setup: func() {
+			f.deployDrop(t, "alice", "ev-archived")
+			_, d := f.do(t, call{method: "GET", path: "/api/v1/drops/ev-archived", user: "alice"})
+			_, ar := f.do(t, call{method: "POST", path: "/api/v1/drops/ev-archived/archive", user: "alice", body: `{"revision":"` + d["archiveRevision"].(string) + `"}`})
+			revision = ar["archiveRevision"].(string)
+		}, call: func() call {
+			return call{method: "DELETE", path: "/api/v1/drops/ev-archived/archive?revision=" + revision, user: "alice"}
+		}, event: "drop.delete", target: func() string { return "ev-archived" }},
 		{op: "deleteDrop", call: func() call {
 			return call{method: "DELETE", path: "/api/v1/drops/ev-one", user: "alice"}
 		}, event: "drop.delete", target: func() string { return "ev-one" }},
