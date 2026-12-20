@@ -424,15 +424,28 @@ test('Settings: Stays online saves on change, Who can view patches the visibilit
   expect(within(d).getByRole('heading', { name: 'Delete this drop' })).toBeInTheDocument()
 })
 
-test('Settings groups Archive above Delete and opens the delete confirmation in the same group', async () => {
+test('Settings groups Archive above Delete and confirms one action at a time in place', async () => {
   server({ drops: [{ ...lunch, archiveRevision: 'reviewed' }, other] })
   mount('/drops/lunch#settings')
   const d = await dialog()
   const actions = within(await within(d).findByRole('group', { name: 'Drop actions' }))
   expect(actions.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Archive this drop', 'Delete this drop'])
+  await userEvent.click(actions.getByRole('button', { name: 'Archive' }))
+  const archive = actions.getByRole('group', { name: 'Confirm archiving lunch' })
+  expect(archive).toHaveTextContent('lunch.drop.example.com')
+  expect(archive).toHaveTextContent('This drop will go offline')
+  expect(within(archive).getByRole('button', { name: 'Cancel' })).toHaveFocus()
+  expect(actions.queryByText('Delete this drop')).not.toBeInTheDocument()
+  expect(actions.queryByRole('button', { name: 'Delete…' })).not.toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(actions.getByRole('button', { name: 'Archive' })).toHaveFocus())
   await userEvent.click(actions.getByRole('button', { name: 'Delete…' }))
   expect(actions.getByRole('textbox', { name: 'Type lunch to confirm' })).toHaveFocus()
-  expect(actions.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+  expect(actions.queryByText('Archive this drop')).not.toBeInTheDocument()
+  expect(actions.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+  await userEvent.click(actions.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(actions.getByRole('button', { name: 'Delete…' })).toHaveFocus())
+  expect(actions.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Archive this drop', 'Delete this drop'])
 })
 
 // Address (design system 1.16.0): the name is checked as you type, Change address asks once, and the

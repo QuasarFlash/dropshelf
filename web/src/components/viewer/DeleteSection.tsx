@@ -7,18 +7,17 @@ import Button from '../ui/Button'
 import { Input } from '../ui/Input'
 
 /**
- * DeleteSection is the last row in Settings for the owner and admins. Delete… replaces that
- * row with an inline confirmation. The reader must type the drop's name to enable Delete forever.
- * Deleting closes the viewer. Arriving from a drop's Delete… (asked) opens the confirmation at once.
+ * DeleteSection is the last row in Settings for the owner and admins. Delete… replaces both
+ * actions with an inline confirmation. The reader must type the drop's name to enable Delete forever.
+ * Deleting closes the viewer.
  */
-export default function DeleteSection({ drop, onDeleted, asked = false }: { drop: Drop; onDeleted: () => void; asked?: boolean }) {
+export default function DeleteSection({ drop, onDeleted, open, onOpenChange }: {
+  drop: Drop
+  onDeleted: () => void
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const id = useId()
-  const [open, setOpen] = useState(asked)
-  const [wasAsked, setWasAsked] = useState(asked)
-  if (wasAsked !== asked) {
-    setWasAsked(asked)
-    if (asked) setOpen(true)
-  }
   const [typed, setTyped] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -30,7 +29,7 @@ export default function DeleteSection({ drop, onDeleted, asked = false }: { drop
 
   const matches = typed === drop.slug
   function keep() {
-    setOpen(false)
+    onOpenChange(false)
     setTyped('')
     del.reset()
     requestAnimationFrame(() => opener.current?.focus())
@@ -46,7 +45,7 @@ export default function DeleteSection({ drop, onDeleted, asked = false }: { drop
             </h3>
             <span className="text-xs text-text-muted">This drop, all versions, all its saved data and its uploaded assets will be deleted forever.</span>
           </div>
-          <Button ref={opener} variant="danger" size="sm" className="min-w-17" onClick={() => setOpen(true)}>
+          <Button ref={opener} variant="danger" size="sm" className="min-w-17" onClick={() => onOpenChange(true)}>
             Delete…
           </Button>
         </div>
@@ -102,7 +101,7 @@ export default function DeleteSection({ drop, onDeleted, asked = false }: { drop
           )}
           <div className="grid grid-cols-2 gap-1.5">
             <Button variant="secondary" onClick={keep} disabled={del.isPending}>
-              Keep it
+              Cancel
             </Button>
             {/* Filled once it is ready: the one irreversible action here. */}
             <Button type="submit" variant="danger" disabled={!matches} loading={del.isPending} className="enabled:bg-danger enabled:text-danger-fg">

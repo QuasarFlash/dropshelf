@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, CalendarClock, Trash2 } from 'lucide-react'
-import { useId, useState, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useNavigate } from 'react-router'
 import { detailOf } from '../../api/client'
 import { useArchiveAction, type ArchiveAction } from '../../api/queries'
@@ -17,19 +17,22 @@ const stamp = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle:
 const icons = { archive: Archive, restore: ArchiveRestore, delete: Trash2 }
 const labels = { archive: 'Archive', restore: 'Restore', delete: 'Delete forever' }
 
-export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDone, fallbackFocus, admin: inAdmin = false }: {
+export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDone, fallbackFocus, admin: inAdmin = false, inline = false }: {
   drop: Drop
   action: ArchiveAction
   onClose: () => void
   onDone?: () => void
   fallbackFocus?: RefObject<HTMLElement | null>
   admin?: boolean
+  inline?: boolean
 }) {
   // A background refetch can replace the drop at this address during confirmation.
   const [drop] = useState(initialDrop)
   const id = useId()
   const [typed, setTyped] = useState('')
   const [now] = useState(() => Date.now())
+  const cancel = useRef<HTMLButtonElement>(null)
+  useEffect(() => { cancel.current?.focus() }, [])
   const navigate = useNavigate()
   const toast = useToast()
   const { slug, archivedDeploy, waitingVersion, archiveMaxAgeDays: days } = drop
@@ -51,6 +54,67 @@ export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDo
     } else toast.show(`${name} deleted`)
   })
 
+  function cancelOnEscape(event: KeyboardEvent<HTMLButtonElement>) {
+    if (inline && event.key === 'Escape' && !mutation.isPending) {
+      event.stopPropagation()
+      onClose()
+    }
+  }
+
+  const buttons = (
+    <>
+      <Button ref={inline ? cancel : undefined} variant="secondary" disabled={mutation.isPending} onClick={onClose} onKeyDown={cancelOnEscape}>
+        Cancel
+      </Button>
+      <Button
+        variant={deleting ? 'danger' : 'primary'}
+        disabled={!drop.archiveRevision || (deleting && typed !== slug)}
+        loading={mutation.isPending}
+        onClick={() => mutation.mutate(action)}
+        onKeyDown={cancelOnEscape}
+      >
+        {labels[action]}
+      </Button>
+    </>
+  )
+  const archive = action === 'archive' && (
+    <>
+      <p>
+        {drop.currentDeploy ? 'This drop will go offline.' : `This draft will move to ${own ? 'Archived' : 'its owner’s archive'}.`}{' '}
+        Its address stays reserved. You can restore it from {own ? 'Archived' : 'Admin → Drops'} with its versions, data and comments.
+      </p>
+      {!!days && (
+        <p className="flex gap-2 rounded-md bg-warning-soft p-3 text-warning">
+          <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>Restore within <b>{formatCount(days, 'day')}</b> to avoid permanent deletion. If you archive now, the deadline is {stamp.format(new Date(now + days * 86400000))}.</span>
+        </p>
+      )}
+    </>
+  )
+  const error = mutation.isError && <p role="alert" className="text-danger">{detailOf(mutation.error)}</p>
+
+  if (inline && action === 'archive') {
+    return (
+      <div
+        role="group"
+        aria-label={`Confirm archiving ${slug}`}
+        data-escape-stays
+        className="grid gap-2.5 bg-sunken p-3 text-label animate-in fade-in slide-in-from-bottom-1 duration-200 motion-reduce:animate-none"
+      >
+        <div className="grid gap-1">
+          <h3 className="flex items-center gap-1.5 font-semibold">
+            <Archive aria-hidden="true" className="size-4" />
+            Archive this drop?
+          </h3>
+          <code className="font-mono text-xs text-text-muted [overflow-wrap:anywhere]">{hostOf(drop)}</code>
+        </div>
+        {archive}
+        {error}
+        <div className="grid grid-cols-2 gap-1.5">{buttons}</div>
+      </div>
+    )
+  }
+
   return (
     <Dialog
       open
@@ -59,30 +123,10 @@ export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDo
       icon={<Icon />}
       title={deleting ? `Delete ${name} forever?` : `${labels[action]} ${name}?`}
       description={hostOf(drop)}
-      footer={
-        <>
-          <Button variant="outline" disabled={mutation.isPending} onClick={onClose}>Cancel</Button>
-          <Button variant={deleting ? 'danger' : 'primary'} disabled={!drop.archiveRevision || (deleting && typed !== slug)} loading={mutation.isPending} onClick={() => mutation.mutate(action)}>
-            {labels[action]}
-          </Button>
-        </>
-      }
+      footer={buttons}
     >
       <div className="grid gap-3.5 text-label text-text">
-        {action === 'archive' && (
-          <>
-            <p>
-              {drop.currentDeploy ? 'This drop will go offline.' : `This draft will move to ${own ? 'Archived' : 'its owner’s archive'}.`}{' '}
-              Its address stays reserved. You can restore it from {own ? 'Archived' : 'Admin → Drops'} with its versions, data and comments.
-            </p>
-            {!!days && (
-              <p className="flex gap-2 rounded-md bg-warning-soft p-3 text-warning">
-                <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-                <span>Restore within <b>{formatCount(days, 'day')}</b> to avoid permanent deletion. If you archive now, the deadline is {stamp.format(new Date(now + days * 86400000))}.</span>
-              </p>
-            )}
-          </>
-        )}
+        {archive}
         {!drop.archiveRevision && <p role="alert">Version details are unavailable. Refresh the page and try again.</p>}
         {action === 'restore' && drop.archiveRevision && (
           <>
@@ -105,7 +149,7 @@ export default function ArchiveDialog({ drop: initialDrop, action, onClose, onDo
             </div>
           </>
         )}
-        {mutation.isError && <p role="alert" className="text-danger">{detailOf(mutation.error)}</p>}
+        {error}
       </div>
     </Dialog>
   )

@@ -113,8 +113,10 @@ kubectl -n dropshelf logs job/dropshelf-migrate
 The schema never rolls back, so what is safe depends on how far you go back:
 
 - **To another patch of the same line:** always safe, with nothing to plan.
-- **To the previous minor release:** safe, because its binary runs against the new schema. Run
-  `helm rollback dropshelf -n dropshelf`, which returns to the previous Helm revision and its image.
+- **To the previous minor release:** check the target revision first. If any drop is archived,
+  the target must [keep archived drops offline](#check-archive-support-before-upgrading).
+  An older server that ignores archives can serve those files again. Once you have checked
+  the previous Helm revision and its image, run `helm rollback dropshelf -n dropshelf`.
 - **More than one minor release back:** not supported. Restore the backup you took before the
   upgrade instead, together with the release that took it.
 
