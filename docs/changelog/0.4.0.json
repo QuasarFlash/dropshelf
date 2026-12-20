@@ -3,12 +3,12 @@
   "summary": "Members' agents find and ask the queries a drop lists, and a drop can list a query on its own documents.",
   "readFirst": [
     { "area": "connectors", "title": "The source name `documents` is now the built-in one", "body": "The server makes a source of that name for queries on a drop's own documents. If one of your sources already has the name, rename it before upgrading, or those queries stay off and the server logs a warning at start." },
-    { "area": "self-hosting", "title": "A migration for listed queries", "body": "The server adds columns and a table at start, and a v0.3.0 server keeps running against the upgraded database. Finish a rolling update before anyone publishes a query on a drop's own documents, since a v0.3.0 server cannot run one." },
-    { "area": "agents", "title": "`drop` on `GET /api/v1/admin/queries` matches part of a slug", "body": "It lists the queries of every drop whose slug contains the text, where it took one whole slug before. A script that filters by a slug and expects one drop's queries should check each row's drop." }
+    { "area": "self-hosting", "title": "A migration for listed queries", "body": "The server adds columns and a table at start, and a v0.3.0 server keeps running against the upgraded database. Finish a rolling update before anyone publishes a query on a drop's own documents, since a v0.3.0 server cannot run one." }
   ],
   "items": [
     { "area": "agents", "kind": "new", "title": "Ask your drop", "body": "A drop lists a query with `listed: true` and a description, and a member's agent finds it with the MCP tool `find_queries` and asks it with `ask_query`, getting the answer the page gets. An agent sees only the queries of drops its member may open.", "href": "/docs/use/listed-queries" },
     { "area": "agents", "kind": "new", "title": "Listed queries from the terminal", "body": "`dropshelf queries` lists a drop's queries and what each takes, `dropshelf queries find <question>` searches every drop you can open, and `dropshelf queries ask <query>` prints the answer.", "href": "/docs/agents/cli" },
+    { "area": "agents", "kind": "improved", "breaking": true, "title": "`drop` on `GET /api/v1/admin/queries` matches part of a slug", "body": "The filter returns queries for every drop whose slug contains the text. If your script expects an exact match, check each row's drop." },
 
     { "area": "feedback", "kind": "improved", "title": "Reactions in `dropshelf comments`", "body": "The CLI prints each comment's and each reply's reactions under its text.", "href": "/docs/agents/cli", "prs": [13] },
 

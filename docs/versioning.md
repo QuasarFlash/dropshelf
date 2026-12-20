@@ -174,8 +174,9 @@ installed only when named (`dropshelf upgrade --to v1.5.0-rc.1`).
 2. Write the release's entry in `docs/changelog/X.Y.Z.json`. Give each main change one area and
    one kind. The website's changelog and the notes on the GitHub release are both written from it.
    `make release-notes VERSION=vX.Y.Z` prints the notes.
-3. Put every breaking change and any other upgrade tasks in
-   [Read first](../contributing/release/entry.md#read-first). Say what the reader needs to do.
+3. File security fixes under `security` with their advisory identifiers. Mark each breaking item
+   with `"breaking": true`. Check [Read first](../contributing/release/entry.md#read-first)
+   for those items and any other upgrade tasks. Say what the reader needs to do.
 4. Decide whether `compat.MinCLI` moves, and say so either way when the API changed.
 5. For a patch on an older line: tag it from `release/vX.Y`, not from `main`.
 6. Tag, and let the release workflow publish the image, the chart, the signed CLI archives and the

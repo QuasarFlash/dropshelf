@@ -91,6 +91,7 @@ func TestProblems(t *testing.T) {
 		{"an unknown area", func(r *Release) { r.Items[0].Area = "sharing" }, "", `area "sharing" is not one of`},
 		{"an unknown kind", func(r *Release) { r.Items[0].Kind = "added" }, "", `kind "added" is not one of`},
 		{"a kind on a note", func(r *Release) { r.ReadFirst[0].Kind = KindNew }, "", "has no kind"},
+		{"a breaking flag on a note", func(r *Release) { r.ReadFirst[0].Breaking = true }, "", "mark the item as breaking"},
 		{"a title with a full stop", func(r *Release) { r.Items[1].Title = "A faster list." }, "", "item 2: a title takes no full stop"},
 		{"a body without one", func(r *Release) { r.Items[1].Body = "The list opens at once" }, "", "item 2: a body ends with a full stop"},
 		{"an em-dash", func(r *Release) { r.Items[2].Body = "The viewer " + emDash + " framed nothing." }, "", "item 3: no em-dashes"},
@@ -122,6 +123,37 @@ func TestParseRefusesAFieldTheFormatLacks(t *testing.T) {
 	_, err := Parse([]byte(`{"version":"0.2.0","date":"2027-01-27","summary":"s","items":[]}`))
 	if err == nil || !strings.Contains(err.Error(), `"date"`) {
 		t.Fatalf("err is %v, want the unknown field named", err)
+	}
+}
+
+func TestBreakingFlag(t *testing.T) {
+	const entry = `{"version":"0.2.0","summary":"A fix.","items":[{"area":"security","kind":"fixed","title":"Session checks","body":"Sign in again.","breaking":true}]}`
+	r, err := Parse([]byte(entry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Problems(r, "", nil); len(got) > 0 || !r.Items[0].Breaking {
+		t.Fatalf("a breaking security fix must be valid: %+v, %v", r, got)
+	}
+	if !strings.Contains(Notes(r, true, Credits{}), "### Security\n") {
+		t.Error("the notes by area lack Security")
+	}
+	r, err = Parse([]byte(strings.Replace(entry, "true", "false", 1)))
+	if err != nil || r.Items[0].Breaking || strings.Contains(Notes(r, false, Credits{}), "Read first") {
+		t.Errorf("a false flag must leave the fix out of Read first: %+v, %v", r, err)
+	}
+	for _, value := range []string{`"true"`, "null", "1", "[]", "{}"} {
+		if _, err := Parse([]byte(strings.Replace(entry, "true", value, 1))); err == nil || !strings.Contains(err.Error(), "breaking") {
+			t.Errorf("breaking=%s: want an error naming the flag, got %v", value, err)
+		}
+	}
+	for _, data := range []string{
+		`{"readFirst":[{"area":"agents","title":"Check the script","body":"Run the check.","breaking":false}]}`,
+		strings.Replace(entry, "breaking", "breakng", 1),
+	} {
+		if _, err := Parse([]byte(data)); err == nil {
+			t.Errorf("unexpected field accepted in %s", data)
+		}
 	}
 }
 
@@ -228,6 +260,33 @@ func TestNotes(t *testing.T) {
 	}
 	if order := []int{strings.Index(first, "## What's in it"), strings.Index(first, "### Agents, MCP and CLI"), strings.Index(first, "### Connectors"), strings.Index(first, "### Dashboard and viewer")}; !ascending(order) {
 		t.Errorf("the first release's areas are out of order: %v", order)
+	}
+}
+
+func TestNotesIncludeBreakingItemsOnceInReadFirst(t *testing.T) {
+	r := sound()
+	r.Items[1].Breaking = true
+	r.Items[1].PRs = []int{13}
+	r.Items[2].Breaking = true
+	r.ReadFirst = append(r.ReadFirst, Change{Area: "agents", Title: r.Items[2].Title, Body: "Check the draft address."})
+	notes := Notes(r, false, Credits{ByPull: map[int][]string{13: {"alex"}}})
+	before, changes, ok := strings.Cut(notes, "## New")
+	if !ok || !strings.HasSuffix(before, "## Read first\n\n"+
+		"- **`deploy_site` is gone.** Use `write_drop_files`.\n"+
+		"- **Breaking** · **A draft previews in the viewer.** Check the draft address.\n"+
+		"- **Breaking** · **A faster list.** The list opens at once.\n\n") {
+		t.Errorf("wrong upgrade instructions:\n%s", before)
+	}
+	for _, want := range []string{
+		"## Improved\n\n- **Breaking** · **A faster list.** The list opens at once. Thanks to @alex.",
+		"## Fixed\n\n- **Breaking** · **A draft previews in the viewer.** The viewer framed no preview.",
+	} {
+		if !strings.Contains(changes, want) {
+			t.Errorf("the changes lack %q:\n%s", want, changes)
+		}
+	}
+	if r.ReadFirst[1].Breaking {
+		t.Error("printing notes modified the release")
 	}
 }
 

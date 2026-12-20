@@ -32,8 +32,9 @@ against the new schema until the last old pod stops.
 - `helm` and `kubectl` access to the `dropshelf` namespace.
 - A backup of the database taken right before the upgrade, as in
   [Back up and restore](/docs/self-host/operate/backup). There are no down migrations.
-- The release notes of the target release. Check Read first for breaking changes and any steps
-  you or the people maintaining integrations need to take before upgrading.
+- The [changelog](/changelog) for the versions between your installed version and the target.
+  Check **Read first** for items marked **Breaking** and any other upgrade steps.
+  Select **Security** to review security fixes and their advisory identifiers.
 
 ## Upgrade with Helm
 

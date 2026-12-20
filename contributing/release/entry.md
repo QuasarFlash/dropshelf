@@ -26,12 +26,14 @@ One file per release, named by the version with no "v":
 ```json
 {
   "version": "0.2.0",
-  "summary": "MCP servers become a second kind of connector, and a member can ask for access.",
+  "summary": "Agents manage drops with fewer MCP calls, and the dashboard includes security fixes.",
   "readFirst": [
-    { "area": "agents", "title": "`deploy_site` is gone from the MCP server", "body": "Use `write_drop_files`. A script that names the old tool needs the new one." }
+    { "area": "agents", "title": "One tool for drop sharing", "body": "Replace `list_people`, `set_visibility`, `add_person` and `remove_person` with `share_drop`." }
   ],
   "items": [
-    { "area": "connectors", "kind": "new", "title": "MCP servers as sources", "body": "A drop's page calls declared tools on your company's MCP servers.", "href": "/docs/use/mcp-data" }
+    { "area": "agents", "kind": "new", "breaking": true, "title": "One tool for drop sharing", "body": "Set visibility and roles with `share_drop`.", "href": "/docs/reference/mcp" },
+
+    { "area": "security", "kind": "fixed", "title": "React Router security fixes", "body": "React Router `8.5.4` includes the fixes for `GHSA-mjj8-rxh9-q8f5`, `GHSA-qhgm-jj2j-75wj` and `GHSA-2rq8-3rm6-2w8f`." }
   ]
 }
 ```
@@ -44,6 +46,9 @@ One file per release, named by the version with no "v":
 - `items`: the changes, each with one `area`, one `kind`, a `title`, a `body` and, where a docs page
   says more, an `href` to it (a site path that starts with `/docs`). An item that came from someone
   outside the maintainers names its pull requests in `prs`, by number. See "Credit" below.
+- `breaking` is an optional boolean on an item. Set it to `true` if the change breaks an existing
+  integration or workflow. Leave it out otherwise. The item keeps its kind and also appears in
+  [Read first](#read-first).
 
 There is no date. A release's date is its tag's, and a file that carries one is refused.
 
@@ -73,6 +78,7 @@ of it. These are the areas, in the order the changelog shows them:
 | `connectors` | Connectors | Connectors | Company data in a drop: SQL sources, queries and their checks, MCP servers as sources, connections, the admin's connector settings. |
 | `dashboard` | Dashboard | Dashboard and viewer | The web app itself: its shell, lists, search, the viewer and its toolbar, themes, keyboard use. |
 | `self-hosting` | Self-hosting | Self-hosting | Running an instance: install, the image and chart, configuration, storage, the database, limits, metrics and logs, backup, the admin panel. |
+| `security` | Security | Security | Security fixes, advisories and changes that protect an instance or its data, including fixes in dependencies. |
 
 The short label is what the changelog shows on a chip and next to a group of changes. The label is
 the area's full name, used as a heading. The key is what a release file, the changelog's address
@@ -83,18 +89,20 @@ the area's full name, used as a heading. The key is what a release file, the cha
 Most changes can be seen from the dashboard, the CLI and an agent at once, so "where is it" does not
 settle the area. Use these rules, in order:
 
-1. **File a change by what the reader can now do, not by where they click.** A new sharing option is
+1. **File security fixes under Security**, even when they affect the dashboard, a connector or a
+   dependency. Keep routine sign-in and sharing changes under Access.
+2. **File a change by what the reader can now do, not by where they click.** A new sharing option is
    Access, although its control is in the dashboard and it has a CLI flag. A pinned comment from the
    terminal is Feedback.
-2. **Dashboard is for the web app as a thing**: its shell, lists, viewer, themes and layout. A change
+3. **Dashboard is for the web app as a thing**: its shell, lists, viewer, themes and layout. A change
    that only moves, restyles or speeds up a screen goes here.
-3. **Agents is for the surface as a thing**: a new or changed command, tool, route, guide or sign-in
+4. **Agents is for the surface as a thing**: a new or changed command, tool, route, guide or sign-in
    for software. A feature that also gained a tool is filed under the feature's own area, and its
    body names the tool.
-4. **Self-hosting is for whoever runs the instance.** A setting, a limit, a metric or an install step
+5. **Self-hosting is for whoever runs the instance.** A setting, a limit, a metric or an install step
    goes here, even when it switches on a feature of another area. If members also see something
    new, write two items, one for each reader.
-5. If two areas still fit, pick the one whose readers would be more surprised to miss it.
+6. If two areas still fit, pick the one whose readers would be more surprised to miss it.
 
 One change is one item. Do not repeat an item under a second area to make it easier to find.
 
@@ -108,7 +116,7 @@ One change is one item. Do not repeat an item under a second area to make it eas
   `lib/changelog.ts`, and `components/changelog/glyphs.tsx`), and needs the new area before it
   copies a file that uses it.
 - Ask the maintainers before adding an area. Do not add one because a release has a change that
-  fits badly: rule 5 above places it.
+  fits badly. Use the last rule above.
 
 ## The kinds
 
@@ -120,9 +128,10 @@ One change is one item. Do not repeat an item under a second area to make it eas
 
 - A patch release changes no surface, so it has no `new` item: only `fixed`, and an `improved` item
   for a change the rules still call a patch, such as a clearer message.
-- A removal or a change that breaks something is not a kind. It goes in Read first, and the item
-  that replaces it, if there is one, is `new` or `improved`.
-- A security fix is `fixed`, comes first in its area, and names its advisory when there is one.
+- For a breaking change, choose the usual kind and add `"breaking": true`. The label **Breaking**
+  appears beside **New**, **Improved** or **Fixed**.
+- A security fix has `"area": "security"` and `"kind": "fixed"`. Name the affected component
+  and include every advisory identifier. Mark it as breaking only if it breaks existing use.
 - In the first release every item is `new`.
 
 ## Tone
@@ -183,11 +192,16 @@ made it.
 ## Read first
 
 **What would an operator or someone maintaining an integration need to check, change or plan
-before upgrading?** Put those actions in `readFirst`. If readers can safely discover a change
+before upgrading?** Put those actions in **Read first**. If readers can safely discover a change
 after upgrading, keep it in the regular items or leave it out.
 
-The changelog combines these notes across releases into one upgrade checklist. Write one note
-per task that makes sense on its own. Keep related steps together.
+The changelog combines these notes across releases into one upgrade checklist. It keeps the
+whole checklist when a reader filters changes by area.
+
+Each item marked `"breaking": true` appears here automatically. Say what to do in its body.
+If the upgrade needs separate instructions, add a `readFirst` note with the **same area and
+title**. Its body replaces the item's body in the checklist so the task appears once.
+Put other upgrade tasks in `readFirst` too. Write one note per task and keep related steps together.
 
 | Include | Tell the reader |
 | --- | --- |
@@ -206,7 +220,8 @@ The [versioning policy](../../docs/versioning.md) says which changes a release m
 
 - `title`: what changed, as a statement: "Kept history is now two settings".
 - `body`: what to do, in one or two sentences. Every note says what to do.
-- `area`: the area the change belongs to, by the same rules as an item. A note has no `kind`.
+- `area`: the area the change belongs to, by the same rules as an item. A note takes neither
+  `kind` nor `breaking`.
 
 Leave `readFirst` out when there is nothing. Never write "No breaking changes".
 
@@ -225,7 +240,8 @@ Leave `readFirst` out when there is nothing. Never write "No breaking changes".
 - [ ] The file is named for its version and has no date.
 - [ ] Every item has one area and kind. No two titles cover the same change.
 - [ ] Every title says what the reader gets, and every body is at most two sentences.
-- [ ] Each `readFirst` note gives a concrete upgrade task that stands alone. No task is missing.
+- [ ] Every breaking item appears once in **Read first**, with a concrete upgrade task.
+- [ ] Security fixes appear under **Security** with their advisory identifiers.
 - [ ] Every command, tool, key and number is checked against the code.
 - [ ] Every pull request from outside the maintainers is named on the item it became.
 - [ ] `go test ./internal/changelog/` passes, and `make release-notes` prints notes that read well.

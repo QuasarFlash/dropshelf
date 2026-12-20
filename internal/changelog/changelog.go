@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -43,6 +44,7 @@ var Areas = []Area{
 	{"connectors", "Connectors", "Connectors"},
 	{"dashboard", "Dashboard", "Dashboard and viewer"},
 	{"self-hosting", "Self-hosting", "Self-hosting"},
+	{"security", "Security", "Security"},
 }
 
 // The kinds of change.
@@ -57,16 +59,48 @@ var Kinds = []string{KindNew, KindImproved, KindFixed}
 
 // Change is one change in a release, or one note in its Read first, which has no kind.
 type Change struct {
-	Area  string `json:"area"`
-	Kind  string `json:"kind,omitempty"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	Area string `json:"area"`
+	Kind string `json:"kind,omitempty"`
+	// Breaking puts the item in Read first as well as under its kind.
+	Breaking bool   `json:"breaking,omitempty"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
 	// Href is a docs page that says more, as a site path: /docs/use/share.
 	Href string `json:"href,omitempty"`
 	// PRs are the pull requests the change came from, by number. The notes thank the people who
 	// opened them and the co-authors their commits name, other than the maintainers (see Credits).
 	// An item may carry them; a Read first note may not.
 	PRs []int `json:"prs,omitempty"`
+}
+
+// UnmarshalJSON distinguishes an omitted breaking flag from null (which encoding/json
+// silently accepts for a bool) and from a flag supplied on a note.
+func (c *Change) UnmarshalJSON(data []byte) error {
+	type plain Change
+	var v struct {
+		plain
+		Breaking json.RawMessage `json:"breaking"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*c = Change(v.plain)
+	if v.Breaking == nil {
+		return nil
+	}
+	if c.Kind == "" {
+		return fmt.Errorf("breaking belongs on an item with a kind")
+	}
+	switch string(v.Breaking) {
+	case "true":
+		c.Breaking = true
+	case "false":
+	default:
+		return fmt.Errorf("breaking must be true or false")
+	}
+	return nil
 }
 
 // Release is a release file.
@@ -155,6 +189,9 @@ func Problems(r Release, name string, pages map[string]bool) []string {
 		}
 		if !withKind && len(c.PRs) > 0 {
 			out = append(out, where+": a Read first note names no pull requests; name them on the item")
+		}
+		if !withKind && c.Breaking {
+			out = append(out, where+": mark the item as breaking instead of its Read first note")
 		}
 		seen := map[int]bool{}
 		for _, n := range c.PRs {
@@ -305,6 +342,26 @@ const (
 	image = "ghcr.io/dropshelf/dropshelf"
 )
 
+// upgradeNotes keeps the author's instructions when a matching note exists, then adds
+// the remaining breaking changes in file order. Only the regular items carry credits.
+func (r Release) upgradeNotes() []Change {
+	notes := slices.Clone(r.ReadFirst)
+	for _, item := range r.Items {
+		if !item.Breaking {
+			continue
+		}
+		i := slices.IndexFunc(notes, func(n Change) bool {
+			return n.Area == item.Area && n.Title == item.Title
+		})
+		if i >= 0 {
+			notes[i].Breaking = true
+			continue
+		}
+		notes = append(notes, Change{Area: item.Area, Title: item.Title, Body: item.Body, Breaking: true})
+	}
+	return notes
+}
+
 // Notes is the text of the release on GitHub, in Markdown: what the release is, what to read before
 // upgrading, the changes by kind, how to get it, and where to read more. It says nothing the release
 // file does not, so approving the file approves the notes.
@@ -319,7 +376,11 @@ func Notes(r Release, first bool, credits Credits) string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	item := func(c Change) {
-		line("- **%s.** %s%s", c.Title, c.Body, credits.thanks(c))
+		var label string
+		if c.Breaking {
+			label = "**Breaking** · "
+		}
+		line("- %s**%s.** %s%s", label, c.Title, c.Body, credits.thanks(c))
 	}
 	list := func(heading string, changes []Change) {
 		if len(changes) == 0 {
@@ -341,7 +402,7 @@ func Notes(r Release, first bool, credits Credits) string {
 	}
 
 	line("%s", r.Summary)
-	list("Read first", r.ReadFirst)
+	list("Read first", r.upgradeNotes())
 	if first {
 		// Everything is new in the first release, and there is a lot of it: one group per area.
 		line("\n## What's in it")

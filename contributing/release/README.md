@@ -12,8 +12,9 @@ Read each of these files when you reach the relevant step.
 ## How a release is written about
 
 Write each release once in `docs/changelog/<version>.json`. Give each main change one area and
-one kind (new, improved, fixed). Keep the entry compact and list any steps readers need to take
-before upgrading. The same file supplies the GitHub notes and the website changelog.
+one kind (new, improved, fixed). Use the `security` area for security fixes. Mark breaking
+items with `"breaking": true` so they also appear in **Read first**. The same file supplies
+the GitHub notes and the website changelog.
 
 | What the reader sees | Made from the file by |
 | --- | --- |
@@ -67,7 +68,8 @@ If nothing a reader would notice changed, say that there is nothing to release, 
 
 Write `docs/changelog/<version>.json` using the [changelog guide](entry.md). Read the titles
 together. Merge related changes, fold useful details into the body and cut minor polish.
-Keep every security advisory. Use [Read first](entry.md#read-first) for what an operator or
+File security fixes under **Security** with every advisory identifier. Check that each item
+marked **Breaking** says how to adapt. Use [Read first](entry.md#read-first) for what an operator or
 someone maintaining an integration needs to check, change or plan before upgrading. If a
 change can safely wait until after the upgrade, keep it in the regular items or leave it out.
 Then print the notes the release will carry.
@@ -89,7 +91,7 @@ Show the person, in this order:
    surface changed in a way that could be read two ways, say which way you read it.
 2. **[Read first](entry.md#read-first)**, if there are upgrade actions. Show what changes and
    what the reader should do about it.
-3. **The entry**, as a table: area, kind, title, body.
+3. **The entry**, as a table with the area, kind, breaking flag, title and body.
 4. **The notes**, as `make release-notes` printed them.
 5. **What a yes does:** commits the entry to `main`, pushes it, tags `vX.Y.Z` and pushes the tag,
    which publishes the image, the chart, the CLI and the notes. A published tag is never moved.
