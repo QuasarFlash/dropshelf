@@ -61,6 +61,23 @@ func migrationCount(t *testing.T) int {
 
 func TestConformance(t *testing.T) { runConformance(t, open) }
 
+func TestPoolAfterBurst(t *testing.T) {
+	db := newSchema(t)
+	defer db.Close()
+	require.Equal(t, 16, db.DB().Stats().MaxOpenConnections)
+
+	const burst = 6
+	func() {
+		for range burst {
+			conn, err := db.DB().Conn(t.Context())
+			require.NoError(t, err)
+			defer conn.Close()
+		}
+	}()
+	require.NoError(t, db.Ping(t.Context()))
+	require.Equal(t, burst, db.DB().Stats().Idle)
+}
+
 func TestMigrateIsIdempotentAndSerialised(t *testing.T) {
 	s := open(t)
 	defer s.Close()
