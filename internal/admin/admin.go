@@ -299,6 +299,11 @@ func (s *Service) ForceDelete(ctx context.Context, a Actor, slug string) error {
 	if err != nil {
 		return err
 	}
+	return s.DeleteConfirmed(ctx, a, drop)
+}
+
+// DeleteConfirmed keeps the drop identity checked by a dashboard confirmation.
+func (s *Service) DeleteConfirmed(ctx context.Context, a Actor, drop *store.Drop) error {
 	if err := s.Deploys.Delete(ctx, drop); err != nil {
 		return err
 	}

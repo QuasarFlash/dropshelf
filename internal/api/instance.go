@@ -110,18 +110,20 @@ type DeployRulesRepr struct {
 }
 
 type RetentionRulesRepr struct {
-	Default      string   `json:"default"`   // e.g. 7d
-	Presets      []string `json:"presets"`   // e.g. [1d 7d 30d]
-	MaxCustom    string   `json:"maxCustom"` // e.g. 365d
-	AllowForever bool     `json:"allowForever"`
+	ArchiveMaxAgeDays int      `json:"archiveMaxAgeDays,omitempty"`
+	Default           string   `json:"default"`   // e.g. 7d
+	Presets           []string `json:"presets"`   // e.g. [1d 7d 30d]
+	MaxCustom         string   `json:"maxCustom"` // e.g. 365d
+	AllowForever      bool     `json:"allowForever"`
 }
 
 type LimitsRepr struct {
-	MaxZipBytes     int64 `json:"maxZipBytes"`
-	MaxFiles        int   `json:"maxFiles"`
-	MaxFileBytes    int64 `json:"maxFileBytes"`
-	MaxTotalBytes   int64 `json:"maxTotalBytes"`
-	MaxDropsPerUser int   `json:"maxDropsPerUser"` // 0 means unlimited
+	MaxArchivedBytesPerUser int64 `json:"maxArchivedBytesPerUser,omitempty"`
+	MaxZipBytes             int64 `json:"maxZipBytes"`
+	MaxFiles                int   `json:"maxFiles"`
+	MaxFileBytes            int64 `json:"maxFileBytes"`
+	MaxTotalBytes           int64 `json:"maxTotalBytes"`
+	MaxDropsPerUser         int   `json:"maxDropsPerUser"` // 0 means unlimited
 	// MaxLiveBytesPerUser is the bytes of a member's live deploys, summed over their drops. 0 means
 	// unlimited. What applies to one member is on their own /me.
 	MaxLiveBytesPerUser int64 `json:"maxLiveBytesPerUser"`
@@ -158,11 +160,11 @@ func InstanceFromConfig(cfg *config.Config, version string) InstanceRepr {
 		AuthProvider: cfg.Auth.Provider,
 		BaseDomain:   cfg.Server.BaseDomain,
 		BaseURL:      strings.TrimSuffix(cfg.Server.PublicBaseURL, "/"),
-		Retention: RetentionRulesRepr{Default: cfg.Retention.Default.String(), Presets: presets,
+		Retention: RetentionRulesRepr{ArchiveMaxAgeDays: int(cfg.Retention.ArchiveMaxAge.D().Hours() / 24), Default: cfg.Retention.Default.String(), Presets: presets,
 			MaxCustom: cfg.Retention.MaxCustom.String(), AllowForever: cfg.Retention.AllowForever},
 		Limits: LimitsRepr{MaxZipBytes: int64(cfg.Deploy.MaxZipBytes), MaxFiles: cfg.Deploy.MaxFiles,
 			MaxFileBytes: int64(cfg.Deploy.MaxFileBytes), MaxTotalBytes: int64(cfg.Deploy.MaxTotalBytes),
-			MaxDropsPerUser: cfg.Limits.MaxDropsPerUser, MaxLiveBytesPerUser: int64(cfg.Limits.MaxLiveBytesPerUser)},
+			MaxArchivedBytesPerUser: int64(cfg.Limits.MaxArchivedBytesPerUser), MaxDropsPerUser: cfg.Limits.MaxDropsPerUser, MaxLiveBytesPerUser: int64(cfg.Limits.MaxLiveBytesPerUser)},
 		Tokens:     TokenRulesRepr{DefaultTTL: cfg.Tokens.DefaultTTL.String(), MaxTTL: cfg.Tokens.MaxTTL.String()},
 		Deploy:     DeployRulesRepr{KeepHistory: cfg.Deploy.KeepHistory, KeepDrafts: cfg.Deploy.KeepDrafts},
 		Social:     SocialRulesRepr{MaxCommentBytes: cfg.Social.MaxCommentBytes},

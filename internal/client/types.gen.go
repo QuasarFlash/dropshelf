@@ -90,6 +90,11 @@ type AnchorSpotPoint struct {
 	Y float64 `json:"y"`
 }
 
+type ArchiveConfirmation struct {
+	// The drop's archiveRevision.
+	Revision string `json:"revision"`
+}
+
 type AskAnswer struct {
 	// False when result is a leading part of the answer.
 	Complete bool `json:"complete"`
@@ -419,8 +424,18 @@ type DocumentPage struct {
 }
 
 type Drop struct {
-	CreatedAt time.Time `json:"createdAt"`
-	// null until the first deploy is live.
+	// Deletion deadline. Omitted when unlimited.
+	ArchiveExpiresAt *time.Time `json:"archiveExpiresAt,omitempty"`
+	// Time limit for new archives in whole days. Absent for unlimited.
+	ArchiveMaxAgeDays *int `json:"archiveMaxAgeDays,omitempty"`
+	// Owner and admin confirmation value. Refresh after a conflict.
+	ArchiveRevision *string `json:"archiveRevision,omitempty"`
+	// When the drop went offline.
+	ArchivedAt     *time.Time `json:"archivedAt,omitempty"`
+	ArchivedBytes  *int64     `json:"archivedBytes,omitempty"`
+	ArchivedDeploy *Deploy    `json:"archivedDeploy,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	// null when unpublished or archived.
 	CurrentDeploy *Deploy `json:"currentDeploy"`
 	// From the request or the page's meta description; null when it has none.
 	Description *string `json:"description"`
@@ -436,6 +451,8 @@ type Drop struct {
 	// The subdomain label.
 	Slug   string `json:"slug"`
 	Social Social `json:"social"`
+	// One of: online, unpublished, archived.
+	State *string `json:"state,omitempty"`
 	// What kind of drop it is, fixed when it was created.
 	Type      string    `json:"type"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -500,7 +517,8 @@ type DropDB struct {
 type DropPage struct {
 	Items []Drop `json:"items"`
 	// Pass as cursor= for the next page. Absent on the last page.
-	NextCursor *string `json:"nextCursor,omitempty"`
+	NextCursor  *string        `json:"nextCursor,omitempty"`
+	StateCounts map[string]int `json:"stateCounts,omitempty"`
 	// How many drops the listing matches across all its pages. GET /api/v1/drops answers it on the first page, the one without a cursor; later pages and the other drop listings leave it out.
 	Total *int `json:"total,omitempty"`
 }
@@ -656,6 +674,8 @@ type InstanceDeploy struct {
 }
 
 type InstanceLimits struct {
+	// Retained archive bytes per member. 0 means unlimited.
+	MaxArchivedBytesPerUser *int64 `json:"maxArchivedBytesPerUser,omitempty"`
 	// 0 means unlimited.
 	MaxDropsPerUser int   `json:"maxDropsPerUser"`
 	MaxFileBytes    int64 `json:"maxFileBytes"`
@@ -688,6 +708,8 @@ type InstanceProfiles struct {
 
 type InstanceRetention struct {
 	AllowForever bool `json:"allowForever"`
+	// Maximum age of new archives in whole days. 0 means unlimited.
+	ArchiveMaxAgeDays *int `json:"archiveMaxAgeDays,omitempty"`
 	// Always whole days as Nd, e.g. 7d.
 	Default string `json:"default"`
 	// Always whole days as Nd, e.g. 365d. The ceiling for a custom retention.
@@ -961,7 +983,9 @@ type Owner struct {
 }
 
 type OwnerStats struct {
-	// Live drops owned.
+	ArchivedBytes *int64 `json:"archivedBytes,omitempty"`
+	ArchivedDrops *int   `json:"archivedDrops,omitempty"`
+	// Drops owned, including archived drops.
 	Drops int `json:"drops"`
 	// The bytes of those drops' live deploys. Kept versions and drafts do not count.
 	LiveBytes int64 `json:"liveBytes"`

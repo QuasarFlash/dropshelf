@@ -100,6 +100,13 @@ func (h *handlers) listDrops(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if state := q.Get("state"); state != "" {
+		if state != store.StateArchived || q.Get("all") == "true" || q.Get("shared") == "true" {
+			WriteProblem(w, r, http.StatusBadRequest, "Invalid state", "Use state=archived on your own drops.")
+			return
+		}
+		opts.State = state
+	}
 	opts.Query = q.Get("q")
 	opts.Types = typesQuery(q)
 	// The first page says how many the listing matches in all (Home's count, which a paged listing
@@ -576,12 +583,22 @@ func (h *handlers) patchDrop(w http.ResponseWriter, r *http.Request) {
 // admin.force_delete from this route and from the operator toolbox alike. Either way the deploy
 // service tells the slug cache.
 func (h *handlers) deleteDrop(w http.ResponseWriter, r *http.Request) {
-	drop, ok := h.administeredDrop(w, r)
+	var drop *store.Drop
+	var ok bool
+	if q := r.URL.Query(); q.Has("revision") {
+		drop, ok = h.confirmedDrop(w, r, q.Get("revision"))
+		if ok && drop.ArchivedAt == nil {
+			writeErr(w, r, deploy.ErrArchiveConflict)
+			return
+		}
+	} else {
+		drop, ok = h.administeredDrop(w, r)
+	}
 	if !ok {
 		return
 	}
 	if p := principal(r); p.Admin && drop.OwnerID != p.UserID {
-		if err := h.Admin.ForceDelete(r.Context(), h.actorOf(r), drop.Slug); err != nil {
+		if err := h.Admin.DeleteConfirmed(r.Context(), h.actorOf(r), drop); err != nil {
 			writeErr(w, r, err)
 			return
 		}

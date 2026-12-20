@@ -93,6 +93,8 @@ func MapError(err error) (int, string, string) {
 		return http.StatusServiceUnavailable, "Server is shutting down", "This replica is draining. Retry."
 	case errors.Is(err, deploy.ErrSlugTaken):
 		return http.StatusConflict, "Slug taken", "Another live drop uses this name."
+	case errors.Is(err, deploy.ErrArchiveConflict):
+		return http.StatusConflict, "Drop changed", "The drop or its archive limit changed. Refresh and try again."
 	case errors.Is(err, deploy.ErrPending):
 		return http.StatusConflict, "Deploy in progress", "Wait for the current deploy to finish."
 	case errors.Is(err, deploy.ErrDropLimit):

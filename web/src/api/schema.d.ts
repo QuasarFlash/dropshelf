@@ -185,7 +185,7 @@ export interface paths {
         };
         /**
          * Every drop, with the admin panel's filters
-         * @description Admin only. Live drops, newest update first. The filters use the configuration's vocabulary and combine.
+         * @description Admin only. Includes archived drops. Counts apply all filters except state, before pagination.
          */
         get: operations["listAdminDrops"];
         put?: never;
@@ -653,7 +653,7 @@ export interface paths {
         };
         /**
          * List drops
-         * @description Drops the caller owns, newest update first. all=true lists every drop the caller may see, their own among them; for an admin that is every drop.
+         * @description Active drops the caller owns, newest update first. all=true lists every active drop the caller may see.
          */
         get: operations["listDrops"];
         put?: never;
@@ -684,7 +684,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a drop
-         * @description Soft delete: the drop stops serving at once and its objects are purged later. Refused while a deploy is pending.
+         * @description Release the name and schedule the contents for removal. An archived drop requires a session and the current revision.
          */
         delete: operations["deleteDrop"];
         options?: never;
@@ -710,6 +710,26 @@ export interface paths {
         get: operations["getDropAccess"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/drops/{slug}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a drop
+         * @description Stop hosting the drop and reserve its name. Keep its stored versions and data until deletion. Requires an owner or admin session.
+         */
+        post: operations["archiveDrop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1276,6 +1296,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/drops/{slug}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an archived drop
+         * @description Restore the last published version at the same address for a fresh lifetime. Drafts stay unpublished. Requires an owner or admin session.
+         */
+        post: operations["restoreDrop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/instance": {
         parameters: {
             query?: never;
@@ -1721,6 +1761,10 @@ export interface components {
             /** @description Optional, and given together with box. The frame's width in pixels when a viewer placed the pin. */
             width?: number;
         };
+        ArchiveConfirmation: {
+            /** @description The drop's archiveRevision. */
+            revision: string;
+        };
         AskAnswer: {
             /** @description False when result is a leading part of the answer. */
             complete: boolean;
@@ -2073,9 +2117,26 @@ export interface components {
             nextCursor?: string;
         };
         Drop: {
+            /**
+             * Format: date-time
+             * @description Deletion deadline. Omitted when unlimited.
+             */
+            archiveExpiresAt?: string;
+            /** @description Time limit for new archives in whole days. Absent for unlimited. */
+            archiveMaxAgeDays?: number;
+            /** @description Owner and admin confirmation value. Refresh after a conflict. */
+            archiveRevision?: string;
+            /**
+             * Format: date-time
+             * @description When the drop went offline.
+             */
+            archivedAt?: string;
+            /** Format: int64 */
+            archivedBytes?: number;
+            archivedDeploy?: components["schemas"]["Deploy"];
             /** Format: date-time */
             createdAt: string;
-            /** @description null until the first deploy is live. */
+            /** @description null when unpublished or archived. */
             currentDeploy: components["schemas"]["Deploy"] | null;
             /** @description From the request or the page's meta description; null when it has none. */
             description: string | null;
@@ -2097,6 +2158,8 @@ export interface components {
             /** @description The subdomain label. */
             slug: string;
             social: components["schemas"]["Social"];
+            /** @enum {string} */
+            state?: "online" | "unpublished" | "archived";
             /** @description What kind of drop it is, fixed when it was created. */
             type: string;
             /** Format: date-time */
@@ -2169,6 +2232,9 @@ export interface components {
             items: components["schemas"]["Drop"][];
             /** @description Pass as cursor= for the next page. Absent on the last page. */
             nextCursor?: string;
+            stateCounts?: {
+                [key: string]: number;
+            };
             /** @description How many drops the listing matches across all its pages. GET /api/v1/drops answers it on the first page, the one without a cursor; later pages and the other drop listings leave it out. */
             total?: number;
         };
@@ -2306,6 +2372,11 @@ export interface components {
             };
             features: string[];
             limits: {
+                /**
+                 * Format: int64
+                 * @description Retained archive bytes per member. 0 means unlimited.
+                 */
+                maxArchivedBytesPerUser?: number;
                 /** @description 0 means unlimited. */
                 maxDropsPerUser: number;
                 /** Format: int64 */
@@ -2358,6 +2429,8 @@ export interface components {
             };
             retention: {
                 allowForever: boolean;
+                /** @description Maximum age of new archives in whole days. 0 means unlimited. */
+                archiveMaxAgeDays?: number;
                 /** @description Always whole days as Nd, e.g. 7d. */
                 default: string;
                 /** @description Always whole days as Nd, e.g. 365d. The ceiling for a custom retention. */
@@ -2581,7 +2654,10 @@ export interface components {
             name: string;
         };
         OwnerStats: {
-            /** @description Live drops owned. */
+            /** Format: int64 */
+            archivedBytes?: number;
+            archivedDrops?: number;
+            /** @description Drops owned, including archived drops. */
             drops: number;
             /**
              * Format: int64
@@ -3887,9 +3963,11 @@ export interface operations {
     listAdminDrops: {
         parameters: {
             query?: {
+                /** @description Filter by hosting state. Defaults to all. */
+                state?: "all" | "online" | "unpublished" | "archived";
                 /** @description Drops that expire within this long, e.g. 7d. A drop kept forever never matches. */
                 expiring?: string;
-                /** @description Drops whose live deploy is at least this large, e.g. 100MB. Binary units, as the configuration reads them. */
+                /** @description Drops whose live deploy or archived contents are at least this large, e.g. 100MB. Binary units, as the configuration reads them. */
                 larger?: string;
                 /** @description Drops of this user id. */
                 owner?: string;
@@ -5645,6 +5723,8 @@ export interface operations {
     listDrops: {
         parameters: {
             query?: {
+                /** @description Use archived to list only your archived drops. Omit all and shared. */
+                state?: "archived";
                 /** @description Every drop the caller may see, not only their own. */
                 all?: boolean;
                 /** @description The drops shared with the caller, as a viewer or an editor, rather than the caller's own. */
@@ -5876,7 +5956,10 @@ export interface operations {
     };
     deleteDrop: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description For archived drops only. Pass archiveRevision to confirm permanent deletion. */
+                revision?: string;
+            };
             header?: never;
             path: {
                 /** @description The drop. */
@@ -6054,6 +6137,97 @@ export interface operations {
             };
             /** @description Unknown slug or id. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    archiveDrop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The reserved drop name. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /** @description Confirm the current drop and archive settings. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The updated drop. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drop"];
+                };
+            };
+            /** @description Missing revision. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Access denied or the owner has no room. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown slug or id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The drop changed, expired or has work in progress. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Declare application/json. */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8680,6 +8854,97 @@ export interface operations {
             };
             /** @description Too slow. */
             504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreDrop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The reserved drop name. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        /** @description Confirm the current drop and archive settings. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The updated drop. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Drop"];
+                };
+            };
+            /** @description Missing revision. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No session cookie or bearer token, or the credential is expired or revoked. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Access denied or the owner has no room. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unknown slug or id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The drop changed, expired or has work in progress. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Declare application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The credential could not be checked, so it has not been rejected: retry in a moment rather than replacing it. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -511,7 +511,7 @@ func TestDropReprShape(t *testing.T) {
 	for k := range out {
 		keys = append(keys, k)
 	}
-	require.ElementsMatch(t, []string{"slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, keys)
+	require.ElementsMatch(t, []string{"state", "archiveRevision", "slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, keys)
 	social := out["social"].(map[string]any)
 	socialKeys := make([]string, 0, len(social))
 	for k := range social {
