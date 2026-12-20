@@ -138,18 +138,20 @@ type Service struct {
 	// AllowPrivate lets a drop be made private (visibility.allowPrivate). Private is read everywhere
 	// from this release; writing it waits for the operator, so no replica of the release before, which
 	// reads private as restricted, meets a private row during a rolling upgrade.
-	AllowPrivate    bool
-	Store           store.Store
-	Blob            blob.Store
-	Uploader        *Uploader
-	Limits          Limits
-	MaxZipBytes     int64
-	MaxConcurrent   int
-	LeaseTTL        time.Duration
-	RunTimeout      time.Duration
-	Retention       retention.Rules
-	Slugs           *slug.Checker
-	MaxDropsPerUser int
+	AllowPrivate            bool
+	Store                   store.Store
+	Blob                    blob.Store
+	Uploader                *Uploader
+	Limits                  Limits
+	MaxZipBytes             int64
+	MaxConcurrent           int
+	LeaseTTL                time.Duration
+	RunTimeout              time.Duration
+	Retention               retention.Rules
+	Slugs                   *slug.Checker
+	MaxDropsPerUser         int
+	ArchiveMaxAge           time.Duration
+	MaxArchivedBytesPerUser int64
 	// MaxLiveBytesPerUser is the instance's storage quota per member, zero meaning unlimited.
 	// Package limits answers what applies to one member, starting from it.
 	MaxLiveBytesPerUser int64

@@ -334,6 +334,8 @@ type DeployConfig struct {
 }
 
 type LimitsConfig struct {
+	// Maximum retained bytes per member in Archived, including versions, documents and assets. `0` means no limit.
+	MaxArchivedBytesPerUser Bytes `yaml:"maxArchivedBytesPerUser"`
 	// The most live drops one member may own. `0` means no limit.
 	MaxDropsPerUser int `yaml:"maxDropsPerUser"`
 	// The most bytes one member's live versions may hold across their drops, uploads in progress
@@ -351,6 +353,8 @@ type TokensConfig struct {
 }
 
 type RetentionConfig struct {
+	// How long to keep newly archived drops before deleting them, in whole days. `0` means no limit.
+	ArchiveMaxAge Duration `yaml:"archiveMaxAge"`
 	// How long a new drop lives before it expires, in whole days. It may not exceed
 	// `retention.maxCustom`.
 	Default Duration `yaml:"default"`

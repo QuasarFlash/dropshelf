@@ -1,0 +1,141 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/dropshelf/dropshelf/internal/access"
+	"github.com/dropshelf/dropshelf/internal/auth"
+	"github.com/dropshelf/dropshelf/internal/retention"
+	"github.com/dropshelf/dropshelf/internal/store"
+)
+
+var (
+	ErrArchiveConflict = errors.New("the drop changed or expired, refresh and try again")
+	ErrArchiveQuota    = errors.New("archive storage limit reached")
+)
+
+// CapacityError says how many bytes must be freed before the move can succeed.
+type CapacityError struct {
+	Kind    error
+	Missing int64
+}
+
+func (e *CapacityError) Error() string { return fmt.Sprintf("%s: free %d bytes", e.Kind, e.Missing) }
+func (e *CapacityError) Unwrap() error { return e.Kind }
+
+// ChangeArchive keeps the published version reference even while the host is offline.
+// expected identifies the drop and the state the member saw in the confirmation.
+func (s *Service) ChangeArchive(ctx context.Context, p auth.Principal, expected *store.Drop, archive bool) (*store.Drop, error) {
+	if p.Kind == auth.KindToken || !access.CanAdminister(p, expected) {
+		return nil, ErrForbidden
+	}
+	var result *store.Drop
+	err := s.Store.Tx(ctx, func(tx store.Store) error {
+		repo := tx.Drops()
+		if err := repo.LockOwner(ctx, expected.OwnerID); err != nil {
+			return err
+		}
+		d, err := repo.LockDrop(ctx, expected.ID)
+		if err != nil {
+			return err
+		}
+		now := s.Now()
+		if d.OwnerID != expected.OwnerID || d.Slug != expected.Slug || d.ArchiveGeneration != expected.ArchiveGeneration ||
+			(d.ArchivedAt != nil) == archive || (d.ExpiresAt != nil && !now.Before(*d.ExpiresAt)) ||
+			(d.ArchiveExpiresAt != nil && !now.Before(*d.ArchiveExpiresAt)) {
+			return ErrArchiveConflict
+		}
+		owner, err := tx.Users().Get(ctx, d.OwnerID)
+		if err != nil {
+			return err
+		}
+		var at, deadline, expiry *time.Time
+		var bytes int64
+		if archive {
+			busy, err := repo.ArchiveBusy(ctx, d.ID, now)
+			if err != nil {
+				return err
+			}
+			if busy {
+				return ErrPending
+			}
+			bytes, err = repo.RetainedBytes(ctx, d.ID)
+			if err != nil {
+				return err
+			}
+			if max := s.MaxArchivedBytesPerUser; max > 0 && !owner.IsAdmin {
+				stats, err := repo.OwnerStats(ctx, []string{owner.ID})
+				if err != nil {
+					return err
+				}
+				if room := max - stats[owner.ID].ArchivedBytes; bytes > room {
+					return &CapacityError{ErrArchiveQuota, bytes - room}
+				}
+			}
+			at = &now
+			if s.ArchiveMaxAge > 0 {
+				end := now.Add(s.ArchiveMaxAge)
+				deadline = &end
+			}
+		} else {
+			if !owner.IsAdmin {
+				if err := s.checkRestore(ctx, tx, d); err != nil {
+					return err
+				}
+			}
+			expiry = retention.FromDays(d.RetentionDays).ExpiresAt(now)
+		}
+		if err := repo.SetArchive(ctx, d.ID, at, deadline, expiry, bytes, now); err != nil {
+			return err
+		}
+		result, err = repo.Get(ctx, d.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if s.OnChange != nil {
+		s.OnChange(result.Slug)
+	}
+	return result, nil
+}
+
+// An admin restoring for someone else spends that owner's slot and live bytes.
+func (s *Service) checkRestore(ctx context.Context, tx store.Store, d *store.Drop) error {
+	maxDrops, maxBytes, err := s.effectiveLimits(ctx, tx, d.OwnerID)
+	if err != nil {
+		return err
+	}
+	if maxDrops > 0 {
+		count, err := tx.Drops().CountLiveByOwner(ctx, d.OwnerID)
+		if err != nil {
+			return err
+		}
+		if count >= maxDrops {
+			return ErrDropLimit
+		}
+	}
+	if d.CurrentDeployID == nil {
+		return nil
+	}
+	pub, err := tx.Deploys().Get(ctx, *d.CurrentDeployID)
+	if err != nil {
+		return err
+	}
+	if pub.Status != store.DeployLive || pub.PurgedAt != nil || pub.DropID != d.ID {
+		return ErrArchiveConflict
+	}
+	if maxBytes > 0 && pub.TotalBytes > 0 {
+		used, err := tx.Drops().SumUsedBytesByOwner(ctx, d.OwnerID, d.ID)
+		if err != nil {
+			return err
+		}
+		if room := maxBytes - used; pub.TotalBytes > room {
+			return &CapacityError{ErrByteQuota, pub.TotalBytes - room}
+		}
+	}
+	return nil
+}

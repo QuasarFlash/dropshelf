@@ -333,6 +333,10 @@ type IdentityRepo interface {
 // The lifecycle columns (deleted_at, deleted_reason, lease_until) belong to SoftDelete,
 // SoftDeleteUnpublished, ClaimExpired and ClaimForPurge; nothing else writes them.
 type DropRepo interface {
+	// LockDrop locks a drop until the transaction ends. Take the owner lock first when checking capacity.
+	LockDrop(ctx context.Context, id string) (*Drop, error)
+	ArchiveBusy(ctx context.Context, id string, now time.Time) (bool, error)
+	SetArchive(ctx context.Context, id string, at, deadline, expiry *time.Time, bytes int64, now time.Time) error
 	RetainedBytes(ctx context.Context, id string) (int64, error)
 	Create(ctx context.Context, s *Drop) error // ErrConflict when the slug has a live row
 	Get(ctx context.Context, id string) (*Drop, error)

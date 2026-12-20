@@ -358,8 +358,9 @@ func (r *drops) SoftDeleteUnpublished(ctx context.Context, id, failing, reason s
 
 func (r *drops) ClaimExpired(ctx context.Context, now time.Time, limit int) ([]store.Drop, error) {
 	rows, err := r.q.QueryContext(ctx, `UPDATE drops SET deleted_at = $1, deleted_reason = $2, updated_at = $1
-		WHERE id IN (SELECT id FROM drops WHERE expires_at IS NOT NULL AND expires_at < $1 AND deleted_at IS NULL
-			ORDER BY expires_at LIMIT $3 FOR UPDATE SKIP LOCKED)
+		WHERE id IN (SELECT id FROM drops WHERE deleted_at IS NULL AND (
+                (archived_at IS NULL AND expires_at < $1) OR (archived_at IS NOT NULL AND archive_expires_at <= $1))
+            ORDER BY COALESCE(expires_at,archive_expires_at) LIMIT $3 FOR UPDATE SKIP LOCKED)
 		RETURNING `+dropCols, ms(now), store.ReasonExpired, limit)
 	if err != nil {
 		return nil, err

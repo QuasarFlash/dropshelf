@@ -236,6 +236,12 @@ func Validate(c *Config) error {
 	}
 	// The file and the environment cannot produce a negative size, since Bytes refuses one; this
 	// guards a Config built in code, where the quota check would read a negative limit as full.
+	if c.Limits.MaxArchivedBytesPerUser < 0 {
+		ve.add("limits.maxArchivedBytesPerUser must not be negative")
+	}
+	if c.Retention.ArchiveMaxAge != 0 && !wholeDays(c.Retention.ArchiveMaxAge.D()) {
+		ve.add("retention.archiveMaxAge must be zero or a whole number of days")
+	}
 	if c.Limits.MaxLiveBytesPerUser < 0 {
 		ve.add("limits.maxLiveBytesPerUser must not be negative")
 	}

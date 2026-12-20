@@ -268,6 +268,7 @@ func (r *deploys) TransitionUnleased(ctx context.Context, d *store.Deploy, from 
 func (r *deploys) MarkPurging(ctx context.Context, id string, now time.Time) (bool, error) {
 	res, err := r.q.ExecContext(ctx, `UPDATE deploys SET purging_at = COALESCE(purging_at, $1)
 		WHERE id = $2 AND status NOT IN ('live', 'pending') AND purged_at IS NULL
+            AND (status='failed' OR EXISTS (SELECT 1 FROM drops WHERE id=deploys.drop_id AND archived_at IS NULL FOR SHARE))
 			AND lease_until IS NOT NULL AND lease_until >= $1`, ms(now), id)
 	if err != nil {
 		return false, err
@@ -497,6 +498,7 @@ func (r *deploys) ClaimPrunable(ctx context.Context, q store.PruneQuery) ([]stor
 		UPDATE deploys SET lease_until = $4
 		WHERE id IN (
 			SELECT id FROM deploys WHERE id IN (SELECT id FROM candidates)
+            AND NOT EXISTS (SELECT 1 FROM drops s WHERE s.id = deploys.drop_id AND s.archived_at IS NOT NULL)
 			AND purged_at IS NULL AND status IN ('ready', 'superseded')
 			AND COALESCE(superseded_at, finished_at, created_at) <= $3
 			AND (lease_until IS NULL OR lease_until < $5)

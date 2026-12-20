@@ -207,3 +207,14 @@ func TestListedQueriesAreOnUnlessSwitchedOff(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, c.Connectors.ListedQueries)
 }
+
+func TestArchiveLifecycleConfig(t *testing.T) {
+	c := Default()
+	require.Zero(t, c.Retention.ArchiveMaxAge)
+	require.Zero(t, c.Limits.MaxArchivedBytesPerUser)
+	c.Retention.ArchiveMaxAge = Duration(time.Hour)
+	c.Limits.MaxArchivedBytesPerUser = -1
+	err := Validate(c)
+	require.ErrorContains(t, err, "retention.archiveMaxAge")
+	require.ErrorContains(t, err, "limits.maxArchivedBytesPerUser")
+}

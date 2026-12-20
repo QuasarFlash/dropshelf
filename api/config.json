@@ -607,6 +607,13 @@
       "description": "How many drafts, versions that were never live, each drop keeps, counted apart from `keepHistory`. `0` purges a draft once `supersededGracePeriod` has passed, which turns drafts off."
     },
     {
+      "key": "limits.maxArchivedBytesPerUser",
+      "env": "DROPSHELF_LIMITS_MAX_ARCHIVED_BYTES_PER_USER",
+      "type": "size",
+      "default": "0",
+      "description": "Maximum retained bytes per member in Archived, including versions, documents and assets. `0` means no limit."
+    },
+    {
       "key": "limits.maxDropsPerUser",
       "env": "DROPSHELF_LIMITS_MAX_DROPS_PER_USER",
       "type": "integer",
@@ -633,6 +640,13 @@
       "type": "duration",
       "default": "365d",
       "description": "The longest a personal access token or an OAuth sign-in may last. A request for longer is shortened to this, not refused."
+    },
+    {
+      "key": "retention.archiveMaxAge",
+      "env": "DROPSHELF_RETENTION_ARCHIVE_MAX_AGE",
+      "type": "duration",
+      "default": "0s",
+      "description": "How long to keep newly archived drops before deleting them, in whole days. `0` means no limit."
     },
     {
       "key": "retention.default",
