@@ -456,7 +456,7 @@ func (r *social) ListBookmarked(ctx context.Context, userID string, opts store.L
 		return store.Page[store.Drop]{}, err
 	}
 	args := []any{userID}
-	conds := []string{"b.user_id = $1", "drops.deleted_at IS NULL"}
+	conds := []string{"b.user_id = $1", "drops.deleted_at IS NULL", "drops.archived_at IS NULL"}
 	if opts.VisibleTo != "" {
 		args = append(args, opts.VisibleTo)
 		conds = append(conds, fmt.Sprintf(`(drops.visibility = 'public' OR drops.owner_id = $%d

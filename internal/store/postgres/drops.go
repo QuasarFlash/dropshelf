@@ -19,14 +19,14 @@ type drops struct {
 	inTx bool
 }
 
-const dropCols = "id, slug, owner_id, current_deploy_id, retention_days, expires_at, created_at, updated_at, deleted_at, deleted_reason, lease_until, visibility, type, name, description"
+const dropCols = "id, slug, owner_id, current_deploy_id, retention_days, expires_at, created_at, updated_at, deleted_at, deleted_reason, lease_until, visibility, type, name, description, archived_at, archive_expires_at, archive_generation, archived_bytes"
 
 func scanDrop(r scanner) (*store.Drop, error) {
 	var s store.Drop
 	var cur, reason, name, description sql.NullString
 	var days sql.NullInt64
-	var expires, deleted, lease sql.NullTime
-	if err := r.Scan(&s.ID, &s.Slug, &s.OwnerID, &cur, &days, &expires, &s.CreatedAt, &s.UpdatedAt, &deleted, &reason, &lease, &s.Visibility, &s.Type, &name, &description); err != nil {
+	var expires, deleted, lease, archived, deadline sql.NullTime
+	if err := r.Scan(&s.ID, &s.Slug, &s.OwnerID, &cur, &days, &expires, &s.CreatedAt, &s.UpdatedAt, &deleted, &reason, &lease, &s.Visibility, &s.Type, &name, &description, &archived, &deadline, &s.ArchiveGeneration, &s.ArchivedBytes); err != nil {
 		return nil, notFoundIfNoRows(err)
 	}
 	if cur.Valid {
@@ -46,6 +46,7 @@ func scanDrop(r scanner) (*store.Drop, error) {
 		s.RetentionDays = &v
 	}
 	s.DeletedReason = reason.String
+	s.ArchivedAt, s.ArchiveExpiresAt = timePtr(archived), timePtr(deadline)
 	s.CreatedAt, s.UpdatedAt = s.CreatedAt.UTC(), s.UpdatedAt.UTC()
 	s.ExpiresAt, s.DeletedAt, s.LeaseUntil = timePtr(expires), timePtr(deleted), timePtr(lease)
 	return &s, nil
@@ -67,10 +68,10 @@ func scanDrops(rows *sql.Rows) ([]store.Drop, error) {
 }
 
 func (r *drops) Create(ctx context.Context, s *store.Drop) error {
-	_, err := r.q.ExecContext(ctx, `INSERT INTO drops (`+dropCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+	_, err := r.q.ExecContext(ctx, `INSERT INTO drops (`+dropCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,$16,$17,$18,$19)`,
 		s.ID, s.Slug, s.OwnerID, nullStrPtr(s.CurrentDeployID), nullInt(s.RetentionDays), msPtr(s.ExpiresAt),
 		ms(s.CreatedAt), ms(s.UpdatedAt), msPtr(s.DeletedAt), nullStr(s.DeletedReason), msPtr(s.LeaseUntil), visibilityOrPublic(s.Visibility), s.Type,
-		nullStrPtr(s.Name), nullStrPtr(s.Description))
+		nullStrPtr(s.Name), nullStrPtr(s.Description), msPtr(s.ArchivedAt), msPtr(s.ArchiveExpiresAt), s.ArchiveGeneration, s.ArchivedBytes)
 	if isUnique(err) {
 		return store.ErrConflict
 	}
@@ -98,7 +99,7 @@ func (r *drops) GetBySlugIncludingDeleted(ctx context.Context, slug string) (*st
 
 func (r *drops) CountLiveByOwner(ctx context.Context, ownerID string) (int, error) {
 	var n int
-	err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM drops WHERE owner_id = $1 AND deleted_at IS NULL`, ownerID).Scan(&n)
+	err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM drops WHERE owner_id = $1 AND deleted_at IS NULL AND archived_at IS NULL`, ownerID).Scan(&n)
 	return n, err
 }
 
@@ -107,7 +108,7 @@ func (r *drops) CountLiveByType(ctx context.Context) (map[string]int, error) {
 	for _, t := range store.Types {
 		out[t] = 0
 	}
-	rows, err := r.q.QueryContext(ctx, `SELECT type, COUNT(*) FROM drops WHERE deleted_at IS NULL GROUP BY type`)
+	rows, err := r.q.QueryContext(ctx, `SELECT type, COUNT(*) FROM drops WHERE deleted_at IS NULL AND archived_at IS NULL GROUP BY type`)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +131,7 @@ func (r *drops) CountLiveByType(ctx context.Context) (map[string]int, error) {
 func (r *drops) SumLiveBytesByOwner(ctx context.Context, ownerID, excludeDropID string) (int64, error) {
 	var n sql.NullInt64
 	err := r.q.QueryRowContext(ctx, `SELECT SUM(d.total_bytes)::bigint FROM drops s JOIN deploys d ON d.id = s.current_deploy_id
-		WHERE s.owner_id = $1 AND s.deleted_at IS NULL AND s.id <> $2`, ownerID, excludeDropID).Scan(&n)
+		WHERE s.owner_id = $1 AND s.deleted_at IS NULL AND s.archived_at IS NULL AND s.id <> $2`, ownerID, excludeDropID).Scan(&n)
 	return n.Int64, err
 }
 
@@ -141,9 +142,9 @@ func (r *drops) SumUsedBytesByOwner(ctx context.Context, ownerID, excludeDropID 
 	var n int64
 	err := r.q.QueryRowContext(ctx, `SELECT
 		(SELECT COALESCE(SUM(d.total_bytes), 0)::bigint FROM drops s JOIN deploys d ON d.id = s.current_deploy_id
-			WHERE s.owner_id = $1 AND s.deleted_at IS NULL AND s.id <> $2)
+			WHERE s.owner_id = $1 AND s.deleted_at IS NULL AND s.archived_at IS NULL AND s.id <> $2)
 		+ (SELECT COALESCE(SUM(d.reserved_bytes), 0)::bigint FROM drops s JOIN deploys d ON d.drop_id = s.id
-			WHERE s.owner_id = $1 AND s.deleted_at IS NULL AND s.id <> $2 AND d.status = 'pending')`,
+			WHERE s.owner_id = $1 AND s.deleted_at IS NULL AND s.archived_at IS NULL AND s.id <> $2 AND d.status = 'pending')`,
 		ownerID, excludeDropID).Scan(&n)
 	return n, err
 }
@@ -159,7 +160,8 @@ func (r *drops) OwnerStats(ctx context.Context, ownerIDs []string) (map[string]s
 		args[i] = id
 		ph[i] = fmt.Sprintf("$%d", i+1)
 	}
-	rows, err := r.q.QueryContext(ctx, `SELECT s.owner_id, COUNT(*), COALESCE(SUM(d.total_bytes), 0)::bigint
+	rows, err := r.q.QueryContext(ctx, `SELECT s.owner_id, COUNT(*), COALESCE(SUM(d.total_bytes) FILTER (WHERE s.archived_at IS NULL), 0)::bigint,
+        COUNT(s.archived_at),SUM(s.archived_bytes)::bigint
 		FROM drops s LEFT JOIN deploys d ON d.id = s.current_deploy_id
 		WHERE s.deleted_at IS NULL AND s.owner_id IN (`+strings.Join(ph, ", ")+`) GROUP BY s.owner_id`, args...)
 	if err != nil {
@@ -169,7 +171,7 @@ func (r *drops) OwnerStats(ctx context.Context, ownerIDs []string) (map[string]s
 	for rows.Next() {
 		var id string
 		var st store.OwnerStats
-		if err := rows.Scan(&id, &st.Drops, &st.LiveBytes); err != nil {
+		if err := rows.Scan(&id, &st.Drops, &st.LiveBytes, &st.ArchivedDrops, &st.ArchivedBytes); err != nil {
 			return nil, err
 		}
 		out[id] = st
@@ -475,9 +477,27 @@ func (r *drops) list(ctx context.Context, where string, args []any, opts store.L
 	}
 	if opts.MinLiveBytes > 0 {
 		args = append(args, opts.MinLiveBytes)
-		conds = append(conds, fmt.Sprintf("(SELECT total_bytes FROM deploys WHERE id = drops.current_deploy_id) >= $%d", len(args)))
+		conds = append(conds, fmt.Sprintf("(CASE WHEN archived_at IS NOT NULL THEN archived_bytes ELSE (SELECT total_bytes FROM deploys WHERE id = drops.current_deploy_id) END) >= $%d", len(args)))
 	}
 	// The count runs over the same filters before the cursor joins them, so every page says one number.
+	var counts map[string]int
+	if opts.WithStateCounts {
+		counts, err = r.stateCounts(ctx, strings.Join(conds, " AND "), args)
+		if err != nil {
+			return store.Page[store.Drop]{}, err
+		}
+	}
+	switch opts.State {
+	case store.StateAll:
+	case store.StateArchived:
+		conds = append(conds, "archived_at IS NOT NULL")
+	case store.StateOnline:
+		conds = append(conds, "archived_at IS NULL AND current_deploy_id IS NOT NULL")
+	case store.StateUnpublished:
+		conds = append(conds, "archived_at IS NULL AND current_deploy_id IS NULL")
+	default:
+		conds = append(conds, "archived_at IS NULL")
+	}
 	var total *int
 	if opts.WithTotal {
 		var n int
@@ -500,7 +520,7 @@ func (r *drops) list(ctx context.Context, where string, args []any, opts store.L
 	if err != nil {
 		return store.Page[store.Drop]{}, err
 	}
-	page := store.Page[store.Drop]{Items: items, Total: total}
+	page := store.Page[store.Drop]{Items: items, Total: total, StateCounts: counts}
 	if len(items) > limit {
 		last := items[limit-1]
 		page.Items = items[:limit]

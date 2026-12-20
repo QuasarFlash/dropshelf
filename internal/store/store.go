@@ -99,11 +99,13 @@ var Types = []string{TypeSite}
 func ValidType(t string) bool { return slices.Contains(Types, t) }
 
 type Drop struct {
-	ID         string
-	Slug       string
-	Type       string // one of Types, fixed at creation
-	OwnerID    string
-	Visibility string
+	ArchivedAt, ArchiveExpiresAt     *time.Time
+	ArchiveGeneration, ArchivedBytes int64
+	ID                               string
+	Slug                             string
+	Type                             string // one of Types, fixed at creation
+	OwnerID                          string
+	Visibility                       string
 	// Name and Description are nil until something sets them: the page's title and description at
 	// the next version going live (FillNameDescription), or a person (SetNameDescription). A pointer
 	// to "" is a person's "none", which a fill leaves alone (design 2026-10-18 section 2).
@@ -117,6 +119,24 @@ type Drop struct {
 	DeletedAt       *time.Time
 	DeletedReason   string
 	LeaseUntil      *time.Time
+}
+
+const (
+	StateOnline      = "online"
+	StateUnpublished = "unpublished"
+	StateArchived    = "archived"
+	StateAll         = "all"
+)
+
+// State describes an undeleted drop. An archive can still have a published version.
+func (d Drop) State() string {
+	if d.ArchivedAt != nil {
+		return StateArchived
+	}
+	if d.CurrentDeployID == nil {
+		return StateUnpublished
+	}
+	return StateOnline
 }
 
 type DeployStatus string
@@ -176,9 +196,11 @@ type Deploy struct {
 
 // ListOptions paginate and filter list calls. Cursor is opaque; an empty cursor starts at the newest row.
 type ListOptions struct {
-	Limit  int
-	Cursor string
-	Query  string // case-insensitive substring match on slug
+	State           string // Empty lists only active drops.
+	WithStateCounts bool
+	Limit           int
+	Cursor          string
+	Query           string // case-insensitive substring match on slug
 	// Types, when not empty, keeps the drops whose type is one of these. A type with no drops is a
 	// valid filter and answers an empty page.
 	Types []string
@@ -208,9 +230,10 @@ type ListOptions struct {
 // Page is one page of results. NextCursor is empty on the last page. Total is the number of rows
 // the listing matches across all its pages, set only when ListOptions.WithTotal asked for it.
 type Page[T any] struct {
-	Items      []T
-	NextCursor string
-	Total      *int
+	StateCounts map[string]int
+	Items       []T
+	NextCursor  string
+	Total       *int
 }
 
 // WaitingVersion is a drop's version that finished and waits for someone to make it live.
@@ -310,6 +333,7 @@ type IdentityRepo interface {
 // The lifecycle columns (deleted_at, deleted_reason, lease_until) belong to SoftDelete,
 // SoftDeleteUnpublished, ClaimExpired and ClaimForPurge; nothing else writes them.
 type DropRepo interface {
+	RetainedBytes(ctx context.Context, id string) (int64, error)
 	Create(ctx context.Context, s *Drop) error // ErrConflict when the slug has a live row
 	Get(ctx context.Context, id string) (*Drop, error)
 	GetBySlug(ctx context.Context, slug string) (*Drop, error) // live rows only
@@ -793,11 +817,12 @@ type QuotaRepo interface {
 	Set(ctx context.Context, q *Quota) error
 }
 
-// OwnerStats is what the admin panel shows per member: live drops and the bytes of their current
-// deploys. Kept versions and drafts do not count, so history is never charged to anyone.
+// OwnerStats includes all transferable drops. Only active drops use a live slot.
 type OwnerStats struct {
-	Drops     int
-	LiveBytes int64
+	ArchivedBytes int64
+	ArchivedDrops int
+	Drops         int
+	LiveBytes     int64
 }
 
 // Grant roles (design 2026-10-04 section 4). A viewer may open a restricted drop; an editor may also
