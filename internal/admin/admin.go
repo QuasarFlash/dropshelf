@@ -231,7 +231,7 @@ func (s *Service) EnableUser(ctx context.Context, a Actor, userID string) (*stor
 // TransferDrop gives a live drop to another member, who must exist. It names the new owner, so it
 // cannot leave a drop ownerless, and nothing else moves ownership.
 func (s *Service) TransferDrop(ctx context.Context, a Actor, slug, toUserID string) (*store.Drop, error) {
-	drop, err := s.Store.Drops().GetBySlug(ctx, slug)
+	drop, err := s.Store.Drops().Reserved(ctx, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +277,7 @@ func (s *Service) TransferAll(ctx context.Context, a Actor, fromUserID, toUserID
 		// Always the first page, never a cursor: every transfer takes its drop out of fromUserID's
 		// listing, so what was the next page is the first page by the time it is asked for. That is
 		// also why a transfer to fromUserID itself is refused above; it would never empty the listing.
-		page, err := s.Store.Drops().ListByOwner(ctx, fromUserID, store.ListOptions{Limit: transferPage})
+		page, err := s.Store.Drops().ListByOwner(ctx, fromUserID, store.ListOptions{Limit: transferPage, State: store.StateAll})
 		if err != nil {
 			return moved, err
 		}

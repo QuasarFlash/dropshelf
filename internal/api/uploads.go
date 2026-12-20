@@ -95,7 +95,7 @@ func (h *handlers) createUploadTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	t := &store.UploadTicket{ID: ulid.Make().String(), UserID: p.UserID, Slug: name, Source: clientSource(r, p), Type: typ, Note: note}
 	var notApplied []string
-	drop, err := h.Store.Drops().GetBySlug(ctx, name)
+	drop, err := h.Store.Drops().Reserved(ctx, name)
 	switch {
 	case err == nil:
 		// Another member's drop is a taken name, as it is to createDrop, which says no more than that.
@@ -114,6 +114,7 @@ func (h *handlers) createUploadTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.DropID = &drop.ID
+		t.ArchiveGeneration = drop.ArchiveGeneration
 		// An existing drop's upload names the version it is built on (design 2026-11-11 section 6.9).
 		if body.Base == "" && drop.CurrentDeployID != nil {
 			WriteProblem(w, r, http.StatusBadRequest, "Missing base",
@@ -263,7 +264,7 @@ func (h *handlers) uploadWithTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		can := false
-		if err == nil && drop.DeletedAt == nil && drop.Slug == t.Slug {
+		if err == nil && drop.DeletedAt == nil && drop.ArchivedAt == nil && drop.ArchiveGeneration == t.ArchiveGeneration && drop.Slug == t.Slug {
 			if can, err = access.CanEdit(ctx, h.Store.Grants(), *p, drop); err != nil {
 				h.logger().Error("edit access could not be decided", "slug", drop.Slug, "error", err)
 				h.release(r, t)
@@ -279,7 +280,7 @@ func (h *handlers) uploadWithTicket(w http.ResponseWriter, r *http.Request) {
 		// The upload goes to the drop read here, by id, not to whatever holds the name by then.
 		run = func(w http.ResponseWriter, r *http.Request) { h.redeployDrop(w, r, drop) }
 	} else {
-		if _, err := h.Store.Drops().GetBySlug(ctx, t.Slug); err == nil {
+		if _, err := h.Store.Drops().Reserved(ctx, t.Slug); err == nil {
 			h.refusedTicket(r, t, "slug taken")
 			WriteProblem(w, r, http.StatusConflict, "Slug taken", "Another drop took this name after the ticket was issued. Ask for a ticket for another name.")
 			return
@@ -306,7 +307,7 @@ func (h *handlers) uploadWithTicket(w http.ResponseWriter, r *http.Request) {
 	// A new drop's name taken by a racing upload after the check above is refused by createDrop with
 	// the same 409, and spends the ticket the same way: no retry with it could succeed.
 	if t.DropID == nil && rec.status == http.StatusConflict {
-		if _, err := h.Store.Drops().GetBySlug(context.WithoutCancel(ctx), t.Slug); err == nil {
+		if _, err := h.Store.Drops().Reserved(context.WithoutCancel(ctx), t.Slug); err == nil {
 			h.refusedTicket(r, t, "slug taken")
 			return
 		}

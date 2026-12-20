@@ -83,6 +83,14 @@ func (r *drops) Get(ctx context.Context, id string) (*store.Drop, error) {
 }
 
 func (r *drops) GetBySlug(ctx context.Context, slug string) (*store.Drop, error) {
+	d, err := r.Reserved(ctx, slug)
+	if err == nil && d.ArchivedAt != nil {
+		return nil, store.ErrNotFound
+	}
+	return d, err
+}
+
+func (r *drops) Reserved(ctx context.Context, slug string) (*store.Drop, error) {
 	return scanDrop(r.q.QueryRowContext(ctx, `SELECT `+dropCols+` FROM drops WHERE slug = $1 AND deleted_at IS NULL`, slug))
 }
 
@@ -218,9 +226,10 @@ func (r *drops) LockOwner(ctx context.Context, ownerID string) error {
 // that is gone or soft-deleted is ErrNotFound, and a row that is there with a different pointer is
 // false. It is only made on that path, so the firing path is one statement as before.
 func (r *drops) SetCurrentDeploy(ctx context.Context, id, deployID string, expectPrev *string, at time.Time) (bool, error) {
+	generation, requireGeneration := store.DropGeneration(ctx)
 	res, err := r.q.ExecContext(ctx, `UPDATE drops SET current_deploy_id = $1, updated_at = $2
-		WHERE id = $3 AND deleted_at IS NULL AND current_deploy_id IS NOT DISTINCT FROM $4`,
-		deployID, ms(at), id, nullStrPtr(expectPrev))
+		WHERE id = $3 AND deleted_at IS NULL AND archived_at IS NULL AND current_deploy_id IS NOT DISTINCT FROM $4 AND (NOT $5 OR archive_generation = $6)`,
+		deployID, ms(at), id, nullStrPtr(expectPrev), requireGeneration, generation)
 	if err != nil {
 		return false, err
 	}
@@ -229,7 +238,7 @@ func (r *drops) SetCurrentDeploy(ctx context.Context, id, deployID string, expec
 		return fired, err
 	}
 	var found string
-	err = r.q.QueryRowContext(ctx, `SELECT id FROM drops WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&found)
+	err = r.q.QueryRowContext(ctx, `SELECT id FROM drops WHERE id = $1 AND deleted_at IS NULL AND archived_at IS NULL`, id).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, store.ErrNotFound
 	}
@@ -244,7 +253,7 @@ func (r *drops) SetCurrentDeploy(ctx context.Context, id, deployID string, expec
 // ride along: the deploy pointer is not in this UPDATE at all.
 func (r *drops) SetRetention(ctx context.Context, id string, days *int, expiresAt *time.Time, at time.Time) error {
 	res, err := r.q.ExecContext(ctx, `UPDATE drops SET retention_days = $1, expires_at = $2, updated_at = $3
-		WHERE id = $4 AND deleted_at IS NULL`, nullInt(days), msPtr(expiresAt), ms(at), id)
+		WHERE id = $4 AND deleted_at IS NULL AND archived_at IS NULL`, nullInt(days), msPtr(expiresAt), ms(at), id)
 	if err != nil {
 		return err
 	}
@@ -264,7 +273,7 @@ func visibilityOrPublic(v string) string {
 // index on live slugs is what decides a conflict, so a deleted row's name is free here as it is for
 // Create.
 func (r *drops) SetSlug(ctx context.Context, id, slug string, at time.Time) error {
-	res, err := r.q.ExecContext(ctx, `UPDATE drops SET slug = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL`, slug, ms(at), id)
+	res, err := r.q.ExecContext(ctx, `UPDATE drops SET slug = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL AND archived_at IS NULL`, slug, ms(at), id)
 	if isUnique(err) {
 		return store.ErrConflict
 	}
@@ -279,7 +288,7 @@ func (r *drops) SetNameDescription(ctx context.Context, id string, name, descrip
 	// A nil field keeps its column: COALESCE with the column itself when the argument is NULL. An
 	// empty string is a value, carried as itself, so "none" reaches the row.
 	res, err := r.q.ExecContext(ctx, `UPDATE drops SET name = COALESCE($1, name), description = COALESCE($2, description), updated_at = $3
-		WHERE id = $4 AND deleted_at IS NULL`, nullStrPtr(name), nullStrPtr(description), ms(at), id)
+		WHERE id = $4 AND deleted_at IS NULL AND archived_at IS NULL`, nullStrPtr(name), nullStrPtr(description), ms(at), id)
 	if err != nil {
 		return err
 	}
@@ -290,12 +299,12 @@ func (r *drops) FillNameDescription(ctx context.Context, id string, name, descri
 	// COALESCE(column, value): a column that holds anything, "" included, wins; an empty value is
 	// written as NULL so it fills nothing.
 	_, err := r.q.ExecContext(ctx, `UPDATE drops SET name = COALESCE(name, $1), description = COALESCE(description, $2)
-		WHERE id = $3 AND deleted_at IS NULL`, nullStr(name), nullStr(description), id)
+		WHERE id = $3 AND deleted_at IS NULL AND archived_at IS NULL`, nullStr(name), nullStr(description), id)
 	return err
 }
 
 func (r *drops) SetVisibility(ctx context.Context, id, visibility string, at time.Time) error {
-	res, err := r.q.ExecContext(ctx, `UPDATE drops SET visibility = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL`, visibility, ms(at), id)
+	res, err := r.q.ExecContext(ctx, `UPDATE drops SET visibility = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL AND archived_at IS NULL`, visibility, ms(at), id)
 	if err != nil {
 		return err
 	}
@@ -347,7 +356,7 @@ func (r *drops) SoftDelete(ctx context.Context, id, reason string, at time.Time)
 // section 6.3).
 func (r *drops) SoftDeleteUnpublished(ctx context.Context, id, failing, reason string, at time.Time) (bool, error) {
 	res, err := r.q.ExecContext(ctx, `UPDATE drops SET deleted_at = $1, deleted_reason = $2, updated_at = $1
-		WHERE id = $3 AND deleted_at IS NULL AND current_deploy_id IS NULL
+		WHERE id = $3 AND deleted_at IS NULL AND archived_at IS NULL AND current_deploy_id IS NULL
 		AND NOT EXISTS (SELECT 1 FROM deploys d WHERE d.drop_id = drops.id
 			AND (d.status = 'ready' OR (d.status IN ('pending', 'planned') AND d.id <> $4)))`, ms(at), reason, id, failing)
 	if err != nil {

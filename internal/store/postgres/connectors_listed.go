@@ -21,7 +21,7 @@ const listedCols = "q.deploy_id, q.name, q.source_id, COALESCE(q.sql, ''), COALE
 const listedFrom = `FROM drop_queries q
 	JOIN drops ON drops.current_deploy_id = q.deploy_id
 	JOIN query_approvals a ON a.drop_id = drops.id AND a.source_id = q.source_id AND a.sql_hash = q.sql_hash AND a.state = 'approved'
-	WHERE q.listed AND drops.deleted_at IS NULL AND (drops.expires_at IS NULL OR drops.expires_at > $1)
+	WHERE q.listed AND drops.deleted_at IS NULL AND drops.archived_at IS NULL AND (drops.expires_at IS NULL OR drops.expires_at > $1)
 		AND NOT EXISTS (SELECT 1 FROM listing_denials n WHERE n.drop_id = drops.id AND n.name = q.name)`
 
 // wordsAsWritten and hyphensClosed are the two readings listing_tsv keeps of a description, for

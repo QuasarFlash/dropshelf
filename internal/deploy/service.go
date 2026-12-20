@@ -534,7 +534,7 @@ func (s *Service) Create(ctx context.Context, req Request) (*Result, error) {
 		if err := s.Slugs.Check(name); err != nil {
 			return nil, err
 		}
-		if _, err := s.Store.Drops().GetBySlug(ctx, name); err == nil {
+		if _, err := s.Store.Drops().Reserved(ctx, name); err == nil {
 			return nil, ErrSlugTaken
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return nil, err
@@ -761,6 +761,9 @@ func (s *Service) Redeploy(ctx context.Context, drop *store.Drop, req Request) (
 		if budget, err = s.checkLimits(ctx, tx, req.Principal, c, true); err != nil {
 			return err
 		}
+		if err := checkUploadGeneration(ctx, tx, drop); err != nil {
+			return err
+		}
 		if err := tx.Deploys().Create(ctx, dep); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				return ErrPending
@@ -793,7 +796,7 @@ func (s *Service) requireLive(ctx context.Context, dropID string) error {
 	if err != nil {
 		return err
 	}
-	if cur.DeletedAt != nil {
+	if cur.DeletedAt != nil || cur.ArchivedAt != nil {
 		return ErrDropDeleted
 	}
 	return nil
@@ -1047,7 +1050,7 @@ func (s *Service) flip(ctx context.Context, dropID, deployID string, m *Manifest
 		if err != nil {
 			return err
 		}
-		if cur.DeletedAt != nil {
+		if cur.DeletedAt != nil || cur.ArchivedAt != nil {
 			return errors.New("drop was deleted while the deploy was running")
 		}
 		// The row is re-read rather than trusted from memory: a lapsed lease lets the reaper mark this
@@ -1319,7 +1322,7 @@ func (s *Service) publish(ctx context.Context, p auth.Principal, drop *store.Dro
 		if err != nil {
 			return err
 		}
-		if cur.DeletedAt != nil {
+		if cur.DeletedAt != nil || cur.ArchivedAt != nil {
 			return ErrDropDeleted
 		}
 		deps, err := tx.Deploys().ListByDrop(ctx, drop.ID)
@@ -1368,6 +1371,7 @@ func (s *Service) publish(ctx context.Context, p auth.Principal, drop *store.Dro
 		if _, err := s.checkLimits(ctx, tx, p, c, true); err != nil {
 			return err
 		}
+		ctx = store.WithDropGeneration(ctx, drop.ArchiveGeneration)
 		// A draft goes live only on the version it was started from (design 2026-11-11 section 6.6),
 		// unless the caller replaces what was published since on purpose; swap checks it.
 		return s.swap(ctx, tx, cur, target, target.Status, true, force, now)
@@ -1389,16 +1393,26 @@ func (s *Service) publish(ctx context.Context, p auth.Principal, drop *store.Dro
 // writing objects under a drop the caller has been told is gone. Both the API and the operator
 // toolbox delete through here.
 func (s *Service) Delete(ctx context.Context, drop *store.Drop) error {
-	deps, err := s.Store.Deploys().ListByDrop(ctx, drop.ID)
-	if err != nil {
-		return err
-	}
-	for _, d := range deps {
-		if d.Status == store.DeployPending {
-			return ErrPending
+	err := s.Store.Tx(ctx, func(tx store.Store) error {
+		cur, err := tx.Drops().LockDrop(ctx, drop.ID)
+		if err != nil {
+			return err
 		}
-	}
-	if err := s.Store.Drops().SoftDelete(ctx, drop.ID, store.ReasonDeleted, s.Now()); err != nil {
+		if cur.OwnerID != drop.OwnerID || cur.Slug != drop.Slug || cur.ArchiveGeneration != drop.ArchiveGeneration || (cur.ArchivedAt != nil) != (drop.ArchivedAt != nil) {
+			return ErrArchiveConflict
+		}
+		deps, err := tx.Deploys().ListByDrop(ctx, drop.ID)
+		if err != nil {
+			return err
+		}
+		for _, d := range deps {
+			if d.Status == store.DeployPending {
+				return ErrPending
+			}
+		}
+		return tx.Drops().SoftDelete(ctx, drop.ID, store.ReasonDeleted, s.Now())
+	})
+	if err != nil {
 		return err
 	}
 	if s.OnChange != nil {

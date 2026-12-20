@@ -82,7 +82,7 @@ func (r *notifications) List(ctx context.Context, userID string, opts store.List
 		return store.Page[store.Notification]{}, err
 	}
 	args := []any{userID}
-	conds := []string{"n.user_id = $1", "drops.deleted_at IS NULL"}
+	conds := []string{"n.user_id = $1", "drops.deleted_at IS NULL", "drops.archived_at IS NULL"}
 	if opts.VisibleTo != "" {
 		args = append(args, opts.VisibleTo)
 		conds = append(conds, visibleClause(len(args)))
@@ -119,7 +119,7 @@ func (r *notifications) List(ctx context.Context, userID string, opts store.List
 
 func (r *notifications) CountUnread(ctx context.Context, userID, visibleTo string) (store.Unread, error) {
 	args := []any{userID}
-	conds := []string{"n.user_id = $1", "n.read_at IS NULL", "drops.deleted_at IS NULL"}
+	conds := []string{"n.user_id = $1", "n.read_at IS NULL", "drops.deleted_at IS NULL", "drops.archived_at IS NULL"}
 	if visibleTo != "" {
 		args = append(args, visibleTo)
 		conds = append(conds, visibleClause(len(args)))

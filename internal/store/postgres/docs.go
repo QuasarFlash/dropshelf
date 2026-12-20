@@ -45,6 +45,9 @@ func (r *docs) write(ctx context.Context, fn func(q querier) error) error {
 // per-drop write lock (design section 4): two concurrent creates queue here rather than both seeing
 // room for the last document.
 func lockUsage(ctx context.Context, q querier, dropID string) (docs, bytes int64, err error) {
+	if err := lockActiveDrop(ctx, q, dropID); err != nil {
+		return 0, 0, err
+	}
 	if _, err := q.ExecContext(ctx, `INSERT INTO db_usage (drop_id) VALUES ($1) ON CONFLICT (drop_id) DO NOTHING`, dropID); err != nil {
 		return 0, 0, err
 	}

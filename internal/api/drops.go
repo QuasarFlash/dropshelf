@@ -69,7 +69,7 @@ func (h *handlers) slugAvailability(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, SlugAvailabilityRepr{Available: false, Reason: reason})
 		return
 	}
-	_, err := h.Store.Drops().GetBySlug(r.Context(), s)
+	_, err := h.Store.Drops().Reserved(r.Context(), s)
 	switch {
 	case err == nil:
 		repr := SlugAvailabilityRepr{Available: false, Reason: "taken"}
@@ -95,6 +95,8 @@ func (h *handlers) listDrops(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	q := r.URL.Query()
 	opts, ok := pageOptions(w, r)
+	now := h.Now()
+	opts.ActiveAt = &now
 	if !ok {
 		return
 	}
@@ -149,6 +151,7 @@ func (h *handlers) dropFor(w http.ResponseWriter, r *http.Request) (*store.Drop,
 		writeErr(w, r, err)
 		return nil, false
 	}
+	*r = *r.WithContext(store.WithDropGeneration(r.Context(), drop.ArchiveGeneration))
 	return drop, h.viewable(w, r, drop)
 }
 
@@ -156,6 +159,10 @@ func (h *handlers) dropFor(w http.ResponseWriter, r *http.Request) (*store.Drop,
 // when it returns false. dropFor is the slug half of it; getDeploy resolves its drop by id and comes
 // here directly.
 func (h *handlers) viewable(w http.ResponseWriter, r *http.Request, drop *store.Drop) bool {
+	if drop.ArchivedAt != nil {
+		writeErr(w, r, store.ErrNotFound)
+		return false
+	}
 	ok, err := access.CanView(r.Context(), h.Store.Grants(), principal(r), drop)
 	if err != nil {
 		h.logger().Error("visibility could not be decided", "slug", drop.Slug, "error", err)
@@ -505,7 +512,7 @@ func (h *handlers) patchDrop(w http.ResponseWriter, r *http.Request) {
 	// followed directly by its event. The from value is this request's read of the row, so it is
 	// what the caller saw rather than a guarantee about the row the write replaced.
 	if body.Slug != nil && *body.Slug != drop.Slug {
-		if err := h.Store.Drops().SetSlug(r.Context(), drop.ID, *body.Slug, now); err != nil {
+		if err := h.activeWrite(r, drop, func(tx store.Store) error { return tx.Drops().SetSlug(r.Context(), drop.ID, *body.Slug, now) }); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				err = deploy.ErrSlugTaken
 			}
@@ -519,7 +526,9 @@ func (h *handlers) patchDrop(w http.ResponseWriter, r *http.Request) {
 		h.dropEvent(r, "drop.rename", drop, name, map[string]any{"from": drop.Slug, "to": name})
 	}
 	if body.Visibility != nil {
-		if err := h.Store.Drops().SetVisibility(r.Context(), drop.ID, *body.Visibility, now); err != nil {
+		if err := h.activeWrite(r, drop, func(tx store.Store) error {
+			return tx.Drops().SetVisibility(r.Context(), drop.ID, *body.Visibility, now)
+		}); err != nil {
 			writeErr(w, r, err)
 			return
 		}
@@ -531,14 +540,18 @@ func (h *handlers) patchDrop(w http.ResponseWriter, r *http.Request) {
 		h.dropEvent(r, "drop.visibility", drop, name, map[string]any{"from": from, "to": *body.Visibility})
 	}
 	if body.Name != nil || body.Description != nil {
-		if err := h.Store.Drops().SetNameDescription(r.Context(), drop.ID, body.Name, body.Description, now); err != nil {
+		if err := h.activeWrite(r, drop, func(tx store.Store) error {
+			return tx.Drops().SetNameDescription(r.Context(), drop.ID, body.Name, body.Description, now)
+		}); err != nil {
 			writeErr(w, r, err)
 			return
 		}
 		h.dropEvent(r, "drop.describe", drop, name, map[string]any{"name": body.Name != nil, "description": body.Description != nil})
 	}
 	if policy != nil {
-		if err := h.Store.Drops().SetRetention(r.Context(), drop.ID, policy.Days, policy.ExpiresAt(now), now); err != nil {
+		if err := h.activeWrite(r, drop, func(tx store.Store) error {
+			return tx.Drops().SetRetention(r.Context(), drop.ID, policy.Days, policy.ExpiresAt(now), now)
+		}); err != nil {
 			writeErr(w, r, err)
 			return
 		}
@@ -641,4 +654,27 @@ func queryStates(qs []connector.QueryState) []connector.QueryState {
 		}
 	}
 	return qs
+}
+
+// activeWrite serialises mutations with archive and transfer. The request may
+// have spent time reading its body since admission, even across a restore.
+func (h *handlers) activeWrite(r *http.Request, expected *store.Drop, fn func(store.Store) error) error {
+	ctx := r.Context()
+	return h.Store.Tx(ctx, func(tx store.Store) error {
+		d, err := tx.Drops().LockDrop(ctx, expected.ID)
+		if err != nil {
+			return err
+		}
+		if d.ArchivedAt != nil || d.ArchiveGeneration != expected.ArchiveGeneration || d.OwnerID != expected.OwnerID {
+			return store.ErrNotFound
+		}
+		ok, err := access.CanView(ctx, tx.Grants(), principal(r), d)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return store.ErrNotFound
+		}
+		return fn(tx)
+	})
 }

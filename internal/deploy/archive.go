@@ -112,6 +112,9 @@ func (s *Service) ChangeArchive(ctx context.Context, p auth.Principal, expected 
 	if s.OnChange != nil {
 		s.OnChange(result.Slug)
 	}
+	if s.OnServingChange != nil {
+		s.OnServingChange(result.ID)
+	}
 	return result, nil
 }
 
@@ -148,6 +151,19 @@ func (s *Service) checkRestore(ctx context.Context, tx store.Store, d *store.Dro
 		if room := maxBytes - used; pub.TotalBytes > room {
 			return &CapacityError{ErrByteQuota, pub.TotalBytes - room}
 		}
+	}
+	return nil
+}
+
+// A file upload can spend minutes being prepared. Check the original generation
+// inside the insert transaction so even a fast archive and restore cancels it.
+func checkUploadGeneration(ctx context.Context, tx store.Store, expected *store.Drop) error {
+	d, err := tx.Drops().LockDrop(ctx, expected.ID)
+	if err != nil {
+		return err
+	}
+	if d.ArchivedAt != nil || d.ArchiveGeneration != expected.ArchiveGeneration || d.OwnerID != expected.OwnerID {
+		return ErrMoved
 	}
 	return nil
 }

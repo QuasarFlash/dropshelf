@@ -41,6 +41,9 @@ func (r *assets) Reserve(ctx context.Context, f *store.Asset, maxBytes int64) er
 	// the row gives back later.
 	f.CreatedAt, f.Status = ms(f.CreatedAt), store.AssetPending
 	return r.tx(ctx, func(q querier) error {
+		if err := lockActiveDrop(ctx, q, f.DropID); err != nil {
+			return err
+		}
 		if _, err := q.ExecContext(ctx, `INSERT INTO asset_usage (drop_id) VALUES ($1) ON CONFLICT (drop_id) DO NOTHING`, f.DropID); err != nil {
 			return err
 		}
@@ -79,6 +82,9 @@ func (r *assets) ReleasePending(ctx context.Context, dropID, id string) error {
 
 func (r *assets) release(ctx context.Context, del, dropID, id string) error {
 	return r.tx(ctx, func(q querier) error {
+		if err := lockActiveDrop(ctx, q, dropID); err != nil {
+			return err
+		}
 		var size int64
 		err := q.QueryRowContext(ctx, del, dropID, id).Scan(&size)
 		if errors.Is(err, sql.ErrNoRows) {

@@ -14,3 +14,5 @@ CREATE INDEX drops_archive_expires ON drops(archive_expires_at)
   WHERE archive_expires_at IS NOT NULL AND deleted_at IS NULL;
 
 ALTER TABLE browser_links ADD COLUMN archive_generation BIGINT NOT NULL DEFAULT 0;
+
+ALTER TABLE upload_tickets ADD COLUMN archive_generation BIGINT NOT NULL DEFAULT 0;

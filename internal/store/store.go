@@ -334,6 +334,8 @@ type IdentityRepo interface {
 // The lifecycle columns (deleted_at, deleted_reason, lease_until) belong to SoftDelete,
 // SoftDeleteUnpublished, ClaimExpired and ClaimForPurge; nothing else writes them.
 type DropRepo interface {
+	// Reserved includes archives. Use it for name availability and explicit management only.
+	Reserved(ctx context.Context, slug string) (*Drop, error)
 	// LockDrop locks a drop until the transaction ends. Take the owner lock first when checking capacity.
 	LockDrop(ctx context.Context, id string) (*Drop, error)
 	ArchiveBusy(ctx context.Context, id string, now time.Time) (bool, error)
@@ -741,17 +743,18 @@ type OAuthGrantRepo interface {
 // the member who asked for it. The secret is never stored; TokenHash is its hex SHA-256. Retention
 // and Visibility apply when the upload creates the drop, and are empty for an existing one.
 type UploadTicket struct {
-	ID         string
-	UserID     string
-	TokenHash  string
-	Slug       string
-	DropID     *string // the existing drop the ticket is bound to; nil when the upload creates it
-	Retention  string
-	Visibility string
-	Source     string // where the ticket was asked for: mcp, api or web, recorded on the deploy
-	ExpiresAt  time.Time
-	UsedAt     *time.Time
-	CreatedAt  time.Time
+	ArchiveGeneration int64
+	ID                string
+	UserID            string
+	TokenHash         string
+	Slug              string
+	DropID            *string // the existing drop the ticket is bound to; nil when the upload creates it
+	Retention         string
+	Visibility        string
+	Source            string // where the ticket was asked for: mcp, api or web, recorded on the deploy
+	ExpiresAt         time.Time
+	UsedAt            *time.Time
+	CreatedAt         time.Time
 	// Type, BaseID and Note are what the admitted upload is made with (design 2026-11-11 section
 	// 6.9): the type of a new drop, the version an existing drop's upload is built on, its note.
 	Type   string
@@ -1146,4 +1149,17 @@ type Store interface {
 	Diagnostics(ctx context.Context, now time.Time) (*Diagnostics, error)
 	Ping(ctx context.Context) error
 	Close() error
+}
+
+type generationKey struct{}
+
+// WithDropGeneration binds delayed document and asset writes to the drop
+// generation that granted access before the request body was read.
+func WithDropGeneration(ctx context.Context, generation int64) context.Context {
+	return context.WithValue(ctx, generationKey{}, generation)
+}
+
+func DropGeneration(ctx context.Context) (int64, bool) {
+	g, ok := ctx.Value(generationKey{}).(int64)
+	return g, ok
 }

@@ -2,6 +2,7 @@ package serve
 
 import (
 	"context"
+	"io"
 	"testing"
 	"time"
 
@@ -63,4 +64,45 @@ func TestArchiveVisitorDenials(t *testing.T) {
 			}
 		})
 	}
+}
+
+type changingReader struct {
+	io.ReadCloser
+	before func()
+}
+
+func (b *changingReader) Read(p []byte) (int, error) {
+	if b.before != nil {
+		b.before()
+		b.before = nil
+	}
+	return b.ReadCloser.Read(p)
+}
+
+func TestArchiveAdmittedWrite(t *testing.T) {
+	f := newFixture(t, nil, 5<<20).withPlatform(true)
+	f.publish(t, "lunch", map[string]string{"index.html": ""})
+	req := f.platformRequest("POST", "lunch", "/_dropshelf/db/votes?id=a", "ALICE", `{"late":true}`, nil)
+	req.Body = &changingReader{req.Body, func() { f.archiveCycle(t) }}
+	rr := f.serve(req)
+	require.Equal(t, 404, rr.Code, rr.Body.String())
+}
+
+func (f *fixture) archiveCycle(t *testing.T) {
+	ctx := context.Background()
+	for _, at := range []*time.Time{&f.now, nil} {
+		require.NoError(t, f.st.Tx(ctx, func(tx store.Store) error { return tx.Drops().SetArchive(ctx, f.drop.ID, at, nil, nil, 0, f.now) }))
+	}
+}
+
+func TestArchiveAdmittedStream(t *testing.T) {
+	f := newFixture(t, nil, 5<<20).withPlatform(true).withRealtime(t)
+	f.plat.Heartbeat = time.Minute
+	f.publish(t, "lunch", map[string]string{"index.html": ""})
+	s, stop := f.stream("lunch", "/_dropshelf/db/votes/_events", "ALICE", nil)
+	defer stop()
+	require.Equal(t, "ready", f.next(s, 2*time.Second).event)
+	f.archiveCycle(t)
+	require.Equal(t, 201, f.platform("POST", "lunch", "/_dropshelf/db/votes?id=a", "ALICE", `{"private":true}`, nil).Code)
+	require.Equal(t, "reset", f.next(s, 2*time.Second).event)
 }

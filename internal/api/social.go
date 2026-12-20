@@ -33,12 +33,12 @@ import (
 // reaction is the one shape the four like and bookmark routes share: resolve the drop under the
 // visibility rule, write idempotently, answer 204. A repeated write is not an error, so a client
 // that retries after a dropped answer sees the same 204 as the first attempt.
-func (h *handlers) reaction(w http.ResponseWriter, r *http.Request, write func(dropID, userID string, at time.Time) error) {
+func (h *handlers) reaction(w http.ResponseWriter, r *http.Request, write func(tx store.Store, dropID, userID string, at time.Time) error) {
 	drop, ok := h.dropFor(w, r)
 	if !ok {
 		return
 	}
-	if err := write(drop.ID, principal(r).UserID, h.Now()); err != nil {
+	if err := h.activeWrite(r, drop, func(tx store.Store) error { return write(tx, drop.ID, principal(r).UserID, h.Now()) }); err != nil {
 		writeErr(w, r, err)
 		return
 	}
@@ -46,26 +46,26 @@ func (h *handlers) reaction(w http.ResponseWriter, r *http.Request, write func(d
 }
 
 func (h *handlers) like(w http.ResponseWriter, r *http.Request) {
-	h.reaction(w, r, func(dropID, userID string, at time.Time) error {
-		return h.Store.Social().Like(r.Context(), dropID, userID, at)
+	h.reaction(w, r, func(tx store.Store, dropID, userID string, at time.Time) error {
+		return tx.Social().Like(r.Context(), dropID, userID, at)
 	})
 }
 
 func (h *handlers) unlike(w http.ResponseWriter, r *http.Request) {
-	h.reaction(w, r, func(dropID, userID string, _ time.Time) error {
-		return h.Store.Social().Unlike(r.Context(), dropID, userID)
+	h.reaction(w, r, func(tx store.Store, dropID, userID string, _ time.Time) error {
+		return tx.Social().Unlike(r.Context(), dropID, userID)
 	})
 }
 
 func (h *handlers) bookmark(w http.ResponseWriter, r *http.Request) {
-	h.reaction(w, r, func(dropID, userID string, at time.Time) error {
-		return h.Store.Social().Bookmark(r.Context(), dropID, userID, at)
+	h.reaction(w, r, func(tx store.Store, dropID, userID string, at time.Time) error {
+		return tx.Social().Bookmark(r.Context(), dropID, userID, at)
 	})
 }
 
 func (h *handlers) unbookmark(w http.ResponseWriter, r *http.Request) {
-	h.reaction(w, r, func(dropID, userID string, _ time.Time) error {
-		return h.Store.Social().Unbookmark(r.Context(), dropID, userID)
+	h.reaction(w, r, func(tx store.Store, dropID, userID string, _ time.Time) error {
+		return tx.Social().Unbookmark(r.Context(), dropID, userID)
 	})
 }
 
@@ -271,7 +271,7 @@ func (h *handlers) addComment(w http.ResponseWriter, r *http.Request) {
 	} else if c.ChangeRequest {
 		kind = store.NotifyChangeRequest
 	}
-	err = h.Store.Tx(r.Context(), func(tx store.Store) error {
+	err = h.activeWrite(r, drop, func(tx store.Store) error {
 		if err := tx.Social().AddComment(r.Context(), c); err != nil {
 			return err
 		}
@@ -375,7 +375,7 @@ func (h *handlers) editComment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	now := h.Now()
-	err := h.Store.Tx(r.Context(), func(tx store.Store) error {
+	err := h.activeWrite(r, drop, func(tx store.Store) error {
 		if err := tx.Social().EditComment(r.Context(), c.ID, e, now); err != nil {
 			return err
 		}
@@ -432,7 +432,7 @@ func (h *handlers) deleteComment(w http.ResponseWriter, r *http.Request) {
 		WriteProblem(w, r, http.StatusForbidden, "Forbidden", "Only the comment's author or an admin can delete it.")
 		return
 	}
-	if err := h.Store.Social().DeleteComment(r.Context(), c.ID); err != nil {
+	if err := h.activeWrite(r, drop, func(tx store.Store) error { return tx.Social().DeleteComment(r.Context(), c.ID) }); err != nil {
 		writeErr(w, r, err)
 		return
 	}
@@ -516,7 +516,7 @@ func (h *handlers) setResolved(w http.ResponseWriter, r *http.Request, resolve b
 	// The change and the author's notification are one write; only a change notifies.
 	var changed bool
 	now := h.Now()
-	err = h.Store.Tx(r.Context(), func(tx store.Store) error {
+	err = h.activeWrite(r, drop, func(tx store.Store) error {
 		kind := store.NotifyReopened
 		var werr error
 		if resolve {

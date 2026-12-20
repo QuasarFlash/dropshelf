@@ -23,21 +23,21 @@ var reactionNames = []string{"thumbsup", "heart", "laugh", "tada", "surprised", 
 const reactionByLimit = 10
 
 func (h *handlers) addReaction(w http.ResponseWriter, r *http.Request) {
-	h.commentReaction(w, r, func(commentID, userID, emoji string, at time.Time) error {
-		return h.Store.Social().React(r.Context(), commentID, userID, emoji, at)
+	h.commentReaction(w, r, func(tx store.Store, commentID, userID, emoji string, at time.Time) error {
+		return tx.Social().React(r.Context(), commentID, userID, emoji, at)
 	})
 }
 
 func (h *handlers) removeReaction(w http.ResponseWriter, r *http.Request) {
-	h.commentReaction(w, r, func(commentID, userID, emoji string, _ time.Time) error {
-		return h.Store.Social().Unreact(r.Context(), commentID, userID, emoji)
+	h.commentReaction(w, r, func(tx store.Store, commentID, userID, emoji string, _ time.Time) error {
+		return tx.Social().Unreact(r.Context(), commentID, userID, emoji)
 	})
 }
 
 // commentReaction resolves the drop under the visibility rule and the comment on that drop (a
 // comment of another drop is 404, as for resolving), checks the name, writes idempotently and
 // answers 204, so a retried request sees what the first one did.
-func (h *handlers) commentReaction(w http.ResponseWriter, r *http.Request, write func(commentID, userID, emoji string, at time.Time) error) {
+func (h *handlers) commentReaction(w http.ResponseWriter, r *http.Request, write func(tx store.Store, commentID, userID, emoji string, at time.Time) error) {
 	drop, ok := h.dropFor(w, r)
 	if !ok {
 		return
@@ -51,7 +51,7 @@ func (h *handlers) commentReaction(w http.ResponseWriter, r *http.Request, write
 		WriteProblem(w, r, http.StatusBadRequest, "Unknown reaction", "A reaction is one of "+strings.Join(reactionNames, ", ")+".")
 		return
 	}
-	if err := write(c.ID, principal(r).UserID, emoji, h.Now()); err != nil {
+	if err := h.activeWrite(r, drop, func(tx store.Store) error { return write(tx, c.ID, principal(r).UserID, emoji, h.Now()) }); err != nil {
 		writeErr(w, r, err)
 		return
 	}

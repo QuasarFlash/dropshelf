@@ -63,3 +63,15 @@ func (r *drops) SetArchive(ctx context.Context, id string, at, deadline, expiry 
 	}
 	return affectedOrNotFound(res)
 }
+
+// Serialise changes to retained bytes with archive's FOR UPDATE without
+// preventing independent document and asset transactions on the same drop.
+func lockActiveDrop(ctx context.Context, q querier, id string) error {
+	generation, required := store.DropGeneration(ctx)
+	var active bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM drops WHERE id=$1 AND archived_at IS NULL AND (NOT $2 OR archive_generation=$3) FOR KEY SHARE)`, id, required, generation).Scan(&active)
+	if err == nil && !active {
+		return store.ErrNotFound
+	}
+	return err
+}

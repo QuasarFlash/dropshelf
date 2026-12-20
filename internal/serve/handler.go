@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dropshelf/dropshelf/internal/auth"
@@ -162,12 +161,6 @@ type Handler struct {
 	// hosts' own, which a post from a drop's page names in its Origin.
 	asks   Asks
 	scheme string
-
-	// fresh memoises the uncached drop rows the stream checks read, for freshTTL, so a tick's worth
-	// of streams of one drop share one read.
-	freshMu  sync.Mutex
-	fresh    map[string]freshEntry
-	freshTTL time.Duration
 }
 
 // New builds the drop host. Every argument is required, rows included: without it the holding page
@@ -175,7 +168,7 @@ type Handler struct {
 // caller because its directory is a deployment concern, and because a cache that cannot be created is
 // a startup failure the caller has to report.
 func New(cfg Config, drops *SlugCache, manifests *ManifestCache, rows DropReader, access Access, cache *diskcache.Cache, b blob.Store, visitor VisitorAuth, now func() time.Time, m *obs.Metrics, log *slog.Logger, plat *Platform) *Handler {
-	h := &Handler{cfg: cfg, framing: frameAncestors(cfg.DashboardURL), drops: drops, manifests: manifests, rows: rows, access: access, cache: cache, blob: b, visitor: visitor, now: now, metrics: m, log: quietCancel(log), platform: plat, freshTTL: time.Second}
+	h := &Handler{cfg: cfg, framing: frameAncestors(cfg.DashboardURL), drops: drops, manifests: manifests, rows: rows, access: access, cache: cache, blob: b, visitor: visitor, now: now, metrics: m, log: quietCancel(log), platform: plat}
 	h.scheme = "https"
 	if plat != nil {
 		h.scheme = plat.scheme
@@ -999,7 +992,10 @@ func (h *Handler) servePlatform(w http.ResponseWriter, r *http.Request, p *auth.
 		if v := h.visitor.StreamCheck(ctx, r, &pr.principal, now); v != StreamKeep {
 			return v
 		}
-		row, err := h.freshDrop(ctx, drop.ID)
+		row, err := h.rows.Drop(ctx, drop.ID)
+		if err == nil && row == nil {
+			return StreamUnavailable
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return StreamRefuse
 		}
@@ -1034,39 +1030,7 @@ func (h *Handler) servePlatform(w http.ResponseWriter, r *http.Request, p *auth.
 		}
 		return StreamKeep
 	}
-	h.platform.serve(w, r, pr)
-}
-
-// freshDrop reads a drop's row past the slug cache, once per freshTTL (a second) per drop: the heartbeat check
-// of every stream of a drop runs it, and a tick's worth of streams share one read.
-func (h *Handler) freshDrop(ctx context.Context, dropID string) (*store.Drop, error) {
-	now := h.now()
-	h.freshMu.Lock()
-	if e, ok := h.fresh[dropID]; ok && now.Sub(e.at) < h.freshTTL {
-		h.freshMu.Unlock()
-		return e.drop, e.err
-	}
-	h.freshMu.Unlock()
-	drop, err := h.rows.Drop(ctx, dropID)
-	if err == nil && drop == nil {
-		err = errors.New("serve: drop reader answered with no drop and no error")
-	}
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err // not memoised: an outage is retried on the next tick
-	}
-	h.freshMu.Lock()
-	if h.fresh == nil {
-		h.fresh = map[string]freshEntry{}
-	}
-	h.fresh[dropID] = freshEntry{drop: drop, err: err, at: now}
-	h.freshMu.Unlock()
-	return drop, err
-}
-
-type freshEntry struct {
-	drop *store.Drop
-	err  error
-	at   time.Time
+	h.platform.serve(w, r.WithContext(store.WithDropGeneration(r.Context(), drop.ArchiveGeneration)), pr)
 }
 
 // frameAncestors is the policy every drop host answer carries: the drop may frame itself, and the

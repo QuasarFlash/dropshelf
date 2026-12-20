@@ -63,14 +63,12 @@ func (f *fixture) startBus(t *testing.T) *bus.Bus {
 	return b
 }
 
-// withRealtime gives the fixture's platform a bus, a 100 ms heartbeat and a drain channel, and turns
-// the one-second drop memo off so a check sees each change on its next tick.
+// withRealtime gives the fixture's platform a bus, a 100 ms heartbeat and a drain channel.
 func (f *fixture) withRealtime(t *testing.T) *fixture {
 	t.Helper()
 	f.bus = f.startBus(t)
 	f.draining = make(chan struct{})
 	f.plat.Bus, f.plat.Heartbeat, f.plat.Draining = f.bus, 100*time.Millisecond, f.draining
-	f.h.freshTTL = 0
 	return f
 }
 

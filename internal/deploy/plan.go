@@ -284,6 +284,8 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest) (*PlanResult, error
 			if err := insertDrop(ctx, tx, drop, req.Slug); err != nil {
 				return err
 			}
+		} else if err := checkUploadGeneration(ctx, tx, drop); err != nil {
+			return err
 		}
 		return tx.Deploys().Create(ctx, dep)
 	})
@@ -399,7 +401,7 @@ func (s *Service) checkNewDrop(ctx context.Context, req PlanRequest) error {
 		if err := s.Slugs.Check(req.Slug); err != nil {
 			return err
 		}
-		if _, err := s.Store.Drops().GetBySlug(ctx, req.Slug); err == nil {
+		if _, err := s.Store.Drops().Reserved(ctx, req.Slug); err == nil {
 			return ErrSlugTaken
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err

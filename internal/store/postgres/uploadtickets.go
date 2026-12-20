@@ -10,12 +10,12 @@ import (
 
 type uploadTickets struct{ q querier }
 
-const uploadTicketCols = "id, user_id, token_hash, slug, drop_id, retention, visibility, source, expires_at, used_at, created_at, type, base_id, note"
+const uploadTicketCols = "id, user_id, token_hash, slug, drop_id, retention, visibility, source, expires_at, used_at, created_at, type, base_id, note, archive_generation"
 
 func (r *uploadTickets) Create(ctx context.Context, t *store.UploadTicket) error {
-	_, err := r.q.ExecContext(ctx, `INSERT INTO upload_tickets (`+uploadTicketCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+	_, err := r.q.ExecContext(ctx, `INSERT INTO upload_tickets (`+uploadTicketCols+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		t.ID, t.UserID, t.TokenHash, t.Slug, nullStrPtr(t.DropID), t.Retention, t.Visibility, t.Source, ms(t.ExpiresAt), msPtr(t.UsedAt), ms(t.CreatedAt),
-		ticketType(t.Type), nullStrPtr(t.BaseID), t.Note)
+		ticketType(t.Type), nullStrPtr(t.BaseID), t.Note, t.ArchiveGeneration)
 	if isUnique(err) {
 		return store.ErrConflict
 	}
@@ -30,7 +30,7 @@ func (r *uploadTickets) Redeem(ctx context.Context, hash string, now time.Time) 
 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2
 RETURNING `+uploadTicketCols, hash, ms(now)).
 		Scan(&t.ID, &t.UserID, &t.TokenHash, &t.Slug, &dropID, &t.Retention, &t.Visibility, &t.Source, &t.ExpiresAt, &used, &t.CreatedAt,
-			&t.Type, &baseID, &t.Note)
+			&t.Type, &baseID, &t.Note, &t.ArchiveGeneration)
 	if err != nil {
 		return nil, notFoundIfNoRows(err)
 	}

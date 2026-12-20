@@ -106,7 +106,7 @@ func (h *handlers) addPerson(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := &store.Grant{DropID: drop.ID, Email: addr.Address, Role: body.Role, AddedBy: principal(r).UserID, AddedAt: h.Now()}
-	if err := h.Store.Grants().Add(r.Context(), g); err != nil {
+	if err := h.activeWrite(r, drop, func(tx store.Store) error { return tx.Grants().Add(r.Context(), g) }); err != nil {
 		writeErr(w, r, err)
 		return
 	}
@@ -163,7 +163,7 @@ func (h *handlers) removePerson(w http.ResponseWriter, r *http.Request) {
 	if g := findGrant(existing, canonical); g != nil {
 		role = g.Role
 	}
-	if err := h.Store.Grants().Remove(r.Context(), drop.ID, r.PathValue("email")); err != nil {
+	if err := h.activeWrite(r, drop, func(tx store.Store) error { return tx.Grants().Remove(r.Context(), drop.ID, r.PathValue("email")) }); err != nil {
 		writeErr(w, r, err)
 		return
 	}

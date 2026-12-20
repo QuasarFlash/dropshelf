@@ -29,6 +29,9 @@ func CanAdminister(p auth.Principal, drop *store.Drop) bool {
 // A denial is (false, nil), and an error means the grants table could not be read, with false
 // beside it so a caller that reads the boolean first still shuts the door.
 func CanEdit(ctx context.Context, grants store.GrantRepo, p auth.Principal, drop *store.Drop) (bool, error) {
+	if drop.ArchivedAt != nil {
+		return false, nil
+	}
 	if CanAdminister(p, drop) {
 		return true, nil
 	}

@@ -89,7 +89,7 @@ func (s *Service) openPlan(ctx context.Context, p auth.Principal, deployID strin
 	// A deploy of a drop the caller may not see is as unknown as an id that does not exist, whatever
 	// its status, as getDeploy answers it.
 	drop, err := s.Store.Drops().Get(ctx, d.DropID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && drop.DeletedAt != nil) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (drop.DeletedAt != nil || drop.ArchivedAt != nil)) {
 		return nil, nil, ErrDropDeleted
 	}
 	if err != nil {
@@ -285,7 +285,7 @@ func (s *Service) Commit(ctx context.Context, p auth.Principal, deployID string)
 		return nil, err
 	}
 	drop, err := s.Store.Drops().Get(ctx, d.DropID)
-	if errors.Is(err, store.ErrNotFound) || (err == nil && drop.DeletedAt != nil) {
+	if errors.Is(err, store.ErrNotFound) || (err == nil && (drop.DeletedAt != nil || drop.ArchivedAt != nil)) {
 		return nil, ErrDropDeleted
 	}
 	if err != nil {
