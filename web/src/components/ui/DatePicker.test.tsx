@@ -5,6 +5,12 @@ import { vi } from 'vitest'
 import DatePicker from './DatePicker'
 import Dialog from './Dialog'
 
+// The calendar adds "Today, " to the current day's accessible name.
+beforeEach(() => {
+  vi.setSystemTime(new Date(2026, 11, 17, 12))
+})
+afterEach(() => vi.useRealTimers())
+
 function Harness({ onChange = () => {}, max = '2027-01-10' }: { onChange?: (iso: string) => void; max?: string }) {
   const [day, setDay] = useState('2026-12-17')
   return (

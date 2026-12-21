@@ -1,10 +1,10 @@
 ---
 title: Connect an agent
-description: Connect Claude Code, Codex, Cursor, OpenCode or any other MCP client to dropshelf, with one line in a terminal, an OAuth sign-in or a personal access token.
+description: Connect Claude Code, Codex, Cursor, OpenCode, VS Code or any other MCP client to dropshelf, with one line in a terminal, an OAuth sign-in or a personal access token.
 ---
 
 Connect an AI agent to dropshelf so it can publish, share and update drops as you. This page is for
-members who use Claude Code, Codex, Cursor, OpenCode or another client that speaks the Model Context
+members who use Claude Code, Codex, Cursor, OpenCode, VS Code or another client that speaks the Model Context
 Protocol (MCP).
 
 Every instance serves its MCP server at one address, the dashboard's address followed by `/mcp`:
@@ -18,7 +18,7 @@ There are three ways to connect, and you need only one:
 - **One line in a terminal.** Any agent that can run commands sets itself up with the `dropshelf` CLI.
 - **OAuth sign-in.** Claude Code and Codex sign in to the MCP server in your browser, where your
   instance offers it.
-- **A personal access token.** Cursor, OpenCode and every other MCP client send a token.
+- **A personal access token.** Cursor, OpenCode, VS Code and every other MCP client send a token.
 
 ## Prerequisites
 
@@ -149,6 +149,40 @@ configuration. `oauth: false` makes OpenCode send the token instead of starting 
   }
 }
 ```
+
+For GitHub Copilot in VS Code, set `DROPSHELF_TOKEN` in the environment where Copilot runs.
+For a remote session, set the variable and edit the configuration on the remote host or in the
+dev container. Restart VS Code if it was already open.
+
+Choose where to add the server:
+
+- For all projects, use `~/.copilot/mcp-config.json`. If you set `COPILOT_HOME`, use
+  `$COPILOT_HOME/mcp-config.json` instead.
+- For one trusted workspace, use `.mcp.json` at the workspace root.
+
+Keep the braces around `DROPSHELF_TOKEN` so VS Code reads the token from the environment:
+
+```json
+{
+  "mcpServers": {
+    "dropshelf": {
+      "type": "http",
+      "url": "https://drop.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DROPSHELF_TOKEN}"
+      },
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+`"tools": ["*"]` makes every dropshelf tool available. In tests with each file, the Copilot
+runtime in VS Code 1.149.1 called `list_drops` successfully.
+
+If you already use `.vscode/mcp.json` or the profile `mcp.json`, follow the
+[VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#editor-managed-configuration-for-local-harness-compatibility).
+Those files use `servers`, read the token with `${env:DROPSHELF_TOKEN}` and omit `tools`.
 
 For any other client, use the address and the header from the steps above in its MCP settings.
 
