@@ -100,13 +100,6 @@ func (h *handlers) listDrops(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if state := q.Get("state"); state != "" {
-		if state != store.StateArchived || q.Get("all") == "true" || q.Get("shared") == "true" {
-			WriteProblem(w, r, http.StatusBadRequest, "Invalid state", "Use state=archived on your own drops.")
-			return
-		}
-		opts.State = state
-	}
 	opts.Query = q.Get("q")
 	opts.Types = typesQuery(q)
 	// The first page says how many the listing matches in all (Home's count, which a paged listing
@@ -584,28 +577,11 @@ func (h *handlers) patchDrop(w http.ResponseWriter, r *http.Request) {
 // service tells the slug cache.
 func (h *handlers) deleteDrop(w http.ResponseWriter, r *http.Request) {
 	drop, ok := h.administeredDrop(w, r)
-	if ok {
-		h.deleteConfirmed(w, r, drop)
-	}
-}
-
-// An older server must never interpret archive deletion as an ordinary
-// deletion if another tab has restored the drop or reused its address.
-func (h *handlers) deleteArchivedDrop(w http.ResponseWriter, r *http.Request) {
-	drop, ok := h.confirmedDrop(w, r, r.URL.Query().Get("revision"))
 	if !ok {
 		return
 	}
-	if drop.ArchivedAt == nil {
-		writeErr(w, r, deploy.ErrArchiveConflict)
-		return
-	}
-	h.deleteConfirmed(w, r, drop)
-}
-
-func (h *handlers) deleteConfirmed(w http.ResponseWriter, r *http.Request, drop *store.Drop) {
 	if p := principal(r); p.Admin && drop.OwnerID != p.UserID {
-		if err := h.Admin.DeleteConfirmed(r.Context(), h.actorOf(r), drop); err != nil {
+		if err := h.Admin.ForceDelete(r.Context(), h.actorOf(r), drop.Slug); err != nil {
 			writeErr(w, r, err)
 			return
 		}

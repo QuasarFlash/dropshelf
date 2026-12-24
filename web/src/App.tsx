@@ -2,7 +2,7 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError } from './api/client'
-import { useAllBookmarks, useArchivedDrops, useInstance, useMe, useOwnDrops, useSharedDrops } from './api/queries'
+import { useAllBookmarks, useInstance, useMe, useOwnDrops, useSharedDrops } from './api/queries'
 import NotFound from './components/NotFound'
 import { NotFoundShown } from './components/notFoundShown'
 import SignInFrame, { StatusCircle } from './components/signin/SignInFrame'
@@ -16,7 +16,7 @@ import { ToastProvider } from './components/ui/Toast'
 import { TooltipProvider } from './components/ui/Tooltip'
 import { rememberSession } from './lib/arrival'
 import { isExpiring } from './lib/expiry'
-import { meterOf, usageOf } from './lib/usage'
+import { usageOf } from './lib/usage'
 import AdminConnectors from './pages/AdminConnectors'
 import AdminSettings from './pages/AdminSettings'
 import AdminDrops from './pages/AdminDrops'
@@ -133,21 +133,15 @@ function AppShell() {
   // the usage card; shared and bookmarks feed their pages and the counts. One read each, shared
   // through the query cache with the pages.
   const own = useOwnDrops(me.isSuccess)
-  const archived = useArchivedDrops(me.isSuccess)
   const shared = useSharedDrops(me.isSuccess)
   const marks = useAllBookmarks(me.isSuccess)
   // Home has no count in the sidebar: it is every drop the reader can see, a number that says little.
   const counts = useMemo(() => {
     const now = new Date()
     const expiring = own.data?.filter((d) => isExpiring(d, now)).length
-    return { mine: own.data?.length, archived: archived.data?.length, expiring, shared: shared.data?.length, bookmarks: marks.data?.length }
-  }, [own.data, archived.data, shared.data, marks.data])
-  const usage = useMemo(() => {
-    if (!me.data || !instance.data) return null
-    const bytes = archived.data?.reduce((total, d) => total + (d.archivedBytes ?? 0), 0)
-    const limit = me.data.admin ? null : instance.data.limits.maxArchivedBytesPerUser ?? null
-    return { ...usageOf(own.data ?? [], me.data), archive: bytes === undefined ? undefined : meterOf(bytes, limit) }
-  }, [own.data, archived.data, instance.data, me.data])
+    return { mine: own.data?.length, expiring, shared: shared.data?.length, bookmarks: marks.data?.length }
+  }, [own.data, shared.data, marks.data])
+  const usage = useMemo(() => (me.data && instance.data ? usageOf(own.data ?? [], me.data) : null), [own.data, instance.data, me.data])
 
   // Once the server has said who the reader is, a later 401 in this browser is a session that ended,
   // and the sign-in screen says so (lib/arrival.ts).
@@ -218,7 +212,6 @@ export default function App() {
           <Routes>
             <Route element={<AppShell />}>
               <Route index element={<PageRoute />} />
-              <Route path="archived" element={<PageRoute />} />
               <Route path="mine" element={<PageRoute />} />
               {/* The old address of My drops keeps working. */}
               <Route path="yours" element={<Navigate to="/mine" replace />} />

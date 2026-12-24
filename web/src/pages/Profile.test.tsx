@@ -262,42 +262,6 @@ test('the header shows the address, and the drop count sits in the Drops heading
   expect(screen.queryByText(/member since/i)).not.toBeInTheDocument()
 })
 
-test.each([
-  { owner: bob, from: 'Archived', action: 'View archived', path: '/archived' },
-  { owner: alice, from: 'Admin → Drops', action: 'View in Admin', path: '/admin/drops' },
-])('archiving from $owner.name’s profile updates its count and takes the admin to $path', async ({ owner, from, action, path }) => {
-  const draft: Drop = { ...drop('launch', owner.id), role: owner.id === bob.id ? 'owner' : null, archiveRevision: 'before' }
-  let archived = false
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(input), 'http://x')
-    if (pathname === '/api/v1/me') return Response.json(bob)
-    if (pathname === '/api/v1/instance') return Response.json(instance)
-    if (pathname === `/api/v1/users/${owner.id}`) return Response.json({ ...owner, dropCount: archived ? 0 : 1 })
-    if (pathname === `/api/v1/users/${owner.id}/drops`) return Response.json({ items: archived ? [] : [draft] })
-    if (pathname === '/api/v1/drops/launch/archive' && init?.method === 'POST') {
-      archived = true
-      return Response.json({ ...draft, state: 'archived' })
-    }
-    return new Response(null, { status: 404 })
-  })
-  renderApp(
-    <Routes>
-      <Route path="users/:id" element={<Profile />} />
-      <Route path={path} element={<p>Archive destination</p>} />
-    </Routes>,
-    { route: `/users/${owner.id}` },
-  )
-  await userEvent.click(await screen.findByRole('button', { name: 'Actions for launch' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive…' }))
-  const dialog = await screen.findByRole('dialog')
-  expect(dialog).toHaveTextContent(`restore it from ${from}`)
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Archive' }))
-  expect(await screen.findByRole('heading', { name: /^Drops, 0/ })).toBeVisible()
-  expect(screen.queryByRole('article')).toBeNull()
-  await userEvent.click(await screen.findByRole('button', { name: action }))
-  expect(await screen.findByText('Archive destination')).toBeVisible()
-})
-
 test("someone else's page: read only, their drops, their picture", async () => {
   const { calls } = server()
   mount('/users/B')

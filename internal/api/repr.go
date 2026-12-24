@@ -218,18 +218,11 @@ type ResolvedRepr struct {
 }
 
 type DropRepr struct {
-	State             string      `json:"state"`
-	ArchivedAt        *time.Time  `json:"archivedAt,omitempty"`
-	ArchiveExpiresAt  *time.Time  `json:"archiveExpiresAt,omitempty"`
-	ArchivedBytes     int64       `json:"archivedBytes,omitempty"`
-	ArchivedDeploy    *DeployRepr `json:"archivedDeploy,omitempty"`
-	ArchiveRevision   string      `json:"archiveRevision,omitempty"`
-	ArchiveMaxAgeDays int         `json:"archiveMaxAgeDays,omitempty"`
-	Slug              string      `json:"slug"`
-	Type              string      `json:"type"`
-	URL               string      `json:"url"`
-	Owner             OwnerRepr   `json:"owner"`
-	Visibility        string      `json:"visibility"`
+	Slug       string    `json:"slug"`
+	Type       string    `json:"type"`
+	URL        string    `json:"url"`
+	Owner      OwnerRepr `json:"owner"`
+	Visibility string    `json:"visibility"`
 	// Role is the caller's on this drop: owner, editor, viewer, or null for a member who sees a
 	// public drop with no grant. An admin's is what their ownership or grant gives them; the admin
 	// flag on the session says the rest (design 2026-10-04 section 9).
@@ -257,9 +250,8 @@ type WaitingVersionRepr struct {
 }
 
 type PageRepr[T any] struct {
-	StateCounts map[string]int `json:"stateCounts,omitempty"`
-	Items       []T            `json:"items"`
-	NextCursor  string         `json:"nextCursor,omitempty"`
+	Items      []T    `json:"items"`
+	NextCursor string `json:"nextCursor,omitempty"`
 	// Total is how many items the listing matches across all its pages, where the listing counts
 	// them (the drop listing does, on its first page); absent elsewhere.
 	Total *int `json:"total,omitempty"`
@@ -290,8 +282,7 @@ func deployRepr(d *store.Deploy) *DeployRepr {
 // forgetting to pass it: newReprBuilder takes it, so a handler that renders a drop has to say who is
 // looking.
 type reprBuilder struct {
-	admin bool
-	st    store.Store
+	st store.Store
 	// deploys answers what a version could do now (Publishable); nil where no service is wired.
 	deploys        *deploy.Service
 	dropURL        func(string) string
@@ -324,7 +315,6 @@ func newReprBuilder(st store.Store, dropURL func(string) string, previewURL func
 func (h *handlers) repr(r *http.Request) *reprBuilder {
 	b := newReprBuilder(h.Store, h.DropURL, h.PreviewURL, principal(r).UserID, h.logger())
 	b.deploys = h.Deploys
-	b.admin = principal(r).Admin
 	return b
 }
 
@@ -523,15 +513,6 @@ func (b *reprBuilder) drop(ctx context.Context, s *store.Drop) DropRepr {
 		} else if d, err := b.st.Deploys().Get(ctx, *s.CurrentDeployID); err == nil {
 			r.CurrentDeploy = deployRepr(d)
 		}
-	}
-	r.State = s.State()
-	if b.deploys != nil && (b.admin || b.viewerID == s.OwnerID) && (s.CurrentDeployID == nil || r.CurrentDeploy != nil) {
-		r.ArchiveRevision = deploy.ArchiveRevision(s, b.deploys.ArchiveMaxAge)
-		r.ArchiveMaxAgeDays = int(b.deploys.ArchiveMaxAge.Hours() / 24)
-	}
-	if s.ArchivedAt != nil {
-		r.ArchivedAt, r.ArchiveExpiresAt, r.ArchivedBytes = s.ArchivedAt, s.ArchiveExpiresAt, s.ArchivedBytes
-		r.ArchivedDeploy, r.CurrentDeploy = r.CurrentDeploy, nil
 	}
 	b.loadWaiting(ctx, []string{s.ID})
 	if w, ok := b.waiting[s.ID]; ok {

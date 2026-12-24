@@ -1,9 +1,8 @@
-import Archived from './Archived'
-import { Archive, Bookmark, Filter, Hourglass, Search, UserCheck, Users } from 'lucide-react'
+import { Bookmark, Filter, Hourglass, Search, UserCheck, Users } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { detailOf } from '../api/client'
-import { useAllBookmarks, useArchivedDrops, useBulkDrops, useDrops, useInstance, useMe, useOwnDrops, useSharedDrops } from '../api/queries'
+import { useAllBookmarks, useBulkDrops, useDrops, useInstance, useMe, useOwnDrops, useSharedDrops } from '../api/queries'
 import type { Drop, Instance, Me, User, Visibility } from '../api/types'
 import DropGrid from '../components/drops/DropGrid'
 import DropList, { type Sort } from '../components/drops/DropList'
@@ -99,7 +98,7 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   const toast = useToast()
   const [q, setQ] = useState('')
   // Each page has its default order: newest update first, and soonest to go offline on Expiring soon.
-  const sortDefault: SortKey = page === 'archived' ? 'archived' : page === 'expiring' ? 'expires' : 'updated'
+  const sortDefault: SortKey = page === 'expiring' ? 'expires' : 'updated'
   const [sort, setSort] = useState<Sort>({ key: sortDefault, desc: false })
   const sortActive = sort.key !== sortDefault || sort.desc
   const [view, setView] = useStored<View>('od.view', 'grid', { read: (r) => (r === '"grid"' ? 'grid' : r === '"list"' ? 'list' : undefined), write: (v) => JSON.stringify(v) })
@@ -118,14 +117,13 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   // One listing per page. All five hooks are called, because a hook cannot be called conditionally,
   // and only the page's own is enabled.
   const own = useOwnDrops(page === 'mine' || page === 'expiring' || page === 'home')
-  const archives = useArchivedDrops(page === 'archived')
   const shared = useSharedDrops(page === 'shared')
   const marks = useAllBookmarks(page === 'bookmarks')
   // Home's search is the server's: the words go out once the typing pauses, trimmed and lowercased
   // the way the browser-side filter reads them, so one search is one request and one cache entry.
   const homeQ = useDebounced(q.trim().toLowerCase(), 250)
   const home = useDrops(true, homeQ, page === 'home')
-  const whole = page === 'archived' ? archives : page === 'mine' || page === 'expiring' ? own : page === 'shared' ? shared : page === 'bookmarks' ? marks : null
+  const whole = page === 'mine' || page === 'expiring' ? own : page === 'shared' ? shared : page === 'bookmarks' ? marks : null
   const listing = whole ?? home
   const now = useMemo(() => new Date(), [])
 
@@ -144,9 +142,8 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   // Search and the chips are applied here on the whole listings; Home's search is the server's.
   const shown = useMemo(() => {
     let out = base
-    if (q && page === 'archived') out = out.filter((d) => [d.name, d.url].some((v) => v?.toLowerCase().includes(q.trim().toLowerCase())))
-    else if (q && page !== 'home') out = out.filter((d) => d.slug.includes(q.trim().toLowerCase()))
-    if ((page === 'mine' || page === 'archived') && chip !== 'all') out = out.filter((d) => d.visibility === chip)
+    if (q && page !== 'home') out = out.filter((d) => d.slug.includes(q.trim().toLowerCase()))
+    if (page === 'mine' && chip !== 'all') out = out.filter((d) => d.visibility === chip)
     // Home is paged by the server in its own order, newest update first, which is the default. Any
     // other order needs every drop, so Home then loads the rest (below) and sorts them here.
     return page === 'home' && !sortActive ? out : sortDrops(out, sort.key, me.id, now, sort.desc)
@@ -170,7 +167,7 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   // placeholder card and the phone's Choose a zip.
   const dropZone = page === 'mine' || page === 'home'
   const chips: Chip[] | undefined =
-    page === 'mine' || page === 'archived'
+    page === 'mine'
       ? [
           { value: 'all', label: 'All', count: base.length },
           ...(['public', 'restricted', 'private'] as const).map((v) => ({ value: v, label: visibilityWord[v], count: base.filter((d) => d.visibility === v).length })),
@@ -189,12 +186,7 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
     void navigate(`/drops/${encodeURIComponent(slug)}${hash}`, { state: { page } })
   }
 
-  // Keep filtered rows selected, but forget rows that left the active listing.
-  const slugs = [...selected].filter((slug) => base.some((d) => d.slug === slug))
-  if (whole?.isSuccess && selected.size !== slugs.length) {
-    setSelected(new Set(slugs))
-    if (!slugs.length) setDeleting(false)
-  }
+  const slugs = [...selected]
   const busy = bulk.extend.isPending || bulk.setVisibility.isPending || bulk.remove.isPending
   // Extend and visibility leave the selection standing, so a second action can follow; a delete
   // takes the rows with it, so it clears.
@@ -242,7 +234,7 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
   // An upload with no drop in the listing yet (a new drop on its way, or one whose outcome is
   // unresolved) stands first as a placeholder; once the drop is listed, its own card wears the badge.
   const cur = deploy.current
-  const pendingState = cur && deploy.phase.name !== 'idle' && deploy.phase.name !== 'done' && !base.some((d) => d.slug === cur.slug) ? deploy.stateOf(cur.slug) : undefined
+  const pendingState = cur && deploy.phase.name !== 'idle' && !base.some((d) => d.slug === cur.slug) ? deploy.stateOf(cur.slug) : undefined
   const pendingCard = dropZone && cur && pendingState ? <PendingCard slug={cur.slug} state={pendingState} folder={cur.folder} onOpen={deploy.showOutcome} onCancel={deploy.canCancel ? deploy.cancel : undefined} /> : null
 
   const matches = (n: number, words: string) => `${n === 1 ? '1 drop matches' : `${n} drops match`} “${words}”`
@@ -281,10 +273,6 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
         </Button>
       </div>
     )
-  } else if (page === 'archived') {
-    if (shown.length) results = <Archived drops={shown} view={view} />
-    else if (base.length) results = <EmptyState icon={<Filter />} title="No drops match these filters" text="" action={<Button variant="outline" onClick={() => { setQ(''); setChip('all') }}>Clear filters</Button>} />
-    else results = <EmptyState icon={<Archive />} title="No archived drops" text="Archive a drop from its menu in My drops." action={<Link to="/mine" className={buttonClass({ variant: 'outline' })}>Go to My drops</Link>} />
   } else if (shown.length === 0 && q && !pendingCard) {
     results = (
       <EmptyState
@@ -382,7 +370,7 @@ function Page({ page, me, instance, viewerSlug }: { page: PageKey; me: Me; insta
       {/* No drop bar at the top (v2): New drop is in the sidebar, and while a folder is dragged over
           the page the panel shows where it goes. */}
       {dropZone && <FolderOverlay limit={formatLimit(instance.limits.maxZipBytes)} />}
-      <Toolbar archived={page === 'archived'} chips={chips} chip={chip} onChip={setChip} q={q} onQ={setQ} sort={sort.key} sortActive={sortActive} onSort={(k) => setSort({ key: k, desc: false })} view={view} onView={setView} />
+      <Toolbar chips={chips} chip={chip} onChip={setChip} q={q} onQ={setQ} sort={sort.key} sortActive={sortActive} onSort={(k) => setSort({ key: k, desc: false })} view={view} onView={setView} />
       {/* The count is said to screen readers only: the sidebar already shows each page's number, so
           the page does not repeat it in a line of its own. A search still announces its matches. */}
       <p role="status" aria-label="Results" className="sr-only">

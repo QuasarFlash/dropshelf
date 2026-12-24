@@ -2,8 +2,6 @@ package deploy
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -28,38 +26,7 @@ type CapacityError struct {
 func (e *CapacityError) Error() string { return fmt.Sprintf("%s: free %d bytes", e.Kind, e.Missing) }
 func (e *CapacityError) Unwrap() error { return e.Kind }
 
-// ArchiveRevision identifies what the confirmation showed. It never grants access.
-// Changes to the time limit only affect new archives.
-func ArchiveRevision(d *store.Drop, age time.Duration) string {
-	if d.ArchivedAt != nil {
-		age = 0
-	}
-	// A new draft can be returned before its first read from the store, which
-	// keeps timestamps to the millisecond.
-	var expiry any
-	if d.ExpiresAt != nil {
-		expiry = d.ExpiresAt.UnixMilli()
-	}
-	data, _ := json.Marshal([]any{d.ID, d.Slug, d.OwnerID, d.ArchiveGeneration, d.CurrentDeployID,
-		d.RetentionDays, expiry, d.Visibility, d.ArchivedAt != nil, age})
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
-
-// LockReviewed checks the row fields in the dashboard's archiveRevision after
-// taking the write lock. A publish can change the version without changing
-// the archive generation while a confirmed action waits for that lock.
-func LockReviewed(ctx context.Context, repo store.DropRepo, expected *store.Drop) (*store.Drop, error) {
-	d, err := repo.LockDrop(ctx, expected.ID)
-	if err != nil {
-		return nil, err
-	}
-	// The request already checked the configured time limit. Only the stored
-	// fields can change while it waits for the lock.
-	if ArchiveRevision(d, 0) != ArchiveRevision(expected, 0) {
-		return nil, ErrArchiveConflict
-	}
-	return d, nil
-}
+func sameValue[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
 
 func lifetimeEnded(d *store.Drop, now time.Time) bool {
 	return (d.ExpiresAt != nil && !now.Before(*d.ExpiresAt)) || (d.ArchiveExpiresAt != nil && !now.Before(*d.ArchiveExpiresAt))
@@ -77,12 +44,14 @@ func (s *Service) ChangeArchive(ctx context.Context, p auth.Principal, expected 
 		if err := repo.LockOwner(ctx, expected.OwnerID); err != nil {
 			return err
 		}
-		d, err := LockReviewed(ctx, repo, expected)
+		d, err := repo.LockDrop(ctx, expected.ID)
 		if err != nil {
 			return err
 		}
 		now := s.Now()
-		if (d.ArchivedAt != nil) == archive || lifetimeEnded(d, now) {
+		if d.OwnerID != expected.OwnerID || d.Slug != expected.Slug || d.ArchiveGeneration != expected.ArchiveGeneration ||
+			!sameValue(d.CurrentDeployID, expected.CurrentDeployID) || !sameValue(d.RetentionDays, expected.RetentionDays) ||
+			d.Visibility != expected.Visibility || (d.ArchivedAt != nil) == archive || lifetimeEnded(d, now) {
 			return ErrArchiveConflict
 		}
 		owner, err := tx.Users().Get(ctx, d.OwnerID)

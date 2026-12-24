@@ -75,7 +75,7 @@ export type Settings = Schemas['Settings']
  * AdminDropFilters are the admin drops listing's query parameters, in the configuration's vocabulary
  * (expiring=7d, larger=100MB). owner is a user id. An empty or absent value is no filter.
  */
-export type AdminDropFilters = { state?: Drop['state']; expiring?: string; larger?: string; owner?: string; q?: string }
+export type AdminDropFilters = { expiring?: string; larger?: string; owner?: string; q?: string }
 /**
  * Instance is what the dashboard needs to know about the server before it renders anything: the drop
  * types createDrop accepts, the retention and upload limits, and which platform APIs the drop hosts

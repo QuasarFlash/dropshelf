@@ -38,7 +38,7 @@ test('browse items are links named with their counts and the current one is mark
 test('admins get the same Browse, with no page of their own', () => {
   mount('/', admin)
   const browse = within(screen.getByRole('complementary', { name: 'Sidebar' })).getByRole('list', { name: 'Browse' })
-  expect(within(browse).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/', '/mine', '/expiring', '/shared', '/bookmarks', '/archived'])
+  expect(within(browse).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/', '/mine', '/expiring', '/shared', '/bookmarks'])
 })
 
 test('the mark is a plain link home: no current mark, no domain', () => {

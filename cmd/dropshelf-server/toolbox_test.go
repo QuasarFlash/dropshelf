@@ -196,25 +196,6 @@ func TestToolboxDropsRetentionAndVisibility(t *testing.T) {
 	require.Equal(t, 1, run([]string{"visibility", "nope", "public", "--config", cfg}, &out, &errb))
 }
 
-func TestToolboxRemovesArchivedDrop(t *testing.T) {
-	cfg := toolboxConfig(t)
-	st := openToolboxStore(t, cfg)
-	ctx := t.Context()
-	now := time.Now().UTC()
-	require.NoError(t, st.Tx(ctx, func(tx store.Store) error {
-		return tx.Drops().SetArchive(ctx, "S1", &now, nil, nil, 6144, now)
-	}))
-	var out, errb bytes.Buffer
-	require.Equal(t, 2, run([]string{"rm", "lunch", "--config", cfg}, &out, &errb))
-	d, err := st.Drops().Reserved(ctx, "lunch")
-	require.NoError(t, err)
-	require.NotNil(t, d.ArchivedAt)
-	errb.Reset()
-	require.Equal(t, 0, run([]string{"rm", "lunch", "--yes", "--config", cfg}, &out, &errb), errb.String())
-	_, err = st.Drops().Reserved(ctx, "lunch")
-	require.ErrorIs(t, err, store.ErrNotFound)
-}
-
 func TestToolboxUsersDisableIsTheServiceRule(t *testing.T) {
 	cfg := toolboxConfig(t)
 	var out, errb bytes.Buffer

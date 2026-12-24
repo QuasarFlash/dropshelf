@@ -322,12 +322,3 @@ test('a member who is not an admin gets the page that is not there, and no admin
   expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
   expect(calls.filter((c) => c.includes('/api/v1/admin/'))).toEqual([])
 })
-
-test('an owner with only archived drops still has storage and can transfer all', async () => {
-  server(me, { users: [{ ...bob, stats: { drops: 1, archivedDrops: 1, liveBytes: 0, archivedBytes: 4096 } }] })
-  render()
-  const overlay = await openBob()
-  expect(within(overlay).getByText('Archive storage')).toBeVisible()
-  expect(within(overlay).getByText('4.1 kB')).toBeVisible()
-  expect(within(overlay).getByRole('button', { name: 'Transfer all drops…' })).toBeEnabled()
-})

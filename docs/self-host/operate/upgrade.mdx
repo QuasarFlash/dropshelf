@@ -29,14 +29,13 @@ against the new schema until the last old pod stops.
 
 ### Check archive support before upgrading
 
-The first release with archive controls requires every replica to be on at least the
-preceding minor release. That release adds the archive columns and keeps archived drops
-offline. Finish rolling it out to all servers and cleanup workers before starting any
-server that can create archives.
+Version `v0.5.0` adds the archive columns and keeps archived drops offline. Upgrade every
+server and cleanup worker to `v0.5.0` or later before starting any server that can create
+archives. The `v0.5` line has no controls to archive or restore a drop.
 
-You can roll back to that preceding release. The controls disappear, but archived drops
-stay offline and keep their addresses and deadlines. An older release can serve an
-archived drop as a live site. Never start one against a database containing archives.
+When you roll back one minor release to `v0.5`, archived drops stay offline and keep their
+addresses and deletion deadlines. A server running `v0.4` or earlier can serve an archived
+drop. Never start one against a database containing archives.
 
 ## Prerequisites
 

@@ -64,12 +64,6 @@ func queryParam(name, desc string, s object) object {
 	return object{"name": name, "in": "query", "required": false, "schema": s, "description": desc}
 }
 
-func revisionParam() object {
-	p := queryParam("revision", "The archiveRevision of the drop you reviewed.", object{"type": "string"})
-	p["required"] = true
-	return p
-}
-
 // typeParam is a drop type. A create requires one; a redeploy may name the drop's own; a listing
 // filters by any it is given, repeated.
 func typeParam(desc string, required bool) object {
@@ -183,15 +177,7 @@ func operations() map[string]operation {
 		object{"type": "boolean"})
 	noteParam := queryParam("note", "Optional. One line, at most 200 characters, on what this version changes and which comment or request it answers.",
 		object{"type": "string", "maxLength": 200})
-	archiveAction := func(summary, desc string) operation {
-		return operation{summary: summary, description: desc + " Requires an owner or admin session.", security: sessionOnly,
-			params:      []object{pathParam("slug", "The reserved drop name.")},
-			requestBody: jsonBody("Confirm the current drop and archive settings.", ref("ArchiveConfirmation")),
-			responses:   object{"200": response("The updated drop.", ref("Drop")), "400": problem("Missing revision."), "401": unauthorized, "403": problem("Access denied or the owner has no room."), "404": notFound, "409": problem("The drop changed, expired or has work in progress."), "415": problem("Declare application/json."), "503": authUnavailable}}
-	}
 	return map[string]operation{
-		"archiveDrop": archiveAction("Archive a drop", "Stop hosting the drop and reserve its name. Keep its stored versions and data until deletion."),
-		"restoreDrop": archiveAction("Restore an archived drop", "Restore the last published version at the same address for a fresh lifetime. Drafts stay unpublished."),
 		"getMe": {summary: "Current user",
 			responses: object{"200": response("The caller, with the limits that apply to them.", ref("Me")), "401": unauthorized, "503": authUnavailable}},
 		"getInstance": {summary: "Instance settings the dashboard needs",
@@ -202,9 +188,8 @@ func operations() map[string]operation {
 			params:      []object{pathParam("slug", "The name to check.")},
 			responses:   object{"200": response("Availability.", ref("SlugAvailability")), "401": unauthorized, "503": authUnavailable}},
 		"listDrops": {summary: "List drops",
-			description: "Active drops the caller owns, newest update first. all=true lists every active drop the caller may see.",
+			description: "Drops the caller owns, newest update first. all=true lists every drop the caller may see, their own among them; for an admin that is every drop.",
 			params: []object{
-				queryParam("state", "Use archived to list only your archived drops. Omit all and shared.", object{"type": "string", "enum": []string{"archived"}}),
 				queryParam("all", "Every drop the caller may see, not only their own.", object{"type": "boolean"}),
 				queryParam("shared", "The drops shared with the caller, as a viewer or an editor, rather than the caller's own.", object{"type": "boolean"}),
 				queryParam("q", "Case-insensitive substring of the slug.", object{"type": "string"}),
@@ -300,13 +285,11 @@ func operations() map[string]operation {
 			responses: object{"200": response("The updated drop.", ref("Drop")), "400": problem("Invalid retention, slug or visibility, or a type, which cannot change."), "401": unauthorized,
 				"403": problem("The caller is not the drop's owner, an editor or an admin, or is an editor changing visibility, which only the owner or an admin may do, or an editor setting a retention that ends sooner than the current one, or the request failed the CSRF check."),
 				"404": notFound, "409": problem("The new slug is taken or reserved."), "503": authUnavailable}},
-		"deleteDrop": {summary: "Delete an active drop", description: "Release the name and schedule the contents for removal.",
-			params: []object{pathParam("slug", "The drop.")}, responses: object{"204": response("Deleted.", nil), "401": unauthorized, "403": forbiddenOwner, "404": notFound, "409": problem("The drop changed or has work in progress."), "503": authUnavailable}},
-		"deleteArchivedDrop": {summary: "Delete an archived drop", security: sessionOnly,
-			description: "Release the reserved name and schedule the contents for removal. Requires an owner or admin session and the current revision.",
-			params:      []object{pathParam("slug", "The drop."), revisionParam()},
+		"deleteDrop": {summary: "Delete a drop",
+			description: "Soft delete: the drop stops serving at once and its objects are purged later. Refused while a deploy is pending.",
+			params:      []object{pathParam("slug", "The drop.")},
 			responses: object{"204": response("Deleted.", nil), "401": unauthorized, "403": forbiddenOwner, "404": notFound,
-				"409": problem("The drop changed or the revision is missing."), "503": authUnavailable}},
+				"409": problem("A deploy is in progress."), "503": authUnavailable}},
 		"redeployDrop": {summary: "Redeploy a drop from a zip",
 			description: "Same contract as createDrop. The current version keeps serving until the new one is live.",
 			params: []object{pathParam("slug", "The drop."), typeParam("Optional. When given it must be the drop's own type, which cannot change.", false), draftParam, noteParam,
@@ -609,11 +592,10 @@ func operations() map[string]operation {
 				"401": unauthorized, "403": problem("Not an admin, or the request failed the CSRF check."), "404": problem("Unknown recipient."),
 				"503": authUnavailable}},
 		"listAdminDrops": {summary: "Every drop, with the admin panel's filters",
-			description: "Admin only. Includes archived drops. Counts apply all filters except state, before pagination.",
+			description: "Admin only. Live drops, newest update first. The filters use the configuration's vocabulary and combine.",
 			params: []object{
-				queryParam("state", "Filter by hosting state. Defaults to all.", object{"type": "string", "enum": []string{"all", "online", "unpublished", "archived"}}),
 				queryParam("expiring", "Drops that expire within this long, e.g. 7d. A drop kept forever never matches.", object{"type": "string"}),
-				queryParam("larger", "Drops whose live deploy or archived contents are at least this large, e.g. 100MB. Binary units, as the configuration reads them.", object{"type": "string"}),
+				queryParam("larger", "Drops whose live deploy is at least this large, e.g. 100MB. Binary units, as the configuration reads them.", object{"type": "string"}),
 				queryParam("owner", "Drops of this user id.", object{"type": "string"}),
 				queryParam("q", "Case-insensitive substring of the slug.", object{"type": "string"}),
 				typeFilter(),
@@ -622,23 +604,6 @@ func operations() map[string]operation {
 			},
 			responses: object{"200": response("One page.", ref("DropPage")), "400": problem("Bad expiring, larger or limit, or a cursor this API did not issue."),
 				"401": unauthorized, "403": problem("Not an admin."), "503": authUnavailable}},
-		"adminDeleteDrop": {summary: "Delete the drop an admin reviewed", security: sessionOnly,
-			description: "Admin only. Confirm the current revision before releasing the address.",
-			params:      []object{pathParam("slug", "The drop."), revisionParam()},
-			responses: object{"204": response("Deleted.", nil), "401": unauthorized, "403": forbiddenOwner, "404": notFound,
-				"409": problem("The drop changed, the revision is missing or an upload is in progress."), "503": authUnavailable}},
-		"setDropRetention": {summary: "Change how long a reviewed drop stays online", security: sessionOnly,
-			description: "Admin only. Confirm the active drop's current revision. The new lifetime starts when you save.",
-			params:      []object{pathParam("slug", "The drop.")},
-			requestBody: jsonBody("Lifetime and current revision.", ref("SetDropRetentionBody")),
-			responses: object{"200": response("The updated drop.", ref("Drop")), "400": problem("Missing or invalid retention."), "401": unauthorized, "403": problem("An admin session is required."), "404": notFound,
-				"409": problem("The drop changed, expired or is archived, or the revision is missing."), "415": problem("Declare application/json."), "503": authUnavailable}},
-		"setDropOwner": {summary: "Transfer the drop an admin reviewed", security: sessionOnly,
-			description: "Admin only. Confirm the current revision before transferring the drop. The recipient must have signed in at least once.",
-			params:      []object{pathParam("slug", "The drop.")},
-			requestBody: jsonBody("Recipient and current revision.", ref("SetDropOwnerBody")),
-			responses: object{"200": response("The drop with its new owner.", ref("Drop")), "400": problem("An email address is required."), "401": unauthorized, "403": forbiddenOwner, "404": notFound,
-				"409": problem("The drop changed or the revision is missing."), "503": authUnavailable}},
 		"transferDrop": {summary: "Give a drop to another member",
 			description: "Admin only. The recipient is named by address and must have signed in at least once. Not checked against the recipient's drop cap or storage quota.",
 			params:      []object{pathParam("slug", "The drop.")},
@@ -1005,27 +970,19 @@ func components(sessionCookie string) object {
 				"changeRequest": object{"type": "boolean", "description": "Optional. true makes a top-level comment a change request, false makes it a plain comment and clears its resolution. true is refused on a reply."},
 				"mentions":      described(object{"type": "array", "maxItems": 10, "items": object{"type": "string"}}, "Optional. The ids of everyone the comment tags after the edit, at most 10; it replaces the list. Only the people not tagged before are told they were mentioned. Repeats and anyone who cannot open the drop are left out without an error."),
 			}),
-			"ArchiveConfirmation": schema([]string{"revision"}, object{"revision": str("The drop's archiveRevision.")}),
 			"Drop": schema([]string{"slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, object{
-				"state":             object{"type": "string", "enum": []string{"online", "unpublished", "archived"}},
-				"archiveRevision":   str("Owner and admin confirmation value. Refresh after a conflict."),
-				"archiveMaxAgeDays": described(object{"type": "integer"}, "Time limit for new archives in whole days. Absent for unlimited."),
-				"archivedAt":        timestamp("When the drop went offline."),
-				"archiveExpiresAt":  timestamp("Deletion deadline. Omitted when unlimited."),
-				"archivedBytes":     object{"type": "integer", "format": "int64"},
-				"archivedDeploy":    ref("Deploy"),
-				"slug":              str("The subdomain label."),
-				"name":              nullable(str("The drop's name, from the request or the page's title; null when it has none.")),
-				"description":       nullable(str("From the request or the page's meta description; null when it has none.")),
-				"type":              str("What kind of drop it is, fixed when it was created."),
-				"url":               str("Where the drop is served."),
-				"owner":             ref("Owner"),
-				"visibility":        described(object{"type": "string", "enum": []string{"public", "restricted", "private"}}, "public: every member. restricted: the owner, admins and the people added. private: the owner and admins alone; the people added keep their rows and no access meanwhile."),
-				"role":              object{"type": []string{"string", "null"}, "enum": []any{"owner", "editor", "viewer", nil}, "description": "The caller's role on this drop; null for a member who sees a public drop with no grant. An admin's is what their ownership or grant gives them."},
-				"social":            ref("Social"),
-				"retention":         str("Always whole days as Nd, or forever. Retention is stored and computed in whole days, so no finer value can appear here."),
-				"expiresAt":         nullable(timestamp("null when the retention is forever.")),
-				"currentDeploy":     object{"oneOf": []object{ref("Deploy"), {"type": "null"}}, "description": "null when unpublished or archived."},
+				"slug":          str("The subdomain label."),
+				"name":          nullable(str("The drop's name, from the request or the page's title; null when it has none.")),
+				"description":   nullable(str("From the request or the page's meta description; null when it has none.")),
+				"type":          str("What kind of drop it is, fixed when it was created."),
+				"url":           str("Where the drop is served."),
+				"owner":         ref("Owner"),
+				"visibility":    described(object{"type": "string", "enum": []string{"public", "restricted", "private"}}, "public: every member. restricted: the owner, admins and the people added. private: the owner and admins alone; the people added keep their rows and no access meanwhile."),
+				"role":          object{"type": []string{"string", "null"}, "enum": []any{"owner", "editor", "viewer", nil}, "description": "The caller's role on this drop; null for a member who sees a public drop with no grant. An admin's is what their ownership or grant gives them."},
+				"social":        ref("Social"),
+				"retention":     str("Always whole days as Nd, or forever. Retention is stored and computed in whole days, so no finer value can appear here."),
+				"expiresAt":     nullable(timestamp("null when the retention is forever.")),
+				"currentDeploy": object{"oneOf": []object{ref("Deploy"), {"type": "null"}}, "description": "null until the first deploy is live."},
 				"waitingVersion": object{"oneOf": []object{ref("WaitingVersion"), {"type": "null"}},
 					"description": "The version waiting to be made live: the newest ready version newer than the live one, or the newest ready version when nothing is live, never one purged or being purged. null when none waits."},
 				"createdAt": timestamp(""),
@@ -1035,7 +992,7 @@ func components(sessionCookie string) object {
 				"id":      str("The deploy's id, which publishes it."),
 				"version": described(object{"type": "integer"}, "Its number within the drop, as in \"v5 waiting\"."),
 			}),
-			"DropPage": schema([]string{"items"}, object{"stateCounts": object{"type": "object", "additionalProperties": object{"type": "integer"}}, "items": arrayOf(ref("Drop")), "nextCursor": str("Pass as cursor= for the next page. Absent on the last page."),
+			"DropPage": schema([]string{"items"}, object{"items": arrayOf(ref("Drop")), "nextCursor": str("Pass as cursor= for the next page. Absent on the last page."),
 				"total": described(object{"type": "integer"}, "How many drops the listing matches across all its pages. GET /api/v1/drops answers it on the first page, the one without a cursor; later pages and the other drop listings leave it out.")}),
 			"SlugAvailability": schema([]string{"available"}, object{
 				"available":   object{"type": "boolean"},
@@ -1324,8 +1281,7 @@ func components(sessionCookie string) object {
 				"disabled": object{"type": "boolean"},
 			}),
 			"OwnerStats": schema([]string{"drops", "liveBytes"}, object{
-				"archivedDrops": object{"type": "integer"}, "archivedBytes": object{"type": "integer", "format": "int64"},
-				"drops":     object{"type": "integer", "description": "Drops owned, including archived drops."},
+				"drops":     object{"type": "integer", "description": "Live drops owned."},
 				"liveBytes": object{"type": "integer", "format": "int64", "description": "The bytes of those drops' live deploys. Kept versions and drafts do not count."},
 			}),
 			"AdminUser": schema([]string{"id", "email", "name", "admin", "disabledAt", "createdAt", "lastLoginAt", "stats"}, object{
@@ -1392,10 +1348,8 @@ func components(sessionCookie string) object {
 					"maxFileBytes": object{"type": "integer", "format": "int64", "description": "The drop's cap on one asset."},
 				}),
 			}),
-			"SetDropRetentionBody": schema([]string{"retention", "revision"}, object{"retention": str("A lifetime such as 7d or forever."), "revision": str("The archiveRevision shown in the admin list.")}),
-			"SetDropOwnerBody":     schema([]string{"email", "revision"}, object{"email": str("The recipient's address."), "revision": str("The archiveRevision shown in the admin list.")}),
-			"TransferDropBody":     schema([]string{"email"}, object{"email": str("The recipient's address.")}),
-			"TransferResult":       schema([]string{"moved"}, object{"moved": arrayOf(str("A slug moved, in the order moved."))}),
+			"TransferDropBody": schema([]string{"email"}, object{"email": str("The recipient's address.")}),
+			"TransferResult":   schema([]string{"moved"}, object{"moved": arrayOf(str("A slug moved, in the order moved."))}),
 			"Settings": schema([]string{"config", "version", "reaperLastRun"}, object{
 				"config":        str("The effective configuration as YAML, secrets redacted."),
 				"version":       str("The server build."),
@@ -1410,13 +1364,11 @@ func components(sessionCookie string) object {
 				"authProvider": object{"type": "string", "enum": []string{"none", "oidc"}},
 				"baseDomain":   str("Drops are served at <slug>.<baseDomain>."),
 				"retention": schema([]string{"default", "presets", "maxCustom", "allowForever"}, object{
-					"archiveMaxAgeDays": described(object{"type": "integer"}, "Maximum age of new archives in whole days. 0 means unlimited."),
-					"default":           str("Always whole days as Nd, e.g. 7d."), "presets": arrayOf(str("Whole days as Nd.")),
+					"default": str("Always whole days as Nd, e.g. 7d."), "presets": arrayOf(str("Whole days as Nd.")),
 					"maxCustom": str("Always whole days as Nd, e.g. 365d. The ceiling for a custom retention."), "allowForever": object{"type": "boolean"},
 				}),
 				"limits": schema([]string{"maxZipBytes", "maxFiles", "maxFileBytes", "maxTotalBytes", "maxDropsPerUser", "maxLiveBytesPerUser"}, object{
-					"maxArchivedBytesPerUser": described(object{"type": "integer", "format": "int64"}, "Retained archive bytes per member. 0 means unlimited."),
-					"maxZipBytes":             object{"type": "integer", "format": "int64"}, "maxFiles": object{"type": "integer"},
+					"maxZipBytes": object{"type": "integer", "format": "int64"}, "maxFiles": object{"type": "integer"},
 					"maxFileBytes": object{"type": "integer", "format": "int64"}, "maxTotalBytes": object{"type": "integer", "format": "int64"},
 					"maxDropsPerUser":     object{"type": "integer", "description": "0 means unlimited."},
 					"maxLiveBytesPerUser": object{"type": "integer", "format": "int64", "description": "The bytes of a member's live deploys across their drops. 0 means unlimited."},

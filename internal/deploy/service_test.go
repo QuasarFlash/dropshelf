@@ -2104,11 +2104,7 @@ func TestDeleteRefusesAPendingDeployAndFreesTheSlug(t *testing.T) {
 	e.svc.Wait()
 
 	changed = nil
-	require.ErrorIs(t, e.svc.Delete(ctx, res.Drop), ErrArchiveConflict, "the first version has since gone live")
-	require.Empty(t, changed)
-	published, err := e.st.Drops().Get(ctx, res.Drop.ID)
-	require.NoError(t, err)
-	require.NoError(t, e.svc.Delete(ctx, published))
+	require.NoError(t, e.svc.Delete(ctx, res.Drop))
 	require.Equal(t, []string{"gone"}, changed)
 	_, err = e.st.Drops().GetBySlug(ctx, "gone")
 	require.ErrorIs(t, err, store.ErrNotFound)

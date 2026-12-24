@@ -160,7 +160,7 @@ export function useBulkDrops() {
   return { extend, setVisibility, remove }
 }
 
-/** The ordinary drop list makes one request per selected drop. */
+/** dropRequest is the one request per drop that the batch hooks make, the drop list's and the admin panel's. */
 const dropRequest = {
   retention: (slug: string, retention: string) => api<Drop>(`/api/v1/drops/${enc(slug)}`, { method: 'PATCH', body: { retention } }),
   visibility: (slug: string, visibility: Visibility) => api<Drop>(`/api/v1/drops/${enc(slug)}`, { method: 'PATCH', body: { visibility } }),
@@ -345,11 +345,11 @@ export function useRemovePerson(slug: string) {
  * The admin panel is invalidated whole: its drops listing held the row, and its users listing counts
  * the owner's live drops and bytes, both of which a delete lowers.
  */
-export function useDeleteDrop(slug: string, opts: { onDeleted?: () => void; confirmed?: Drop } = {}) {
+export function useDeleteDrop(slug: string, opts: { onDeleted?: () => void } = {}) {
   const qc = useQueryClient()
   const { onDeleted } = opts
   return useMutation({
-    mutationFn: () => opts.confirmed ? removeDrop(opts.confirmed) : api<void>(`/api/v1/drops/${enc(slug)}`, { method: 'DELETE' }),
+    mutationFn: () => api<void>(`/api/v1/drops/${enc(slug)}`, { method: 'DELETE' }),
     onSuccess: async () => {
       // Whoever shows the drop leaves it first (the viewer closes): removing the drop from the cache
       // unmounts what reads it, a callback passed to mutate with it, and the viewer would stay on the
@@ -857,7 +857,7 @@ export function useAdminUsers(enabled = true) {
 }
 
 /**
- * useAdminDrops pages all drops with the admin panel's filters. An empty filter is left out of
+ * useAdminDrops pages every live drop with the admin panel's filters. An empty filter is left out of
  * the query rather than sent blank, because the server reads a blank expiring or larger as a value it
  * cannot parse. enabled is the caller's, for a filter the page cannot turn into a request yet: an
  * owner address that matches no member has no id to send, and listing everyone's drops in its place
@@ -868,17 +868,12 @@ export function useAdminDrops(filters: AdminDropFilters, enabled = true) {
     queryKey: keys.adminDrops(filters),
     retry: false,
     enabled,
-    queryFn: async ({ pageParam }) => {
+    queryFn: ({ pageParam }) => {
       const params = new URLSearchParams()
       for (const [k, v] of Object.entries(filters)) if (v) params.set(k, v)
       if (pageParam) params.set('cursor', pageParam)
       const qs = params.toString()
-      const page = await api<Page<Drop> & { stateCounts?: Record<string, number> }>('/api/v1/admin/drops' + (qs ? `?${qs}` : ''))
-      // An older server ignores the state filter. Never let a batch action use those rows.
-      if (filters.state && (!page.stateCounts || page.items.some((d) => d.state !== filters.state))) {
-        throw new Error('This server could not filter drops by state. Refresh the page and try again.')
-      }
-      return page
+      return api<Page<Drop>>('/api/v1/admin/drops' + (qs ? `?${qs}` : ''))
     },
     initialPageParam: '',
     getNextPageParam: (last) => last.nextCursor ?? undefined,
@@ -913,7 +908,7 @@ export function useUpdateAdminUser() {
 export function useTransferDrop() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ drop, email }: { drop: Drop; email: string }) => transferReviewed(drop, email),
+    mutationFn: ({ slug, email }: { slug: string; email: string }) => api<Drop>(`/api/v1/admin/drops/${enc(slug)}/transfer`, { method: 'POST', body: { email } }),
     onSuccess: (drop) =>
       Promise.all([
         qc.invalidateQueries({ queryKey: ['admin'] }),
@@ -921,14 +916,6 @@ export function useTransferDrop() {
         qc.invalidateQueries({ queryKey: keys.drop(drop.slug) }),
         qc.invalidateQueries({ queryKey: ['userDrops'] }),
       ]),
-  })
-}
-
-export function useAdminRetention(drop: Drop) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (retention: string) => retainReviewed(drop, retention),
-    onSettled: () => refreshOwners(qc),
   })
 }
 
@@ -1059,86 +1046,25 @@ export function useBulkAdminUsers() {
 
 /**
  * useBulkAdminDrops is the admin drops screen's selection bar: transfer to one new owner, online
- * availability and delete, one request per reviewed drop over the routes its overlay uses.
+ * availability and delete, one request per drop over the routes one drop's overlay uses. Online
+ * availability and delete are the drop list's own requests; here a refusal names the drop it
+ * stopped at.
  */
 export function useBulkAdminDrops() {
   const qc = useQueryClient()
   const refresh = () => refreshOwners(qc)
   const transfer = useMutation({
-    mutationFn: ({ drops, email }: { drops: Drop[]; email: string }) =>
-      inOrder(drops, (d) => d.slug, (d) => transferReviewed(d, email)),
+    mutationFn: ({ slugs, email }: { slugs: string[]; email: string }) =>
+      inOrder(slugs, (s) => s, (slug) => api<Drop>(`/api/v1/admin/drops/${enc(slug)}/transfer`, { method: 'POST', body: { email } })),
     onSettled: refresh,
   })
   const retention = useMutation({
-    mutationFn: ({ drops, retention }: { drops: Drop[]; retention: string }) =>
-      inOrder(drops, (d) => d.slug, (d) => retainReviewed(d, retention)),
+    mutationFn: ({ slugs, retention }: { slugs: string[]; retention: string }) => inOrder(slugs, (s) => s, (slug) => dropRequest.retention(slug, retention)),
     onSettled: refresh,
   })
   const remove = useMutation({
-    mutationFn: ({ drops }: { drops: Drop[] }) => inOrder(drops, (d) => d.slug, removeDrop),
+    mutationFn: ({ slugs }: { slugs: string[] }) => inOrder(slugs, (s) => s, dropRequest.remove),
     onSettled: refresh,
   })
   return { transfer, retention, remove }
-}
-
-export function useArchivedDrops(enabled = true) {
-  return useQuery({
-    queryKey: ['drops', 'archived'],
-    // An older replica may ignore the state filter during a rolling upgrade.
-    queryFn: async () => (await whole('/api/v1/drops', { state: 'archived' })).filter((d) => d.state === 'archived'),
-    retry: false,
-    enabled,
-  })
-}
-
-export type ArchiveAction = 'archive' | 'restore' | 'delete'
-
-function reviewedRevision(d: Drop) {
-  if (!d.archiveRevision) throw new Error('Refresh the page and try again.')
-  return d.archiveRevision
-}
-
-function transferReviewed(drop: Drop, email: string) {
-  const revision = reviewedRevision(drop)
-  return api<Drop>(`/api/v1/admin/drops/${enc(drop.slug)}/owner`, { method: 'PUT', body: { email, revision } })
-}
-
-function retainReviewed(drop: Drop, retention: string) {
-  const revision = reviewedRevision(drop)
-  return api<Drop>(`/api/v1/admin/drops/${enc(drop.slug)}/retention`, { method: 'PUT', body: { retention, revision } })
-}
-
-function removeDrop(drop: Drop) {
-  const path = drop.state === 'archived' ? `drops/${enc(drop.slug)}/archive` : `admin/drops/${enc(drop.slug)}`
-  return api<void>(`/api/v1/${path}?revision=${enc(reviewedRevision(drop))}`, { method: 'DELETE' })
-}
-
-export function useArchiveAction(drop: Drop, onDone: (result: Drop | void) => void) {
-  const qc = useQueryClient()
-  const { slug, archiveRevision: revision } = drop
-  return useMutation<Drop | void, Error, ArchiveAction>({
-    mutationFn: (action) => {
-      if (!revision) throw new Error('Refresh the page and try again.')
-      if (action === 'delete') return removeDrop(drop)
-      return api<Drop>(`/api/v1/drops/${enc(slug)}/${action}`, { method: 'POST', body: { revision } })
-    },
-    onSuccess: (result) => {
-      onDone(result)
-      if (drop.state === 'archived') {
-        qc.setQueryData<Drop[]>(['drops', 'archived'], (list) => list?.filter((d) => d.slug !== slug))
-      }
-      for (const key of [keys.drop, keys.dropDB, keys.dropAssets, keys.people, keys.comments, keys.versions, keys.slug]) {
-        qc.removeQueries({ queryKey: key(slug) })
-      }
-    },
-    onSettled: async () => {
-      await Promise.all([
-        invalidateListings(qc),
-        qc.invalidateQueries({ queryKey: ['admin'] }),
-        qc.invalidateQueries({ queryKey: ['userDrops'] }),
-        qc.invalidateQueries({ queryKey: keys.user(drop.owner.id) }),
-        qc.invalidateQueries({ queryKey: keys.notifications }),
-      ])
-    },
-  })
 }

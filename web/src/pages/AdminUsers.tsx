@@ -188,7 +188,6 @@ function Members({ me, heading, tools }: { me: User; heading: RefObject<HTMLHead
                       </td>
                       <td className={cn(td, 'font-mono text-xs whitespace-nowrap', fold.meta)}>
                         <span>{storage(u.stats.liveBytes)}</span>
-                        {!!u.stats.archivedDrops && <span className="block text-xs text-text-muted">{storage(u.stats.archivedBytes ?? 0)} archived</span>}
                         <Slot name="admin.user.bytes" user={u} />
                       </td>
                       <td className={cn(td, 'text-xs whitespace-nowrap text-text-muted', fold.meta)}>

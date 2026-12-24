@@ -91,9 +91,6 @@ const gatedCommentID = "01J000000000000000000000YY"
 // unable to tell apart from an unknown name. It is checked against the route table below, so a route
 // added later without a line here fails rather than going untested.
 var dropPathRoutes = []call{
-	{method: "DELETE", path: "/api/v1/drops/%s/archive"},
-	{method: "POST", path: "/api/v1/drops/%s/archive", body: `{"revision":"x"}`},
-	{method: "POST", path: "/api/v1/drops/%s/restore", body: `{"revision":"x"}`},
 	{method: "GET", path: "/api/v1/drops/%s"},
 	{method: "PATCH", path: "/api/v1/drops/%s", body: `{"retention":"forever"}`},
 	{method: "DELETE", path: "/api/v1/drops/%s"},

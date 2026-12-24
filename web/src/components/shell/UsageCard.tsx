@@ -1,4 +1,4 @@
-import { Archive, File, History, Package, TriangleAlert } from 'lucide-react'
+import { File, History, Package, TriangleAlert } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { Instance } from '../../api/types'
 import { dropsShort, dropsWords, limitLines, storageShort, storageWords, usageWords, type Meter } from '../../lib/usage'
@@ -38,7 +38,7 @@ const fuller = (u: { drops: Meter; storage: Meter }) => {
  * numbers; open, the limits show above and the numbers under each label ("12 of 50"), in the sans
  * font with tabular digits. The whole row is the toggle. It starts closed on every load.
  */
-export default function UsageCard({ usage, instance }: { usage: { drops: Meter; storage: Meter; archive?: Meter }; instance: Instance }) {
+export default function UsageCard({ usage, instance }: { usage: { drops: Meter; storage: Meter }; instance: Instance }) {
   const [open, setOpen] = useState(() => {
     const o = openNext
     openNext = false
@@ -76,12 +76,6 @@ export default function UsageCard({ usage, instance }: { usage: { drops: Meter; 
             )
           })}
         </ul>
-        {usage.archive && (
-          <p className="flex items-center gap-2 text-xs text-text-muted">
-            <Archive aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-            <span>Archive · {storageWords(usage.archive)}</span>
-          </p>
-        )}
         {full && (
           <p className="flex gap-2 rounded-md bg-warning-soft px-2.5 py-2 text-xs font-medium text-warning">
             <TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />
@@ -108,7 +102,7 @@ export default function UsageCard({ usage, instance }: { usage: { drops: Meter; 
  * UsageMini is usage in the collapsed rail: one ring, the fuller budget, with an amber dot when either
  * is nearly full. Hover or focus shows a small usage card beside it; a click opens the sidebar.
  */
-export function UsageMini({ usage, onOpen }: { usage: { drops: Meter; storage: Meter; archive?: Meter }; onOpen?: () => void }) {
+export function UsageMini({ usage, onOpen }: { usage: { drops: Meter; storage: Meter }; onOpen?: () => void }) {
   const warn = [usage.drops, usage.storage].some((m) => m.level === 'warning' || m.level === 'danger')
   const row = (label: string, meter: Meter, text: string) => (
     <span className="flex items-center gap-2.5">

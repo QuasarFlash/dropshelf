@@ -59,43 +59,22 @@ The [configuration reference](/docs/reference/configuration#deploy) lists the ot
 
 ## Limit what each member owns
 
-Set separate limits for active drops, live versions and archived data.
+Two limits apply to each member:
 
 ```yaml
 limits:
   maxDropsPerUser: 100
   maxLiveBytesPerUser: 5GB
-  maxArchivedBytesPerUser: 10GB
 ```
 
-- `maxDropsPerUser` counts active drops, including unpublished drops. It defaults to `100`.
+- `maxDropsPerUser` is the most live drops one member may own. It defaults to `100`.
 - `maxLiveBytesPerUser` is the most bytes one member's live versions may hold across their drops. It
   defaults to `0`.
-- `maxArchivedBytesPerUser` counts the files of every retained version, including drafts,
-  plus saved documents and ready assets of archived drops. It defaults to `0`.
 
-Set a limit to `0` to remove it. Live bytes include uploads in progress. Admins are exempt
-for their own drops. Transfers can put a member over a limit. An admin who archives or
-restores a member's drop uses that member's limits.
-
-## Set a time limit for archives
-
-By default, drops stay archived until their owner or an admin restores or deletes them.
-To delete new archives automatically after 90 days, set the following key.
-
-```yaml
-retention:
-  archiveMaxAge: 90d
-```
-
-Use a whole number of days, or `0` for no deadline. This setting is independent of
-`allowForever`. Each archive keeps the deadline set when it went offline. Changing the
-limit leaves existing archives alone. At the deadline, restoration closes. Cleanup releases
-the address and schedules the contents for removal.
-
-Archiving pauses version pruning and frees an active slot and the live byte charge.
-Restoring needs a slot and room for the published version. The saved lifetime restarts
-in full. If a move would exceed a limit, the drop stays where it is.
+`0` means no limit for either. The byte limit counts the version each drop serves and uploads still
+running. Kept versions and drafts do not count, so history costs members nothing. Admins are exempt
+from both. A transfer by an admin, or an admin's publish to another member's drop, is not held to
+that member's limits either.
 
 ## Set token lifetimes
 
@@ -114,7 +93,7 @@ OAuth, however often the agent refreshes it. Both take any duration, such as `12
 
 ## Choose retention presets
 
-Every active drop expires after its retention unless its owner keeps it Forever. These settings decide
+Every drop expires after its retention unless its owner keeps it Forever. These settings decide
 which lifetimes members get:
 
 ```yaml
@@ -197,8 +176,8 @@ Members meet these limits in the dashboard and through the API:
 
 - **A deploy over a deploy limit** is refused, and the message names the limit. For a folder, the
   dashboard checks the file count and sizes before it uploads.
-- **A member at `maxDropsPerUser`** has a new drop refused. Archiving or deleting
-  a drop frees a slot at once.
+- **A member at `maxDropsPerUser`** has a new drop refused. Nothing warns them before, and deleting a
+  drop frees a slot at once.
 - **A member over `maxLiveBytesPerUser`** has the upload or publish refused, and the message gives the
   limit and the bytes in use.
 - **Retention** offers the presets, **Custom** up to `maxCustom`, and **Forever** only when

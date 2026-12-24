@@ -13,7 +13,7 @@ import { PAGE_KEYS, PAGES, type PageKey } from './pages'
 import UsageCard, { UsageMini } from './UsageCard'
 import { LogoMark, Wordmark } from '../ui/Logo'
 
-type Props = { me: User; instance: Instance; counts: Partial<Record<PageKey, number>>; usage: { drops: Meter; storage: Meter; archive?: Meter } }
+type Props = { me: User; instance: Instance; counts: Partial<Record<PageKey, number>>; usage: { drops: Meter; storage: Meter } }
 
 // The one row every item in the sidebar shares (design-system.html, Sidebar): 32px, muted text, a
 // light fill on hover, and the current page lifted white on the canvas with a soft shadow and no

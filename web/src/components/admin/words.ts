@@ -55,5 +55,3 @@ const dayFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'sho
 export function dateWords(iso: string): string {
   return dayFormat.format(new Date(iso)).replace('Sept', 'Sep')
 }
-
-export const states = { all: 'All', online: 'Online', unpublished: 'Not published', archived: 'Archived' }

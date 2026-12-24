@@ -502,6 +502,27 @@ func TestListAndGetDrops(t *testing.T) {
 	require.NotContains(t, out["detail"], "store:", "the detail must not name an internal package")
 }
 
+func TestExpiredDropLeavesListsBeforeItsNameIsFree(t *testing.T) {
+	f := newFixture(t)
+	f.deployDrop(t, "alice", "museum")
+	f.now = f.now.Add(30 * 24 * time.Hour)
+	for _, path := range []string{"/api/v1/drops", "/api/v1/drops?all=true"} {
+		rr, page := f.do(t, call{method: "GET", path: path, user: "alice"})
+		require.Equal(t, 200, rr.Code)
+		require.Empty(t, page["items"])
+		require.EqualValues(t, 0, page["total"])
+	}
+	rr, slug := f.do(t, call{method: "GET", path: "/api/v1/slugs/museum", user: "alice"})
+	require.Equal(t, 200, rr.Code)
+	require.Equal(t, false, slug["available"])
+
+	_, err := f.st.Drops().ClaimExpired(context.Background(), f.now.Add(time.Second), 1)
+	require.NoError(t, err)
+	rr, slug = f.do(t, call{method: "GET", path: "/api/v1/slugs/museum", user: "alice"})
+	require.Equal(t, 200, rr.Code)
+	require.Equal(t, true, slug["available"])
+}
+
 func TestDropReprShape(t *testing.T) {
 	f := newFixture(t)
 	f.deployDrop(t, "alice", "shape")
@@ -511,7 +532,7 @@ func TestDropReprShape(t *testing.T) {
 	for k := range out {
 		keys = append(keys, k)
 	}
-	require.ElementsMatch(t, []string{"state", "archiveRevision", "slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, keys)
+	require.ElementsMatch(t, []string{"slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, keys)
 	social := out["social"].(map[string]any)
 	socialKeys := make([]string, 0, len(social))
 	for k := range social {

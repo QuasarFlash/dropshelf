@@ -47,22 +47,6 @@ func TestOpenAPICoversEveryRouteAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestReviewedDeletesRequireRevision(t *testing.T) {
-	doc, err := OpenAPI("https://drop.example.com")
-	require.NoError(t, err)
-	paths := doc["paths"].(map[string]any)
-	for _, path := range []string{"/api/v1/drops/{slug}/archive", "/api/v1/admin/drops/{slug}"} {
-		op := paths[docPath(path)].(map[string]any)["delete"].(map[string]any)
-		var required bool
-		for _, p := range op["parameters"].([]object) {
-			if p["in"] == "query" && p["name"] == "revision" {
-				required = p["required"] == true
-			}
-		}
-		require.True(t, required, path)
-	}
-}
-
 func TestOpenAPIJSONAndYAMLAgree(t *testing.T) {
 	j, err := OpenAPIJSON("https://drop.example.com")
 	require.NoError(t, err)
