@@ -6,6 +6,8 @@ import * as Menu from '../ui/Menu'
 import Segmented from '../ui/Segmented'
 import Tooltip from '../ui/Tooltip'
 
+const archiveSorts: typeof SORTS = [{ key: 'archived', label: 'Recently archived' }, { key: 'name', label: 'Name A-Z' }, { key: 'oldest', label: 'Oldest first' }]
+
 export type Chip = { value: string; label: string; count: number }
 
 /**
@@ -16,6 +18,7 @@ export type Chip = { value: string; label: string; count: number }
  * page's default; it is the only way to sort on phones, where the list has no header.
  */
 export default function Toolbar({
+  archived = false,
   chips,
   chip,
   onChip,
@@ -27,6 +30,7 @@ export default function Toolbar({
   view,
   onView,
 }: {
+  archived?: boolean
   chips?: Chip[]
   chip?: string
   onChip?: (v: string) => void
@@ -40,6 +44,8 @@ export default function Toolbar({
   view: 'grid' | 'list'
   onView: (v: 'grid' | 'list') => void
 }) {
+  const sorts = archived ? archiveSorts : SORTS
+  const label = sort && (sorts.find((s) => s.key === sort)?.label ?? sortLabel(sort))
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
       {chips && chips.length > 0 ? (
@@ -53,9 +59,9 @@ export default function Toolbar({
         <FoldingSearch label="Search drops" value={q} onChange={onQ} />
         {sort && (
           <Menu.Root>
-            <Tooltip label={`Sort: ${sortLabel(sort)}`} side="bottom">
+            <Tooltip label={`Sort: ${label}`} side="bottom">
               <Menu.Trigger
-                aria-label={`Sort: ${sortLabel(sort)}`}
+                aria-label={`Sort: ${label}`}
                 className={cn(
                   'grid size-8 shrink-0 cursor-pointer place-items-center rounded-md transition-colors duration-[120ms] focus-ring [&_svg]:size-4',
                   // One set or the other: cn joins classes and does not drop the ones a later class overrides.
@@ -70,7 +76,7 @@ export default function Toolbar({
             <Menu.Content align="end">
               <Menu.Label>Sort by</Menu.Label>
               <Menu.RadioGroup value={sort} onValueChange={(v) => onSort?.(v as SortKey)}>
-                {SORTS.map((s) => (
+                {sorts.map((s) => (
                   <Menu.RadioItem key={s.key} value={s.key}>
                     {s.label}
                   </Menu.RadioItem>

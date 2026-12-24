@@ -241,12 +241,13 @@ export default function MemberOverlay({
                 )}
               </span>
             </Fact>
-            <Fact term="Storage">
+            <Fact term="Live storage">
               <span className="inline-flex flex-wrap items-center gap-x-2">
                 <span>{storage(user.stats.liveBytes)}</span>
                 <Slot name="admin.user.bytes" user={user} />
               </span>
             </Fact>
+            <Fact term="Archive storage">{storage(user.stats.archivedBytes ?? 0)}</Fact>
             <Fact term="Last sign-in">
               <span title={user.lastLoginAt}>{relative(new Date(), new Date(user.lastLoginAt))}</span>
             </Fact>

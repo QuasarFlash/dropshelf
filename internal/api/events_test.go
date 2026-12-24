@@ -77,6 +77,7 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 	drop := zipOf(t, map[string]string{"index.html": "<h1>hi</h1>"})
 	// Later cases name ids that earlier answers carried: the draft to publish, the token to revoke,
 	// the comment to delete.
+	var revision string
 	var draftID, tokenID, memberTokenID, commentID, resolveID, sourceID, decidePath, planID string
 	cases := []struct {
 		op     string
@@ -222,6 +223,36 @@ func TestEveryWriteRouteEmitsOneEvent(t *testing.T) {
 		}, call: func() call {
 			return call{method: "DELETE", path: "/api/v1/deploys/" + planID, user: "alice"}
 		}, event: "drop.plan.abandon", target: func() string { return "ev-one" }},
+		{op: "archiveDrop", setup: func() {
+			_, d := f.do(t, call{method: "GET", path: "/api/v1/drops/ev-one", user: "alice"})
+			revision = d["archiveRevision"].(string)
+		}, call: func() call {
+			return call{method: "POST", path: "/api/v1/drops/ev-one/archive", user: "alice", body: `{"revision":"` + revision + `"}`}
+		}, keep: func(d map[string]any) { revision = d["archiveRevision"].(string) }, event: "drop.archive", target: func() string { return "ev-one" }},
+		{op: "restoreDrop", call: func() call {
+			return call{method: "POST", path: "/api/v1/drops/ev-one/restore", user: "alice", body: `{"revision":"` + revision + `"}`}
+		}, event: "drop.restore", target: func() string { return "ev-one" }},
+		{op: "setDropOwner", setup: func() {
+			f.deployDrop(t, "alice", "ev-owner")
+			_, d := f.do(t, call{method: "GET", path: "/api/v1/drops/ev-owner", user: "admin"})
+			revision = d["archiveRevision"].(string)
+		}, call: func() call {
+			return call{method: "PUT", path: "/api/v1/admin/drops/ev-owner/owner", user: "admin", body: `{"email":"bob@example.com","revision":"` + revision + `"}`}
+		}, keep: func(d map[string]any) { revision = d["archiveRevision"].(string) }, event: "drop.transfer", target: func() string { return "ev-owner" }},
+		{op: "setDropRetention", call: func() call {
+			return call{method: "PUT", path: "/api/v1/admin/drops/ev-owner/retention", user: "admin", body: `{"retention":"1d","revision":"` + revision + `"}`}
+		}, keep: func(d map[string]any) { revision = d["archiveRevision"].(string) }, event: "drop.retention", target: func() string { return "ev-owner" }},
+		{op: "adminDeleteDrop", call: func() call {
+			return call{method: "DELETE", path: "/api/v1/admin/drops/ev-owner?revision=" + revision, user: "admin"}
+		}, event: "admin.force_delete", target: func() string { return "ev-owner" }},
+		{op: "deleteArchivedDrop", setup: func() {
+			f.deployDrop(t, "alice", "ev-archived")
+			_, d := f.do(t, call{method: "GET", path: "/api/v1/drops/ev-archived", user: "alice"})
+			_, ar := f.do(t, call{method: "POST", path: "/api/v1/drops/ev-archived/archive", user: "alice", body: `{"revision":"` + d["archiveRevision"].(string) + `"}`})
+			revision = ar["archiveRevision"].(string)
+		}, call: func() call {
+			return call{method: "DELETE", path: "/api/v1/drops/ev-archived/archive?revision=" + revision, user: "alice"}
+		}, event: "drop.delete", target: func() string { return "ev-archived" }},
 		{op: "deleteDrop", call: func() call {
 			return call{method: "DELETE", path: "/api/v1/drops/ev-one", user: "alice"}
 		}, event: "drop.delete", target: func() string { return "ev-one" }},

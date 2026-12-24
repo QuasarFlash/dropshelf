@@ -512,6 +512,10 @@ func TestExpiredDropLeavesListsBeforeItsNameIsFree(t *testing.T) {
 		require.Empty(t, page["items"])
 		require.EqualValues(t, 0, page["total"])
 	}
+	rr, adminPage := f.do(t, call{method: "GET", path: "/api/v1/admin/drops", user: "admin"})
+	require.Equal(t, 200, rr.Code)
+	require.Empty(t, adminPage["items"])
+	require.EqualValues(t, 0, adminPage["stateCounts"].(map[string]any)["all"])
 	rr, slug := f.do(t, call{method: "GET", path: "/api/v1/slugs/museum", user: "alice"})
 	require.Equal(t, 200, rr.Code)
 	require.Equal(t, false, slug["available"])
@@ -532,7 +536,7 @@ func TestDropReprShape(t *testing.T) {
 	for k := range out {
 		keys = append(keys, k)
 	}
-	require.ElementsMatch(t, []string{"slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, keys)
+	require.ElementsMatch(t, []string{"state", "archiveRevision", "slug", "type", "url", "owner", "visibility", "role", "name", "description", "social", "retention", "expiresAt", "currentDeploy", "waitingVersion", "createdAt", "updatedAt"}, keys)
 	social := out["social"].(map[string]any)
 	socialKeys := make([]string, 0, len(social))
 	for k := range social {

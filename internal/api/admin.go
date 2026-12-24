@@ -15,10 +15,12 @@ import (
 // ask the service and answer. The rules and the event lines are the service's, so the operator
 // toolbox, which calls the same methods, cannot skip either.
 
-// OwnerStatsRepr is what a member holds now: live drops and the bytes of their current deploys.
+// OwnerStatsRepr is what a member holds now: all drops, with separate live and archived bytes.
 type OwnerStatsRepr struct {
-	Drops     int   `json:"drops"`
-	LiveBytes int64 `json:"liveBytes"`
+	ArchivedDrops int   `json:"archivedDrops,omitempty"`
+	ArchivedBytes int64 `json:"archivedBytes,omitempty"`
+	Drops         int   `json:"drops"`
+	LiveBytes     int64 `json:"liveBytes"`
 }
 
 type AdminUserRepr struct {
@@ -52,7 +54,7 @@ func requireAdmin(w http.ResponseWriter, r *http.Request) bool {
 func adminUserRepr(u *store.User, st store.OwnerStats) AdminUserRepr {
 	return AdminUserRepr{ID: u.ID, Email: u.Email, Name: u.Name, Admin: u.IsAdmin, DisabledAt: u.DisabledAt,
 		CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
-		Stats: OwnerStatsRepr{Drops: st.Drops, LiveBytes: st.LiveBytes}}
+		Stats: OwnerStatsRepr{Drops: st.Drops, LiveBytes: st.LiveBytes, ArchivedDrops: st.ArchivedDrops, ArchivedBytes: st.ArchivedBytes}}
 }
 
 // listUsers is every member with what they hold. Complete, not a page: an
@@ -147,14 +149,61 @@ type TransferResultRepr struct {
 	Moved []string `json:"moved"`
 }
 
-// transferDrop gives one live drop to the member with an address. The address, not an id, because
-// that is what an admin knows about a colleague.
-func (h *handlers) transferDrop(w http.ResponseWriter, r *http.Request) {
+// Separate paths keep older replicas from treating a confirmed dashboard action
+// as a request to modify whichever drop now occupies the address.
+func (h *handlers) adminDeleteDrop(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	if d, ok := h.confirmedDrop(w, r, r.URL.Query().Get("revision")); ok {
+		h.deleteConfirmed(w, r, d)
+	}
+}
+
+func (h *handlers) setDropOwner(w http.ResponseWriter, r *http.Request) {
+	h.transferTo(w, r, true)
+}
+
+func (h *handlers) setDropRetention(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
 	}
 	var body struct {
-		Email string `json:"email"`
+		Retention string `json:"retention"`
+		Revision  string `json:"revision"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Retention == "" {
+		WriteProblem(w, r, http.StatusBadRequest, "Invalid body", "Pass retention and the drop's revision.")
+		return
+	}
+	d, ok := h.confirmedDrop(w, r, body.Revision)
+	if !ok {
+		return
+	}
+	policy, err := h.Retention.Parse(body.Retention)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	updated, err := h.Admin.SetRetentionConfirmed(r.Context(), h.actorOf(r), d, policy)
+	if err != nil {
+		writeErr(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.repr(r).drop(r.Context(), updated))
+}
+
+func (h *handlers) transferDrop(w http.ResponseWriter, r *http.Request) {
+	h.transferTo(w, r, false)
+}
+
+func (h *handlers) transferTo(w http.ResponseWriter, r *http.Request, confirmed bool) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Revision string `json:"revision"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || body.Email == "" {
 		WriteProblem(w, r, http.StatusBadRequest, "Invalid body", `Expected {"email": "colleague@example.com"}.`)
@@ -170,7 +219,16 @@ func (h *handlers) transferDrop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The service tells the drop host's cache itself, so there is no h.changed here.
-	drop, err := h.Admin.TransferDrop(r.Context(), h.actorOf(r), r.PathValue("slug"), to.ID)
+	var drop *store.Drop
+	if confirmed {
+		expected, ok := h.confirmedDrop(w, r, body.Revision)
+		if !ok {
+			return
+		}
+		drop, err = h.Admin.TransferConfirmed(r.Context(), h.actorOf(r), expected, to.ID)
+	} else {
+		drop, err = h.Admin.TransferDrop(r.Context(), h.actorOf(r), r.PathValue("slug"), to.ID)
+	}
 	if err != nil {
 		writeErr(w, r, err)
 		return
@@ -192,7 +250,7 @@ func (h *handlers) revokeMemberToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// listAdminDrops is every live drop with the panel's filters. Values use the configuration's
+// listAdminDrops is every undeleted drop with the panel's filters. Values use the configuration's
 // vocabulary: expiring=7d, larger=100MB.
 func (h *handlers) listAdminDrops(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
@@ -205,6 +263,18 @@ func (h *handlers) listAdminDrops(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	opts.Query = q.Get("q")
 	opts.Types = typesQuery(q)
+	now := h.Now()
+	opts.ActiveAt = &now
+	opts.State = q.Get("state")
+	switch opts.State {
+	case "":
+		opts.State = store.StateAll
+	case store.StateAll, store.StateArchived, store.StateOnline, store.StateUnpublished:
+	default:
+		WriteProblem(w, r, http.StatusBadRequest, "Invalid state", "Use all, online, unpublished or archived.")
+		return
+	}
+	opts.WithStateCounts = true
 	opts.OwnerID = q.Get("owner")
 	if v := q.Get("expiring"); v != "" {
 		var d config.Duration
@@ -228,7 +298,7 @@ func (h *handlers) listAdminDrops(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, PageRepr[DropRepr]{Items: h.repr(r).drops(r.Context(), page.Items), NextCursor: page.NextCursor})
+	writeJSON(w, http.StatusOK, PageRepr[DropRepr]{Items: h.repr(r).drops(r.Context(), page.Items), NextCursor: page.NextCursor, StateCounts: page.StateCounts})
 }
 
 // settings answers what the wiring says this replica runs with. A Deps without the callback, which

@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import type { Drop, Instance, User } from '../../api/types'
 import { canAdminister, visibilityNote } from '../../lib/roles'
 import Availability from './Availability'
@@ -7,6 +8,8 @@ import Avatar from '../ui/Avatar'
 import { section, sectionHead, sectionTitle } from './box'
 import DetailsForm from '../drop/DetailsForm'
 import DataSection from './DataSection'
+import Button from '../ui/Button'
+import ArchiveDialog from '../drops/ArchiveDialog'
 import DeleteSection from './DeleteSection'
 
 /**
@@ -14,7 +17,7 @@ import DeleteSection from './DeleteSection'
  * settings): sections divided by hairlines, each heading carrying its current value at its right so
  * the controls need no helper line. Details (name, address and description) share one Save since
  * they are typed; Stays online and Who can view act at once (the API has one call per setting), so
- * there is no Save bar for the panel. Then Data, and Delete this drop last.
+ * there is no Save bar for the panel. Archive and Delete share the last section after Data.
  */
 export default function Settings({
   drop,
@@ -58,10 +61,49 @@ export default function Settings({
       </section>
       <DataSection drop={drop} instance={instance} className={section} />
       {administer && (
-        <div data-section="delete" className={section}>
-          <DeleteSection key={drop.slug} drop={drop} onDeleted={onDeleted} asked={askDelete} />
-        </div>
+        <DropActions key={drop.slug} drop={drop} onDeleted={onDeleted} asked={askDelete} />
       )}
+    </div>
+  )
+}
+
+// Both actions ask in place. Only one question can be open, including on arrival from #delete.
+export function DropActions({ drop, onDeleted, asked = false }: { drop: Drop; onDeleted: () => void; asked?: boolean }) {
+  const opener = useRef<HTMLButtonElement>(null)
+  const [question, setQuestion] = useState<'archive' | 'delete' | null>(asked ? 'delete' : null)
+  const [wasAsked, setWasAsked] = useState(asked)
+  if (wasAsked !== asked) {
+    setWasAsked(asked)
+    if (asked) setQuestion('delete')
+  }
+  function cancelArchive() {
+    setQuestion(null)
+    requestAnimationFrame(() => opener.current?.focus())
+  }
+
+  return (
+    <div className={section}>
+      <div role="group" aria-label="Drop actions" className="overflow-hidden rounded-card shadow-[0_0_0_1px_var(--line)]">
+        {!question && drop.archiveRevision && (
+          <>
+            <div className="flex items-center gap-3 p-3 text-label">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-semibold">Archive this drop</h3>
+                <p className="text-xs text-text-muted">Take it offline and keep its address reserved.</p>
+              </div>
+              <Button ref={opener} variant="secondary" size="sm" className="min-w-17" onClick={() => setQuestion('archive')}>
+                Archive
+              </Button>
+            </div>
+            <div className="mx-3 h-px bg-line" />
+          </>
+        )}
+        {question === 'archive' ? (
+          <ArchiveDialog inline action="archive" drop={drop} onClose={cancelArchive} onDone={onDeleted} />
+        ) : (
+          <DeleteSection drop={drop} onDeleted={onDeleted} open={question === 'delete'} onOpenChange={(open) => setQuestion(open ? 'delete' : null)} />
+        )}
+      </div>
     </div>
   )
 }

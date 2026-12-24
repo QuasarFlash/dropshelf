@@ -54,7 +54,7 @@ export default function Shell({
   me: User
   instance: Instance
   counts: Partial<Record<PageKey, number>>
-  usage: { drops: Meter; storage: Meter }
+  usage: { drops: Meter; storage: Meter; archive?: Meter }
   crumbs: string[]
   headerRight?: ReactNode
   children: ReactNode

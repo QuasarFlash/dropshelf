@@ -63,8 +63,8 @@ The panel has these screens:
 
 - **Users**: every member who has signed in at least once, with their role, drops, storage, last
   sign-in and state. Select a member to disable, enable or transfer their drops.
-- **Drops**: every live drop, with filters for expiry, size and owner and a search by address. Select
-  a drop to transfer it, change how long it stays online, or delete it.
+- **Drops** shows all active and archived drops. Select a drop to transfer, archive, restore
+  or delete it. You can also change how long an active drop stays online.
 - **Settings**: the version, when the reaper last ran on the replica that answered, and the
   configuration that replica runs with, secrets redacted.
 - **Connectors**: the company databases drops can read, shown when connectors are on. See
@@ -75,10 +75,31 @@ covers the event log.
 
 ## See every drop
 
-An admin's **Home** in the dashboard lists every drop on the instance, restricted and private ones
-included. **Admin > Drops** lists the same drops as a table you can filter.
+An admin's **Home** lists all active drops, including restricted and private ones.
+In **Admin > Drops**, choose **All**, **Online**, **Not published** or **Archived**.
+The counts include every page that matches the other filters. Search by address or filter
+by owner, size or expiry. **Archived** clears **Goes offline**. Size then measures the
+retained data of each archive.
 
-From a terminal, the toolbox lists every drop with its owner, visibility, retention and live version:
+Open a drop and choose **Archive…** to stop hosting it and reserve the address.
+Check the automatic deletion date before you confirm. Choose **Restore…** to restart
+the stored lifetime and put the last published version back online. Drafts stay unpublished.
+
+Allow up to 5 seconds for every replica to reflect the change at the drop's address.
+During that time, a replica can still serve published files after an archive or show the
+archived message after a restore.
+
+Both actions require a dashboard session. A personal token cannot archive, restore or
+delete an archived drop.
+
+You can transfer or delete active and archived drops together. You can also change how long
+several active drops stay online. If someone changes a drop or reuses its address before you
+confirm, refresh the list and review the drop again.
+
+Transferring a drop keeps its state and any deletion deadline. **Users** shows live and archive storage separately
+when you open a member. **Transfer all drops…** includes archives.
+
+From a terminal, the toolbox lists active drops with their owner, visibility, retention and live version.
 
 ```bash
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server list
@@ -240,13 +261,13 @@ removed on the reaper's next pass.
 </Callout>
 
 To delete it now in the dashboard, select the drop in **Admin > Drops**, then **Delete drop…** and
-**Delete `<slug>`**. From a terminal, `rm` needs `--yes`:
+**Delete `<slug>`**. From a terminal, use `rm` with `--yes` to delete an active or archived drop.
 
 ```bash
 kubectl exec -n dropshelf deploy/dropshelf -- /dropshelf-server rm <slug> --yes
 ```
 
-Through the API, the call answers `204`:
+For an active drop, the API returns `204` after deletion.
 
 ```bash
 curl -sS -X DELETE "https://drop.example.com/api/v1/drops/<slug>" -H "Authorization: Bearer $DROPSHELF_TOKEN"

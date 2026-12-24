@@ -1,8 +1,11 @@
-import { ArrowRightLeft, ExternalLink, Trash2 } from 'lucide-react'
+import DropState from './DropState'
+import ArchiveDialog from '../drops/ArchiveDialog'
+import { keepLabel } from '../../lib/retention'
+import { Archive, ArchiveRestore, ArrowRightLeft, ExternalLink, Trash2 } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Link } from 'react-router'
 import { detailOf } from '../../api/client'
-import { useAdminUsers, useDeleteDrop, useInstance, useTransferDrop, useUpdateRetention } from '../../api/queries'
+import { useAdminRetention, useAdminUsers, useDeleteDrop, useInstance, useTransferDrop } from '../../api/queries'
 import type { Drop } from '../../api/types'
 import { hostOf } from '../../lib/drops'
 import { expiryOf } from '../../lib/expiry'
@@ -33,6 +36,7 @@ export default function DropOverlay({
   drop,
   onClose,
   onDeleted,
+  onUpdated,
   onNotice,
   returnFocus,
   fallbackFocus,
@@ -40,6 +44,7 @@ export default function DropOverlay({
   drop: Drop
   onClose: () => void
   onDeleted: (slug: string) => void
+  onUpdated: (drop: Drop) => void
   onNotice: (text: string) => void
   returnFocus: () => HTMLElement | null | undefined
   fallbackFocus: RefObject<HTMLElement | null>
@@ -47,8 +52,11 @@ export default function DropOverlay({
   const instance = useInstance()
   const users = useAdminUsers()
   const transfer = useTransferDrop()
-  const update = useUpdateRetention(drop.slug)
-  const del = useDeleteDrop(drop.slug)
+  const update = useAdminRetention(drop)
+  const [confirmed, setConfirmed] = useState<Drop>()
+  const [change, setChange] = useState<Drop>()
+  const del = useDeleteDrop(drop.slug, { confirmed })
+  const archived = drop.state === 'archived'
   const [mode, setMode] = useState<Mode>(null)
   const [notice, setNotice] = useState('')
   const [keep, setKeep] = useState(drop.retention)
@@ -103,7 +111,8 @@ export default function DropOverlay({
     mode === 'delete' ? (
       <div {...staysOnEscape}>
         <Question title={`Delete ${drop.slug}?`}>
-          <span className="font-mono">{host}</span> will stop working within a minute, and the name becomes available to anyone. This cannot be undone.
+          {confirmed?.state === 'archived' ? 'This permanently deletes every version, saved data and comments. Anyone can use ' : 'The drop will stop working within a minute. Anyone can use '}
+          <span className="font-mono">{host}</span> afterwards. This cannot be undone.
         </Question>
         {del.isError && (
           <p role="alert" className="mb-3 text-label text-danger">
@@ -121,19 +130,25 @@ export default function DropOverlay({
       </div>
     ) : (
       <div className="flex flex-wrap items-center gap-2 max-[759px]:flex-col max-[759px]:items-stretch">
-        <Button ref={deleteRef} variant="danger" onClick={() => setMode('delete')}>
+        <Button ref={deleteRef} variant="danger" onClick={() => { setConfirmed(drop); setMode('delete') }}>
           <Trash2 aria-hidden="true" />
           Delete drop…
         </Button>
         <Slot name="admin.drop.actions" slug={drop.slug} fallbackFocus={fallbackFocus} />
         <span className="flex-1 max-[759px]:hidden" />
-        <Link to={`/drops/${encodeURIComponent(drop.slug)}`} className={buttonClass({ variant: 'secondary' })}>
+        {drop.archiveRevision && (
+          <Button variant="secondary" onClick={() => setChange(drop)}>
+            {archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}
+            {archived ? 'Restore…' : 'Archive…'}
+          </Button>
+        )}
+        {!archived && <Link to={`/drops/${encodeURIComponent(drop.slug)}`} className={buttonClass({ variant: 'secondary' })}>
           Open in the viewer
-        </Link>
-        <a href={drop.url} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: 'secondary' })}>
+        </Link>}
+        {!archived && <a href={drop.url} target="_blank" rel="noopener noreferrer" className={buttonClass({ variant: 'secondary' })}>
           <ExternalLink aria-hidden="true" />
           Open website
-        </a>
+        </a>}
       </div>
     )
 
@@ -160,14 +175,23 @@ export default function DropOverlay({
               </Link>
               <span className="block text-xs text-text-muted">{drop.owner.email}</span>
             </Fact>
+            <Fact term="State"><DropState drop={drop} /></Fact>
             <Fact term="Who can view">
               <WhoCanView visibility={drop.visibility} />
             </Fact>
-            <Fact term="Stays online">
-              <ExpiryMark expiry={expiryOf(drop)} />
-              <span className="block text-xs text-text-muted">{keptWords(drop.retention)}</span>
-            </Fact>
-            <Fact term="Storage">{drop.currentDeploy ? storage(drop.currentDeploy.totalBytes) : '0 MB'}</Fact>
+            {archived ? (
+              <>
+                <Fact term="Archived on">{drop.archivedAt && new Date(drop.archivedAt).toLocaleString('en-GB')}</Fact>
+                <Fact term="Automatic deletion">{drop.archiveExpiresAt ? new Date(drop.archiveExpiresAt).toLocaleString('en-GB') : 'Off'}</Fact>
+                <Fact term="On restore">{keepLabel(drop.retention)}</Fact>
+              </>
+            ) : (
+              <Fact term="Stays online">
+                <ExpiryMark expiry={expiryOf(drop)} />
+                <span className="block text-xs text-text-muted">{keptWords(drop.retention)}</span>
+              </Fact>
+            )}
+            <Fact term={archived ? 'Archive storage' : 'Storage'}>{storage(drop.archivedBytes ?? drop.currentDeploy?.totalBytes ?? 0)}</Fact>
           </Facts>
         </section>
         <Section
@@ -186,9 +210,10 @@ export default function DropOverlay({
               error={transfer.isError ? detailOf(transfer.error) : ''}
               onSubmit={(email) =>
                 transfer.mutate(
-                  { slug: drop.slug, email },
+                  { drop, email },
                   {
                     onSuccess: (d) => {
+                      onUpdated(d)
                       say(`${drop.slug} now belongs to ${d.owner.email}.`)
                       after.current = 'transfer'
                       transfer.reset()
@@ -207,31 +232,37 @@ export default function DropOverlay({
             </Button>
           )}
         </Section>
-        <Section id={`${ids}-availability`} title="Stays online" help="The days count from when you save this change.">
-          {instance.data && (
-            <form
-              className="grid gap-3"
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (!changed) return
-                const v = keep
-                update.mutate(v, { onSuccess: () => say(v === 'forever' ? `${drop.slug} is now kept forever.` : `${drop.slug} now stays online for ${keptWords(v).replace(/^Kept for /, '')}.`) })
-              }}
-            >
-              <RetentionSelector value={keep} onChange={setKeep} rules={instance.data.retention} idPrefix={`${ids}-ret`} />
-              {update.isError && (
-                <p role="alert" className="text-label text-danger">
-                  {detailOf(update.error)}
-                </p>
-              )}
-              <div className="flex justify-end">
-                <Button type="submit" variant="secondary" loading={update.isPending} disabled={!changed}>
-                  Save
-                </Button>
-              </div>
-            </form>
-          )}
-        </Section>
+        {!archived && (
+          <Section id={`${ids}-availability`} title="Stays online" help="The days count from when you save this change.">
+            {instance.data && (
+              <form
+                className="grid gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!changed) return
+                  const v = keep
+                  update.mutate(v, { onSuccess: (d) => {
+                    onUpdated(d)
+                    say(v === 'forever' ? `${drop.slug} is now kept forever.` : `${drop.slug} now stays online for ${keptWords(v).replace(/^Kept for /, '')}.`)
+                  } })
+                }}
+              >
+                <RetentionSelector value={keep} onChange={setKeep} rules={instance.data.retention} idPrefix={`${ids}-ret`} />
+                {update.isError && (
+                  <p role="alert" className="text-label text-danger">
+                    {detailOf(update.error)}
+                  </p>
+                )}
+                <div className="flex justify-end">
+                  <Button type="submit" variant="secondary" loading={update.isPending} disabled={!changed}>
+                    Save
+                  </Button>
+                </div>
+              </form>
+            )}
+          </Section>
+        )}
+        {change && <ArchiveDialog admin action={change.state === 'archived' ? 'restore' : 'archive'} drop={change} onClose={() => setChange(undefined)} onDone={onClose} />}
       </div>
     </Overlay>
   )
