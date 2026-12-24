@@ -1,0 +1,20 @@
+{
+  "version": "0.5.0",
+  "summary": "Dashboard uploads support version notes, and live updates use less memory.",
+  "readFirst": [
+    { "area": "self-hosting", "title": "Archive compatibility", "body": "Upgrade all servers and cleanup workers to `v0.5.0` before deploying archive controls. `v0.4.0` accepts the new schema but can serve archived drops." }
+  ],
+  "items": [
+    { "area": "publishing", "kind": "new", "title": "Version notes", "body": "Add a note in New drop or New version.", "href": "/docs/use/versions" },
+    { "area": "publishing", "kind": "fixed", "title": "Overlapping uploads no longer stall", "body": "A second upload could block publication." },
+    { "area": "publishing", "kind": "fixed", "title": "Version cleanup resumes", "body": "Interrupted cleanup could leave old files behind." },
+
+    { "area": "platform", "kind": "improved", "title": "Less memory for live updates", "body": "The server shares each change across viewers." },
+
+    { "area": "agents", "kind": "improved", "breaking": true, "title": "Drop lists exclude expired drops", "body": "`GET /api/v1/drops`, `dropshelf list` and `list_drops` omit expired drops before cleanup frees their names. Check `available` via `GET /api/v1/slugs/{slug}` before reuse." },
+    { "area": "agents", "kind": "improved", "title": "GitHub Copilot guide", "body": "Set up MCP in VS Code.", "href": "/docs/agents/connect", "prs": [14] },
+
+    { "area": "self-hosting", "kind": "new", "title": "Archived drops stay offline on rollback", "body": "`v0.5.0` preserves their addresses, data and deletion deadlines.", "href": "/docs/self-host/operate/upgrade" },
+    { "area": "self-hosting", "kind": "improved", "title": "Postgres connection reuse", "body": "Idle connections close after one minute.", "href": "/docs/self-host/install/requirements" }
+  ]
+}
