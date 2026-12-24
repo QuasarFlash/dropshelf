@@ -1,0 +1,14 @@
+{
+  "version": "0.6.0",
+  "summary": "Take drops offline without deleting them.",
+  "readFirst": [
+    { "area": "self-hosting", "title": "Upgrade through `v0.5.0`", "body": "Upgrade all servers and cleanup workers first. Roll back only to `v0.5`." },
+    { "area": "self-hosting", "title": "Archives default to unlimited", "body": "Set `retention.archiveMaxAge` and `limits.maxArchivedBytesPerUser` before archiving if needed." },
+    { "area": "self-hosting", "title": "Admin lists include archives", "body": "Before bulk deletion, filter `GET /api/v1/admin/drops` by `state=online` or `state=unpublished`." }
+  ],
+  "items": [
+    { "area": "publishing", "kind": "new", "title": "Archive and restore drops", "body": "Owners and admins can restore the last published version at the same address.", "href": "/docs/use/retention" },
+
+    { "area": "self-hosting", "kind": "improved", "breaking": true, "title": "Admin lists include archives", "body": "Filter by `state` to exclude archives. Expired drops no longer appear.", "href": "/docs/self-host/operate/administration" }
+  ]
+}
